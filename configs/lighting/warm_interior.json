@@ -1,0 +1,84 @@
+{
+  "preset_id": "warm_interior",
+  "label": "Warm interior",
+  "direction_convention": "Unit vector of light travel. Negative Y points downward, matching godot3d/player/lighting_profiles.gd sun_dir.",
+  "ambient": {
+    "color": "#3A2E26",
+    "energy": 0.24
+  },
+  "key": {
+    "color": "#FFD7B0",
+    "energy": 1.05,
+    "dir": [
+      -0.3268,
+      -0.8496,
+      0.4139
+    ],
+    "shadow_blur": 2.2,
+    "shadow_opacity": 0.6
+  },
+  "fill": {
+    "color": "#C4A48A",
+    "energy": 0.32,
+    "dir": [
+      0.89,
+      -0.3012,
+      -0.3423
+    ]
+  },
+  "rim": {
+    "color": "#F3E2CC",
+    "energy": 0.36,
+    "dir": [
+      0.2173,
+      -0.1956,
+      -0.9563
+    ]
+  },
+  "practical_defaults": [
+    {
+      "id": "room_lamp",
+      "color": "#FFC48A",
+      "energy": 0.8,
+      "purpose": "A lamp, fire, or paper shade that is visible in the room."
+    }
+  ],
+  "background_light": {
+    "color": "#4A3A30",
+    "energy": 0.3,
+    "dir": [
+      0.0,
+      -0.1961,
+      -0.9806
+    ],
+    "purpose": "Warm far wall, darker than the faces."
+  },
+  "accent_light": {
+    "color": "#E7B48A",
+    "energy": 0.22,
+    "dir": [
+      0.4576,
+      -0.523,
+      0.7191
+    ],
+    "purpose": "A second practical, weaker than the key."
+  },
+  "fog": {
+    "enabled": false,
+    "color": "#4A3A30",
+    "density": 0.004,
+    "energy": 0.0
+  },
+  "tonemap": {
+    "mode": "aces",
+    "exposure": 0.98,
+    "white": 5.8
+  },
+  "grade": {
+    "contrast": 1.06,
+    "saturation": 0.92,
+    "temperature": 0.45,
+    "vignette": 0.16
+  },
+  "notes": "Tungsten or fire for urban rooms and historical halls. Do not use this as the science-fiction base grade."
+}

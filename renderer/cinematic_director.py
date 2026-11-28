@@ -60,10 +60,65 @@ OBSTACLE_CAMERA_PADDING_M = 0.20
 DEFAULT_ACTOR_HEIGHT_M = 1.70
 DEFAULT_FPS = 24
 WALL_THICKNESS = 0.20
+DEFAULT_SENSOR_WIDTH_MM = 36.0
+DEFAULT_SENSOR_HEIGHT_MM = 20.25
+
+CANONICAL_FOCAL_LENGTHS_MM: dict[str, float] = {
+    "establishing": 22.0,
+    "wide": 30.0,
+    "tracking": 32.0,
+    "two_shot": 45.0,
+    "medium": 45.0,
+    "over_the_shoulder": 50.0,
+    "close_up": 85.0,
+    "reaction": 85.0,
+    "extreme_close_up": 90.0,
+    "insert": 90.0,
+}
 
 HIGH_EMOTIONS = frozenset({"angry", "fear", "sad", "surprised", "worried", "tense", "urgent", "shocked"})
 MOVEMENT_ACTIONS = frozenset({"walk", "enter", "arrive", "run", "move", "patrol", "approach", "exit"})
 PROP_INSERT_EVENTS = frozenset({"inspect", "pickup", "reveal", "use", "activate", "examine", "scan"})
+
+
+def focal_length_to_vfov(
+    focal_mm: float,
+    sensor_width_mm: float = DEFAULT_SENSOR_WIDTH_MM,
+    aspect: float = 16.0 / 9.0,
+) -> float:
+    """Convert a horizontal full-frame film gate and focal length to vertical FOV."""
+    focal = float(focal_mm)
+    sensor_width = float(sensor_width_mm)
+    aspect_ratio = float(aspect)
+    if focal <= 0.0 or sensor_width <= 0.0 or aspect_ratio <= 0.0:
+        raise ValueError("focal length, sensor width, and aspect must be positive")
+    sensor_height = sensor_width / aspect_ratio
+    return math.degrees(2.0 * math.atan(sensor_height / (2.0 * focal)))
+
+
+def vfov_to_focal_length(
+    vfov_deg: float,
+    sensor_width_mm: float = DEFAULT_SENSOR_WIDTH_MM,
+    aspect: float = 16.0 / 9.0,
+) -> float:
+    """Inverse of :func:`focal_length_to_vfov` for Godot's vertical FOV."""
+    vfov = float(vfov_deg)
+    sensor_width = float(sensor_width_mm)
+    aspect_ratio = float(aspect)
+    if not 0.0 < vfov < 180.0:
+        raise ValueError("vertical FOV must be between 0 and 180 degrees")
+    if sensor_width <= 0.0 or aspect_ratio <= 0.0:
+        raise ValueError("sensor width and aspect must be positive")
+    sensor_height = sensor_width / aspect_ratio
+    return sensor_height / (2.0 * math.tan(math.radians(vfov) * 0.5))
+
+
+def focal_length_for_shot(shot_type: str | None) -> float:
+    """Return the canonical M7 focal length for a normalized shot size."""
+    key = str(shot_type or "").strip().lower()
+    key = SHOT_ALIASES.get(key, key)
+    # POV has no requested canonical size; a normal 45 mm avoids face distortion.
+    return CANONICAL_FOCAL_LENGTHS_MM.get(key, 45.0)
 
 
 def _r3(vals: tuple[float, ...] | list[float], digits: int = 3) -> list[float]:
@@ -121,6 +176,74 @@ def _parse_importance(value: Any) -> float:
         return max(0.0, min(1.0, float(value)))
     mapping = {"low": 0.25, "normal": 0.50, "medium": 0.55, "high": 0.80, "climax": 0.95}
     return mapping.get(str(value).strip().lower(), 0.50)
+
+
+def audit_continuity_180(shots: list[dict[str, Any]]) -> dict[str, Any]:
+    """Report line-of-action side changes within each scene and actor pair."""
+    violations: list[dict[str, Any]] = []
+    expected_by_pair: dict[tuple[Any, tuple[str, str]], int] = {}
+    ignored_types = {"establishing", "insert", "pov"}
+
+    for index, shot in enumerate(shots):
+        shot_type = str(shot.get("shot_type", shot.get("type", ""))).strip().lower()
+        scene = shot.get("scene_number", shot.get("scene_id", 1))
+        meta = shot.get("director_meta", {})
+        if isinstance(meta, dict) and bool(meta.get("crosses_180_axis", False)):
+            violations.append(
+                {
+                    "index": index,
+                    "shot_id": str(shot.get("id", index)),
+                    "reason": "director marked an axis crossing",
+                }
+            )
+        if shot_type in ignored_types:
+            if shot_type == "establishing":
+                for key in [key for key in expected_by_pair if key[0] == scene]:
+                    expected_by_pair.pop(key, None)
+            continue
+
+        side = int(shot.get("axis_side", 0) or 0)
+        if side not in (-1, 1):
+            continue
+        first = str(
+            shot.get("speaker")
+            or shot.get("primary_subject")
+            or ""
+        )
+        second = str(
+            shot.get("listener")
+            or shot.get("secondary_subject")
+            or ""
+        )
+        if first and second and first != second:
+            pair = tuple(sorted((first, second)))
+        else:
+            pair = ("__scene_axis__", "__scene_axis__")
+        key = (scene, pair)
+        expected = expected_by_pair.get(key)
+        if expected is None:
+            expected_by_pair[key] = side
+        elif expected != side:
+            violations.append(
+                {
+                    "index": index,
+                    "shot_id": str(shot.get("id", index)),
+                    "reason": f"axis side changed from {expected} to {side}",
+                    "scene": scene,
+                    "pair": list(pair),
+                }
+            )
+
+    return {
+        "valid": not violations,
+        "violations": violations,
+        "shots_checked": len(shots),
+    }
+
+
+def check_continuity_180(shots: list[dict[str, Any]]) -> bool:
+    """Return ``True`` when no planned cut crosses the active 180-degree axis."""
+    return bool(audit_continuity_180(shots)["valid"])
 
 
 @dataclass
@@ -385,6 +508,8 @@ class CameraCandidate:
     subtitle_overlap: bool = False
     crosses_180_axis: bool = False
     frustum_edge_blocked: bool = False
+    wide_lens_face_distance_m: float = 99.0
+    wide_lens_face_guard: bool = False
 
 
 class CinematicDirector:
@@ -428,6 +553,14 @@ class CinematicDirector:
         if key in SHOT_TYPES or key == "pov":
             return key
         return None
+
+    @staticmethod
+    def focal_length_for_shot(shot_type: str | None) -> float:
+        return focal_length_for_shot(shot_type)
+
+    @staticmethod
+    def check_continuity_180(shots: list[dict[str, Any]]) -> bool:
+        return check_continuity_180(shots)
 
     @staticmethod
     def can_extreme_close_up(actor_id: str, beat: BeatSpec) -> bool:
@@ -1278,6 +1411,55 @@ class CinematicDirector:
             room_max[1] - p[1],
         )
 
+    def _wide_lens_face_distance(
+        self,
+        cand: CameraCandidate,
+        beat: BeatSpec,
+        shot_type: str,
+        primary: str,
+    ) -> float:
+        """Closest in-frame face distance for distortion safety checks."""
+        focal_mm = focal_length_for_shot(shot_type)
+        if focal_mm >= 35.0:
+            return 99.0
+        actor_ids = sorted(
+            set(beat.actor_positions)
+            | set(beat.actor_end_positions)
+            | set(beat.actor_trajectories)
+        )
+        if cand.mode == "pov":
+            actor_ids = [actor_id for actor_id in actor_ids if actor_id != primary]
+        closest = 99.0
+        for u in (0.0, 0.5, 1.0):
+            cam_pos = _v3_lerp(cand.pos, cand.pos_to, u)
+            look_at = _v3_lerp(cand.look_at, cand.look_to, u)
+            fov = cand.fov + (cand.fov_to - cand.fov) * u
+            for actor_id in actor_ids:
+                position = self._sample_actor_pos(beat, actor_id, u)
+                if position is None:
+                    continue
+                height = float(
+                    beat.actor_heights.get(actor_id, DEFAULT_ACTOR_HEIGHT_M)
+                )
+                face = (
+                    position[0],
+                    position[1] + height * 0.9,
+                    position[2],
+                )
+                projected = self._project_point_ndc(
+                    cam_pos,
+                    look_at,
+                    fov,
+                    face,
+                )
+                if (
+                    projected is not None
+                    and abs(projected[0]) <= 1.15
+                    and abs(projected[1]) <= 1.15
+                ):
+                    closest = min(closest, _v3_dist(cam_pos, face))
+        return closest
+
     def _score_candidate(
         self,
         cand: CameraCandidate,
@@ -1303,6 +1485,20 @@ class CinematicDirector:
             breakdown["wall_clearance"] = -1000.0 - (self.wall_clearance_m - wc) * 500.0
         else:
             breakdown["wall_clearance"] = min(20.0, (wc - self.wall_clearance_m) * 18.0 + 10.0)
+
+        # Physical-lens safety: a sub-35 mm lens may not sit within 1.8 m of an
+        # in-frame face, where perspective stretch becomes visibly unflattering.
+        face_distance = self._wide_lens_face_distance(
+            cand, beat, shot_type, primary
+        )
+        cand.wide_lens_face_distance_m = round(face_distance, 4)
+        if focal_length_for_shot(shot_type) < 35.0 and face_distance < 1.8:
+            cand.wide_lens_face_guard = True
+            breakdown["wide_lens_face_guard"] = (
+                -1200.0 - (1.8 - face_distance) * 500.0
+            )
+        else:
+            breakdown["wide_lens_face_guard"] = 0.0
 
         # 2. Doorframe jamb clearance (>= 0.35m) + frustum edge check (no door jamb blocking frame!).
         dfc = 99.0
@@ -1729,12 +1925,17 @@ class CinematicDirector:
         downgrade_reason: str,
         candidates_count: int,
     ) -> dict[str, Any]:
+        focal_length_mm = focal_length_for_shot(shot_type)
+        sensor_width_mm = DEFAULT_SENSOR_WIDTH_MM
         cam_entry: dict[str, Any] = {
             "from": 0,
             "to": frames,
             "mode": chosen.mode,
             "fov": round(chosen.fov, 2),
             "fov_to": round(chosen.fov_to, 2),
+            "focal_length_mm": focal_length_mm,
+            "focal_length_to_mm": focal_length_mm,
+            "sensor_width_mm": sensor_width_mm,
             "dof_enabled": chosen.dof_enabled,
             "dof_focus_distance": round(chosen.dof_focus_distance, 3),
         }
@@ -1761,6 +1962,8 @@ class CinematicDirector:
                     "pos": _r3(chosen.pos),
                     "look_at": _r3(chosen.look_at),
                     "fov": round(chosen.fov, 2),
+                    "focal_length_mm": focal_length_mm,
+                    "sensor_width_mm": sensor_width_mm,
                     "dof_focus_distance": round(chosen.dof_focus_distance, 3),
                 },
                 {
@@ -1768,9 +1971,13 @@ class CinematicDirector:
                     "pos": _r3(chosen.pos_to),
                     "look_at": _r3(chosen.look_to),
                     "fov": round(chosen.fov_to, 2),
+                    "focal_length_mm": focal_length_mm,
+                    "sensor_width_mm": sensor_width_mm,
                     "dof_focus_distance": end_focus,
                 },
             ],
+            "focal_length_mm": focal_length_mm,
+            "sensor_width_mm": sensor_width_mm,
         }
 
         cam_move = "static"
@@ -1821,6 +2028,8 @@ class CinematicDirector:
             "primary_subject": primary_subject,
             "secondary_subject": secondary_subject,
             "fov": round(chosen.fov, 2),
+            "focal_length_mm": focal_length_mm,
+            "sensor_width_mm": sensor_width_mm,
             "dof_enabled": chosen.dof_enabled,
             "dof_focus_distance": round(chosen.dof_focus_distance, 3),
             "axis_side": chosen.axis_side,
@@ -1840,6 +2049,8 @@ class CinematicDirector:
                 "subtitle_overlap": chosen.subtitle_overlap,
                 "crosses_180_axis": chosen.crosses_180_axis,
                 "frustum_edge_blocked": chosen.frustum_edge_blocked,
+                "wide_lens_face_distance_m": chosen.wide_lens_face_distance_m,
+                "wide_lens_face_guard": chosen.wide_lens_face_guard,
                 "downgrade_reason": downgrade_reason,
                 "candidates_evaluated": candidates_count,
             },

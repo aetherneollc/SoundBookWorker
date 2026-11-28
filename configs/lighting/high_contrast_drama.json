@@ -1,0 +1,84 @@
+{
+  "preset_id": "high_contrast_drama",
+  "label": "High-contrast drama",
+  "direction_convention": "Unit vector of light travel. Negative Y points downward, matching godot3d/player/lighting_profiles.gd sun_dir.",
+  "ambient": {
+    "color": "#161E28",
+    "energy": 0.14
+  },
+  "key": {
+    "color": "#F7F4EE",
+    "energy": 1.45,
+    "dir": [
+      -0.2036,
+      -0.9366,
+      0.2851
+    ],
+    "shadow_blur": 0.55,
+    "shadow_opacity": 0.9
+  },
+  "fill": {
+    "color": "#1E2A36",
+    "energy": 0.14,
+    "dir": [
+      0.8758,
+      -0.2569,
+      0.4087
+    ]
+  },
+  "rim": {
+    "color": "#F2F6F8",
+    "energy": 0.85,
+    "dir": [
+      0.4474,
+      -0.1917,
+      -0.8735
+    ]
+  },
+  "practical_defaults": [
+    {
+      "id": "edge_fixture",
+      "color": "#C6D6DC",
+      "energy": 0.22,
+      "purpose": "A small fixture that justifies the rim, kept dimmer than the key."
+    }
+  ],
+  "background_light": {
+    "color": "#121820",
+    "energy": 0.18,
+    "dir": [
+      0.0,
+      -0.2425,
+      -0.9701
+    ],
+    "purpose": "Background drops so the lit plane of the face is the subject."
+  },
+  "accent_light": {
+    "color": "#44C8E2",
+    "energy": 0.18,
+    "dir": [
+      0.2337,
+      -0.5258,
+      0.8179
+    ],
+    "purpose": "Optional eye catch. Omit if it splits the face into two ideas."
+  },
+  "fog": {
+    "enabled": true,
+    "color": "#141C24",
+    "density": 0.01,
+    "energy": 0.1
+  },
+  "tonemap": {
+    "mode": "aces",
+    "exposure": 0.9,
+    "white": 4.8
+  },
+  "grade": {
+    "contrast": 1.24,
+    "saturation": 0.8,
+    "temperature": -0.08,
+    "vignette": 0.28
+  },
+  "notes": "Chiaroscuro for close-ups. The shadow side keeps a thin detail in the eye and the collar. Skin is not blown on the lit plane."
+}
