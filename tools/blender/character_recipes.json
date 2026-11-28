@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "style_id": "cinematic_scifi",
+  "base_dir": "media/assets3d/cc0/quaternius_universal_base_characters",
+  "notes": "Landmark heights are [name, offset_m] in raw Quaternius rest space (feet ~0.0, crown ~1.77 female / ~1.81 male). Names: ground, ankle, knee, mid_thigh, thigh_top, hip, waist, chest, shoulder, neck, head_base, eye, top. 'offset' is the shell distance from skin, 'clearance' the minimum gap above garments built earlier. Character left is +X, front is -Y in Blender space.",
+  "characters": {
+    "linlan": {
+      "display_name": "Lin Lan",
+      "base": "female",
+      "height_m": 1.66,
+      "silhouette": "Narrow upright athletic frame, fitted flight jacket with a stand collar, diagonal harness strap, tapered trousers, high ponytail breaking the back of the head.",
+      "skin": {"color": "#B98D76", "max_srgb": 0.76, "range_lo": 0.74, "range_hi": 1.0, "roughness": 0.62, "specular": 0.22},
+      "eyebrow_color": "#2C2830",
+      "proportions": {"head": 0.97, "shoulders": 0.98, "chest_depth": 0.97, "waist": 0.93, "hips": 0.96},
+      "face": {"cheekbone": 0.0025, "jaw_width": 0.96, "chin_forward": 0.0015, "brow": 0.0015},
+      "hair": {
+        "file": "Hair_Long.gltf",
+        "source_base": "female",
+        "color": "#25232B",
+        "trim_below": ["eye", -0.03],
+        "scale": [0.985, 0.985, 1.0],
+        "ponytail": {
+          "anchor": [0.0, -0.018, 0.075],
+          "points": [[0.0, 0.0, 0.0], [0.0, 0.04, 0.022], [0.0, 0.085, -0.01], [0.0, 0.105, -0.09], [0.0, 0.1, -0.19], [0.0, 0.085, -0.27]],
+          "radii": [0.033, 0.034, 0.03, 0.024, 0.015, 0.006],
+          "tie_material": "hair_tie"
+        }
+      },
+      "materials": {
+        "jacket": {"category": "fabric", "color": "#2B3A4C"},
+        "collar": {"category": "fabric", "color": "#34475A"},
+        "trousers": {"category": "fabric", "color": "#263240"},
+        "boots": {"category": "rubber", "color": "#232D38", "roughness_bias": -0.12},
+        "sole": {"category": "rubber", "color": "#1E2832"},
+        "harness": {"category": "fabric", "color": "#3A4552", "roughness_bias": -0.1},
+        "buckle": {"category": "bare_metal", "color": "#79858F"},
+        "badge": {"category": "emissive", "color": "#44C8E2"},
+        "hair_tie": {"category": "painted_metal", "color": "#3E5160"}
+      },
+      "garments": [
+        {"type": "lower", "name": "trousers", "material": "trousers", "top": ["waist", 0.02], "bottom": ["ankle", 0.05], "offset": 0.006, "thickness": 0.004, "taper": 0.86, "smooth": 5},
+        {"type": "boots", "name": "boots", "material": "boots", "top": ["ankle", 0.12], "offset": 0.008, "thickness": 0.005, "cuff": 1.05, "sole": {"material": "sole", "thickness": 0.012}},
+        {"type": "upper", "name": "jacket", "material": "jacket", "hem": ["hip", -0.03], "sleeves": "wrist", "offset": 0.011, "thickness": 0.005, "smooth": 6,
+         "collar": {"height": 0.05, "top_scale": 0.93, "hug": 0.65, "gap": 0.007, "roll": 0.002, "segments": 40, "rings": 5, "material": "collar"}},
+        {"type": "belt", "name": "utility_belt", "material": "harness", "z": ["hip", 0.02], "height": 0.04, "clearance": 0.004, "thickness": 0.006,
+         "attachments": [
+           {"name": "belt_buckle", "angle": 0, "z": ["hip", 0.02], "size": [0.045, 0.01, 0.034], "material": "buckle"},
+           {"name": "pouch_l", "angle": 78, "z": ["hip", 0.01], "size": [0.05, 0.026, 0.058], "material": "harness"},
+           {"name": "pouch_r", "angle": -78, "z": ["hip", 0.01], "size": [0.05, 0.026, 0.058], "material": "harness"}
+         ]},
+        {"type": "strap", "name": "harness_strap", "material": "harness", "from": {"x": 0.1, "z": ["shoulder", 0.03]}, "to": {"x": -0.13, "z": ["hip", 0.03]}, "width": 0.032, "clearance": 0.004, "thickness": 0.005},
+        {"type": "box", "name": "chest_badge", "material": "badge", "face": "front", "x": 0.075, "z": ["chest", 0.035], "size": [0.032, 0.006, 0.02], "target": "jacket"}
+      ]
+    },
+    "chen": {
+      "display_name": "Chen",
+      "base": "male",
+      "height_m": 1.78,
+      "silhouette": "Broad shoulders and chest, layered industrial vest over a shirt, asymmetric left shoulder pad, bulky tool belt with pouches, cargo trousers, heavy boots.",
+      "skin": {"color": "#B28770", "max_srgb": 0.76, "range_lo": 0.74, "range_hi": 1.0, "roughness": 0.62, "specular": 0.22},
+      "eyebrow_color": "#2A2629",
+      "proportions": {"head": 0.98, "shoulders": 1.06, "chest_depth": 1.05, "waist": 1.02, "hips": 1.0},
+      "face": {"cheekbone": 0.002, "jaw_width": 1.05, "chin_forward": 0.002, "brow": 0.0028},
+      "hair": {"file": "Hair_SimpleParted.gltf", "source_base": "male", "color": "#252226", "scale": [1.02, 1.02, 1.03]},
+      "materials": {
+        "shirt": {"category": "fabric", "color": "#4A5A6A"},
+        "shirt_collar": {"category": "fabric", "color": "#526373"},
+        "vest": {"category": "fabric", "color": "#2C3640", "roughness_bias": -0.06},
+        "pad": {"category": "painted_metal", "color": "#3E5160"},
+        "tool_belt": {"category": "fabric", "color": "#2F3943", "roughness_bias": -0.08},
+        "pouch": {"category": "fabric", "color": "#3B4652"},
+        "buckle": {"category": "bare_metal", "color": "#79858F"},
+        "trousers": {"category": "fabric", "color": "#354250"},
+        "cargo_pocket": {"category": "fabric", "color": "#3C4958"},
+        "boots": {"category": "rubber", "color": "#24303A"},
+        "sole": {"category": "rubber", "color": "#1E2A34"}
+      },
+      "garments": [
+        {"type": "lower", "name": "cargo_trousers", "material": "trousers", "top": ["waist", 0.02], "bottom": ["ankle", 0.07], "offset": 0.01, "thickness": 0.005, "taper": 0.95, "smooth": 5,
+         "attachments": [
+           {"name": "cargo_pocket_l", "face": "left", "axis": "thigh_l", "z": ["mid_thigh", 0.0], "size": [0.1, 0.026, 0.12], "material": "cargo_pocket"},
+           {"name": "cargo_pocket_r", "face": "right", "axis": "thigh_r", "z": ["mid_thigh", 0.0], "size": [0.1, 0.026, 0.12], "material": "cargo_pocket"}
+         ]},
+        {"type": "boots", "name": "heavy_boots", "material": "boots", "top": ["ankle", 0.17], "offset": 0.012, "thickness": 0.007, "cuff": 1.08, "smooth": 7, "sole": {"material": "sole", "thickness": 0.018}},
+        {"type": "upper", "name": "shirt", "material": "shirt", "hem": ["hip", -0.02], "sleeves": "wrist", "neck_radius": 0.072, "neck_climb": 0.1, "offset": 0.008, "thickness": 0.004, "smooth": 5, "budget": 1150,
+         "collar": {"height": 0.026, "top_scale": 0.97, "hug": 0.6, "gap": 0.006, "segments": 36, "rings": 3, "material": "shirt_collar"}},
+        {"type": "upper", "name": "utility_vest", "material": "vest", "hem": ["hip", 0.0], "sleeves": "none", "neck_radius": 0.072, "neck_climb": 0.1, "offset": 0.016, "clearance": 0.005, "thickness": 0.008, "smooth": 7, "shoulder_lift": 0.006, "masks_body": false,
+         "attachments": [
+           {"name": "vest_pocket_l", "face": "front", "x": 0.085, "z": ["chest", -0.02], "size": [0.085, 0.018, 0.08], "material": "pouch"},
+           {"name": "vest_pocket_r", "face": "front", "x": -0.085, "z": ["chest", -0.02], "size": [0.085, 0.018, 0.08], "material": "pouch"}
+         ]},
+        {"type": "plate", "name": "shoulder_pad_l", "material": "pad", "side": "left", "radius": 0.095, "clearance": 0.006, "thickness": 0.013},
+        {"type": "belt", "name": "tool_belt", "material": "tool_belt", "z": ["hip", 0.01], "height": 0.052, "clearance": 0.004, "thickness": 0.008,
+         "attachments": [
+           {"name": "belt_buckle", "angle": 0, "z": ["hip", 0.01], "size": [0.055, 0.012, 0.042], "material": "buckle"},
+           {"name": "tool_pouch_l1", "angle": 52, "z": ["hip", -0.005], "size": [0.065, 0.034, 0.08], "material": "pouch"},
+           {"name": "tool_pouch_l2", "angle": 98, "z": ["hip", -0.01], "size": [0.055, 0.04, 0.095], "material": "pouch"},
+           {"name": "tool_pouch_r1", "angle": -62, "z": ["hip", -0.005], "size": [0.07, 0.03, 0.07], "material": "pouch"},
+           {"name": "tool_pouch_back", "angle": 180, "z": ["hip", 0.0], "size": [0.09, 0.03, 0.06], "material": "pouch"}
+         ]}
+      ]
+    },
+    "director_zhou": {
+      "display_name": "Director Zhou",
+      "base": "male",
+      "height_m": 1.83,
+      "silhouette": "Heavy authoritative shoulders, long structured commander overcoat to mid-thigh with a high collar, metallic trim on hem, collar and cuffs, polished boots.",
+      "skin": {"color": "#B4897A", "max_srgb": 0.76, "range_lo": 0.74, "range_hi": 1.0, "roughness": 0.62, "specular": 0.22},
+      "eyebrow_color": "#3A3A40",
+      "proportions": {"head": 0.98, "shoulders": 1.08, "chest_depth": 1.04, "waist": 1.03, "hips": 1.0},
+      "face": {"cheekbone": 0.002, "jaw_width": 1.04, "chin_forward": 0.0018, "brow": 0.0032},
+      "hair": {"file": "Hair_SimpleParted.gltf", "source_base": "male", "color": "#2B2B32", "streak_color": "#8C939B", "streak_amount": 0.45, "scale": [0.98, 0.98, 0.93], "sweep_back": 0.012},
+      "materials": {
+        "overcoat": {"category": "fabric", "color": "#222E3C", "roughness_bias": -0.08},
+        "coat_collar": {"category": "fabric", "color": "#283646", "roughness_bias": -0.08},
+        "trim": {"category": "bare_metal", "color": "#8A96A0", "roughness_bias": 0.16},
+        "belt": {"category": "rubber", "color": "#202A35", "roughness_bias": -0.18},
+        "buckle": {"category": "bare_metal", "color": "#8A96A0", "roughness_bias": 0.16},
+        "trousers": {"category": "fabric", "color": "#252F3B"},
+        "boots": {"category": "rubber", "color": "#1F2933", "roughness_bias": -0.2},
+        "sole": {"category": "rubber", "color": "#1E2A34"}
+      },
+      "garments": [
+        {"type": "lower", "name": "trousers", "material": "trousers", "top": ["waist", 0.02], "bottom": ["ankle", 0.06], "offset": 0.008, "thickness": 0.004, "taper": 0.92, "smooth": 5},
+        {"type": "boots", "name": "polished_boots", "material": "boots", "top": ["ankle", 0.16], "offset": 0.01, "thickness": 0.006, "cuff": 1.03, "smooth": 7, "sole": {"material": "sole", "thickness": 0.014}},
+        {"type": "upper", "name": "overcoat", "material": "overcoat", "hem": ["hip", -0.02], "sleeves": "wrist", "offset": 0.016, "clearance": 0.004, "thickness": 0.007, "smooth": 8, "shoulder_lift": 0.014,
+         "skirt": {"to": ["knee", 0.16], "flare": 0.16, "rings": 5, "clearance": 0.012, "pelvis_blend": 0.3},
+         "neck_radius": 0.068, "neck_climb": 0.1,
+         "collar": {"height": 0.058, "top_scale": 0.96, "hug": 0.6, "gap": 0.008, "roll": 0.002, "segments": 40, "rings": 5, "thickness": 0.006, "lapel": {"depth": 0.034, "turn": 0.016, "angle": 48}, "material": "coat_collar"},
+         "trims": {"material": "trim", "width": 0.012, "thickness": 0.003, "loops": ["hem", "collar", "cuffs"]}},
+        {"type": "belt", "name": "coat_belt", "material": "belt", "z": ["waist", -0.01], "height": 0.045, "clearance": 0.004, "thickness": 0.006,
+         "attachments": [
+           {"name": "belt_buckle", "angle": 0, "z": ["waist", -0.01], "size": [0.05, 0.01, 0.038], "material": "buckle"}
+         ]},
+        {"type": "box", "name": "rank_insignia", "material": "trim", "face": "front", "x": 0.085, "z": ["chest", 0.05], "size": [0.03, 0.005, 0.014], "target": "overcoat"}
+      ]
+    },
+    "dr_su": {
+      "display_name": "Dr. Su",
+      "base": "female",
+      "height_m": 1.63,
+      "silhouette": "Compact frame, structured short clinical coat over a cool-gray tunic, crisp collar and pockets, cyan ID strip, neat chin-length bob.",
+      "skin": {"color": "#BC927B", "max_srgb": 0.76, "range_lo": 0.74, "range_hi": 1.0, "roughness": 0.62, "specular": 0.22},
+      "eyebrow_color": "#332A2E",
+      "proportions": {"head": 0.98, "shoulders": 0.96, "chest_depth": 0.98, "waist": 0.97, "hips": 0.99},
+      "face": {"cheekbone": 0.002, "jaw_width": 0.95, "chin_forward": 0.001, "brow": 0.001},
+      "hair": {"file": "Hair_Long.gltf", "source_base": "female", "color": "#2E262A", "trim_below": ["eye", -0.075], "scale": [1.02, 1.02, 1.0]},
+      "materials": {
+        "tunic": {"category": "fabric", "color": "#6E7C88"},
+        "tunic_collar": {"category": "fabric", "color": "#76848F"},
+        "lab_coat": {"category": "fabric", "color": "#A6B5C0", "roughness": 0.85},
+        "coat_collar": {"category": "fabric", "color": "#AEBCC6", "roughness": 0.85},
+        "pocket": {"category": "fabric", "color": "#9AA9B4", "roughness": 0.85},
+        "id_strip": {"category": "emissive", "color": "#44C8E2"},
+        "trousers": {"category": "fabric", "color": "#2A3542"},
+        "shoes": {"category": "rubber", "color": "#27313B", "roughness_bias": -0.1},
+        "sole": {"category": "rubber", "color": "#1E2A34"}
+      },
+      "garments": [
+        {"type": "lower", "name": "trousers", "material": "trousers", "top": ["waist", 0.02], "bottom": ["ankle", 0.02], "offset": 0.007, "thickness": 0.004, "taper": 0.9, "smooth": 5},
+        {"type": "boots", "name": "clinic_shoes", "material": "shoes", "top": ["ankle", 0.05], "offset": 0.007, "thickness": 0.005, "cuff": 1.0, "smooth": 6, "sole": {"material": "sole", "thickness": 0.01}},
+        {"type": "upper", "name": "tunic", "material": "tunic", "hem": ["hip", -0.02], "sleeves": "wrist", "offset": 0.007, "thickness": 0.004, "smooth": 5, "budget": 1150,
+         "collar": {"height": 0.022, "top_scale": 0.97, "hug": 0.6, "gap": 0.006, "segments": 36, "rings": 3, "material": "tunic_collar"}},
+        {"type": "upper", "name": "lab_coat", "material": "lab_coat", "hem": ["hip", -0.02], "sleeves": "wrist", "cuff_gap": 0.035, "offset": 0.014, "clearance": 0.005, "thickness": 0.005, "smooth": 7, "weight_smooth": 6,
+         "skirt": {"to": ["mid_thigh", 0.05], "flare": 0.08, "rings": 3, "clearance": 0.015, "pelvis_blend": 0.15},
+         "collar": {"height": 0.034, "top_scale": 1.0, "hug": 0.4, "gap": 0.006, "segments": 36, "rings": 4, "lapel": {"depth": 0.018, "turn": 0.008, "angle": 60}, "material": "coat_collar"},
+         "attachments": [
+           {"name": "hip_pocket_l", "face": "front", "x": 0.095, "z": ["hip", -0.06], "size": [0.11, 0.008, 0.1], "material": "pocket"},
+           {"name": "hip_pocket_r", "face": "front", "x": -0.095, "z": ["hip", -0.06], "size": [0.11, 0.008, 0.1], "material": "pocket"},
+           {"name": "chest_pocket", "face": "front", "x": -0.075, "z": ["chest", 0.0], "size": [0.07, 0.006, 0.07], "material": "pocket"}
+         ]},
+        {"type": "box", "name": "id_strip", "material": "id_strip", "face": "front", "x": 0.072, "z": ["chest", 0.03], "size": [0.055, 0.004, 0.012], "target": "lab_coat"}
+      ]
+    }
+  }
+}
