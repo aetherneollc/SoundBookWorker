@@ -1,0 +1,357 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "id": "kenney_space_kit",
+      "name": "Kenney Space Kit",
+      "provider": "kenney",
+      "priority": 1,
+      "category": "environment",
+      "genres": [
+        "scifi",
+        "space"
+      ],
+      "source_url": "https://kenney.nl/assets/space-kit",
+      "download_flow": "kenney",
+      "declared_license": "CC0-1.0",
+      "redistribute_raw": true,
+      "attribution_required": false,
+      "extract_patterns": [
+        "(?i)(?:^|/)[^/]+\\.(?:glb|gltf|obj|fbx)$",
+        "(?i)(?:^|/)[^/]+\\.(?:png|jpg|jpeg)$",
+        "(?i)(?:^|/)license\\.txt$"
+      ],
+      "notes": "CC0-1.0. Already archived with media/assets3d/cc0/kenney_space_kit/License.txt (Creative Commons Zero, CC0). Credit to Kenney is appreciated and not required. Includes corridor modules and props. Do not use the astronauts as film leads. Reprocess materials into the style bible instead of shipping the kit look."
+    },
+    {
+      "id": "kenney_space_station_kit",
+      "name": "Kenney Space Station Kit",
+      "provider": "kenney",
+      "priority": 1,
+      "category": "environment",
+      "genres": [
+        "scifi",
+        "space"
+      ],
+      "source_url": "https://kenney.nl/assets/space-station-kit",
+      "download_flow": "kenney",
+      "declared_license": "CC0-1.0",
+      "redistribute_raw": true,
+      "attribution_required": false,
+      "extract_patterns": [
+        "(?i)(?:^|/)[^/]+\\.(?:glb|gltf|obj|fbx)$",
+        "(?i)(?:^|/)[^/]+\\.(?:png|jpg|jpeg)$",
+        "(?i)(?:^|/)license\\.txt$"
+      ],
+      "notes": "CC0-1.0 modular station parts for low-cost set assembly. Archive the pack License.txt before production use. Rebuild materials and lighting. Do not drop the kit into a shot unchanged."
+    },
+    {
+      "id": "kenney_factory_kit",
+      "name": "Kenney Factory Kit",
+      "provider": "kenney",
+      "priority": 1,
+      "category": "environment",
+      "genres": [
+        "scifi",
+        "industrial"
+      ],
+      "source_url": "https://kenney.nl/assets/factory-kit",
+      "download_flow": "kenney",
+      "declared_license": "CC0-1.0",
+      "redistribute_raw": true,
+      "attribution_required": false,
+      "extract_patterns": [
+        "(?i)(?:^|/)[^/]+\\.(?:glb|gltf|obj|fbx)$",
+        "(?i)(?:^|/)[^/]+\\.(?:png|jpg|jpeg)$",
+        "(?i)(?:^|/)license\\.txt$"
+      ],
+      "notes": "CC0-1.0 factory and machine modules for industrial rooms, labs, and warehouses. Archive License.txt. Strip any default yellow hazard graphics when the active style forbids them."
+    },
+    {
+      "id": "kenney_scifi_sounds",
+      "name": "Kenney Sci-Fi Sounds",
+      "provider": "kenney",
+      "priority": 1,
+      "category": "audio",
+      "genres": [
+        "scifi"
+      ],
+      "source_url": "https://kenney.nl/assets/sci-fi-sounds",
+      "download_flow": "kenney",
+      "declared_license": "CC0-1.0",
+      "redistribute_raw": true,
+      "attribution_required": false,
+      "extract_patterns": [
+        "(?i)(?:^|/)[^/]+\\.(?:ogg|wav|mp3|flac)$",
+        "(?i)(?:^|/)license\\.txt$"
+      ],
+      "notes": "CC0-1.0 interface, machine, and engine sounds. Archive License.txt. Use as designed effects, not as a music bed."
+    },
+    {
+      "id": "quaternius_universal_base_characters",
+      "name": "Quaternius Universal Base Characters",
+      "provider": "quaternius",
+      "priority": 1,
+      "category": "character",
+      "genres": [
+        "universal",
+        "scifi",
+        "urban",
+        "historical",
+        "fantasy"
+      ],
+      "source_url": "https://quaternius.com/packs/universalbasecharacters.html",
+      "download_flow": "itch",
+      "declared_license": "CC0-1.0",
+      "redistribute_raw": true,
+      "attribution_required": false,
+      "extract_patterns": [
+        "(?i)(?:^|/)[^/]+\\.(?:glb|gltf|bin|fbx|blend)$",
+        "(?i)(?:^|/)[^/]+\\.png$",
+        "(?i)(?:^|/)license.*\\.txt$"
+      ],
+      "notes": "Free standard subset via https://quaternius.itch.io/universal-base-characters. QAL v1.0 (Quaternius, updated 2026-08-28) allows free commercial use and modification, and forbids redistributing the original files as their own pack. redistribute_raw stays false unless an archived License.txt explicitly states CC0 1.0 Universal. A product-page badge is not proof. On any CC0 versus QAL conflict, keep the stricter term. Paid full zips are not this source; they belong in assets/purchased/<pack_id>/. This archived standard pack is an exception. media/assets3d/cc0/quaternius_universal_base_characters/License_Standard.txt explicitly says CC0 1.0 Universal (CC0 1.0) Public Domain Dedication. The filename is License_Standard.txt, not License.txt, and the text is the proof. redistribute_raw is true for this archive only. The full rigged pack is paid and must go through purchased_manual_packs. A future zip that lacks the CC0 sentence is QAL and redistribute_raw false."
+    },
+    {
+      "id": "quaternius_universal_animation_library",
+      "name": "Quaternius Universal Animation Library",
+      "provider": "quaternius",
+      "priority": 1,
+      "category": "animation",
+      "genres": [
+        "universal"
+      ],
+      "source_url": "https://quaternius.com/packs/universalanimationlibrary.html",
+      "download_flow": "itch",
+      "declared_license": "CC0-1.0",
+      "redistribute_raw": true,
+      "attribution_required": false,
+      "extract_patterns": [
+        "(?i)(?:^|/)[^/]+\\.(?:glb|gltf|bin|fbx|blend)$",
+        "(?i)(?:^|/)[^/]+\\.png$",
+        "(?i)(?:^|/)license.*\\.txt$"
+      ],
+      "notes": "Standard humanoid clips, in-place and root-motion, via https://quaternius.itch.io/universal-animation-library. QAL v1.0 (Quaternius, updated 2026-08-28) allows free commercial use and modification, and forbids redistributing the original files as their own pack. redistribute_raw stays false unless an archived License.txt explicitly states CC0 1.0 Universal. A product-page badge is not proof. On any CC0 versus QAL conflict, keep the stricter term. Paid full zips are not this source; they belong in assets/purchased/<pack_id>/. This archived copy is an exception: media/assets3d/cc0/quaternius_universal_animation_library/License.txt explicitly says CC0 1.0 Universal (CC0 1.0) Public Domain Dedication. redistribute_raw is true for that archive only. A re-download whose License.txt does not say CC0 1.0 must drop back to QAL and redistribute_raw false."
+    },
+    {
+      "id": "quaternius_universal_animation_library_2",
+      "name": "Quaternius Universal Animation Library 2",
+      "provider": "quaternius",
+      "priority": 1,
+      "category": "animation",
+      "genres": [
+        "universal"
+      ],
+      "source_url": "https://quaternius.com/packs/universalanimationlibrary2.html",
+      "download_flow": "itch",
+      "declared_license": "CC0-1.0",
+      "redistribute_raw": true,
+      "attribution_required": false,
+      "extract_patterns": [
+        "(?i)(?:^|/)[^/]+\\.(?:glb|gltf|bin|fbx|blend)$",
+        "(?i)(?:^|/)[^/]+\\.png$",
+        "(?i)(?:^|/)license.*\\.txt$"
+      ],
+      "notes": "Second standard clip library via https://quaternius.itch.io/universal-animation-library-2. Same skeleton family as UAL1. QAL v1.0 (Quaternius, updated 2026-08-28) allows free commercial use and modification, and forbids redistributing the original files as their own pack. redistribute_raw stays false unless an archived License.txt explicitly states CC0 1.0 Universal. A product-page badge is not proof. On any CC0 versus QAL conflict, keep the stricter term. Paid full zips are not this source; they belong in assets/purchased/<pack_id>/. This archived copy is an exception: media/assets3d/cc0/quaternius_universal_animation_library_2/License.txt explicitly says CC0 1.0 Universal (CC0 1.0) Public Domain Dedication, same text as UAL1. redistribute_raw is true for that archive only. A re-download without that sentence is QAL and redistribute_raw false."
+    },
+    {
+      "id": "quaternius_modular_scifi_megakit",
+      "name": "Quaternius Modular Sci-Fi Megakit",
+      "provider": "quaternius",
+      "priority": 3,
+      "category": "environment",
+      "genres": [
+        "scifi"
+      ],
+      "source_url": "https://quaternius.com/packs/modularscifimegakit.html",
+      "download_flow": "itch",
+      "declared_license": "QAL-1.0",
+      "redistribute_raw": false,
+      "attribution_required": false,
+      "extract_patterns": [
+        "(?i)(?:^|/)[^/]+\\.(?:glb|gltf|bin|fbx|blend)$",
+        "(?i)(?:^|/)[^/]+\\.png$",
+        "(?i)(?:^|/)license.*\\.txt$"
+      ],
+      "notes": "Free modular walls, floors, doors, and props for the science-fiction sets. The paid full megakit is not downloaded here. QAL v1.0 (Quaternius, updated 2026-08-28) allows free commercial use and modification, and forbids redistributing the original files as their own pack. redistribute_raw stays false unless an archived License.txt explicitly states CC0 1.0 Universal. A product-page badge is not proof. On any CC0 versus QAL conflict, keep the stricter term. Paid full zips are not this source; they belong in assets/purchased/<pack_id>/."
+    },
+    {
+      "id": "quaternius_scifi_essentials",
+      "name": "Quaternius Sci-Fi Essentials Kit",
+      "provider": "quaternius",
+      "priority": 3,
+      "category": "prop",
+      "genres": [
+        "scifi"
+      ],
+      "source_url": "https://quaternius.com/packs/scifiessentialskit.html",
+      "download_flow": "itch",
+      "declared_license": "QAL-1.0",
+      "redistribute_raw": false,
+      "attribution_required": false,
+      "extract_patterns": [
+        "(?i)(?:^|/)[^/]+\\.(?:glb|gltf|bin|fbx|blend)$",
+        "(?i)(?:^|/)[^/]+\\.png$",
+        "(?i)(?:^|/)license.*\\.txt$"
+      ],
+      "notes": "Robots, screens, crates, and devices that replace procedural boxes. QAL v1.0 (Quaternius, updated 2026-08-28) allows free commercial use and modification, and forbids redistributing the original files as their own pack. redistribute_raw stays false unless an archived License.txt explicitly states CC0 1.0 Universal. A product-page badge is not proof. On any CC0 versus QAL conflict, keep the stricter term. Paid full zips are not this source; they belong in assets/purchased/<pack_id>/."
+    },
+    {
+      "id": "quaternius_ultimate_modular_ruins",
+      "name": "Quaternius Ultimate Modular Ruins",
+      "provider": "quaternius",
+      "priority": 3,
+      "category": "environment",
+      "genres": [
+        "historical",
+        "fantasy"
+      ],
+      "source_url": "https://quaternius.com/packs/ultimatemodularruins.html",
+      "download_flow": "itch",
+      "declared_license": "QAL-1.0",
+      "redistribute_raw": false,
+      "attribution_required": false,
+      "extract_patterns": [
+        "(?i)(?:^|/)[^/]+\\.(?:glb|gltf|bin|fbx|blend)$",
+        "(?i)(?:^|/)[^/]+\\.png$",
+        "(?i)(?:^|/)license.*\\.txt$"
+      ],
+      "notes": "Modular ruins, dungeons, and props for historical and fantasy tests. QAL v1.0 (Quaternius, updated 2026-08-28) allows free commercial use and modification, and forbids redistributing the original files as their own pack. redistribute_raw stays false unless an archived License.txt explicitly states CC0 1.0 Universal. A product-page badge is not proof. On any CC0 versus QAL conflict, keep the stricter term. Paid full zips are not this source; they belong in assets/purchased/<pack_id>/."
+    },
+    {
+      "id": "blender_human_base_meshes",
+      "name": "Blender Human Base Meshes",
+      "provider": "blender",
+      "priority": 1,
+      "category": "character",
+      "genres": [
+        "universal"
+      ],
+      "source_url": "https://www.blender.org/download/demo-files/",
+      "download_flow": "direct_zip",
+      "declared_license": "CC0-1.0",
+      "redistribute_raw": true,
+      "attribution_required": false,
+      "extract_patterns": [
+        "(?i)(?:^|/)[^/]+\\.(?:blend|obj|fbx)$",
+        "(?i)(?:^|/)license.*\\.txt$"
+      ],
+      "notes": "Blender Foundation human base meshes, CC0-1.0, for original sculpt, clothing shells, and rigs. Download only the Human Base Meshes demo from that index. Do not pull unrelated splash scenes or film files. Archive the license that ships with the demo."
+    },
+    {
+      "id": "polyhaven_hdri_textures",
+      "name": "Poly Haven HDRIs and textures",
+      "provider": "polyhaven",
+      "priority": 1,
+      "category": "hdri",
+      "genres": [
+        "universal",
+        "scifi",
+        "urban",
+        "historical"
+      ],
+      "source_url": "https://api.polyhaven.com",
+      "download_flow": "polyhaven_api",
+      "declared_license": "CC0-1.0",
+      "redistribute_raw": true,
+      "attribution_required": false,
+      "extract_patterns": [
+        "(?i)(?:^|/)[^/]+\\.(?:hdr|exr)$",
+        "(?i)(?:^|/)[^/]+\\.(?:png|jpg)$"
+      ],
+      "notes": "Public API, CC0-1.0. Use it for HDRI and PBR textures, one asset at a time, at 1K unless a shot needs more. Do not mirror the whole catalog. Record the asset id and the API license field. Attribution is not required."
+    },
+    {
+      "id": "ambientcg_pbr",
+      "name": "ambientCG PBR materials",
+      "provider": "ambientcg",
+      "priority": 1,
+      "category": "material",
+      "genres": [
+        "universal",
+        "scifi",
+        "urban",
+        "historical"
+      ],
+      "source_url": "https://ambientcg.com/api/v2/full_json",
+      "download_flow": "ambientcg_api",
+      "declared_license": "CC0-1.0",
+      "redistribute_raw": true,
+      "attribution_required": false,
+      "extract_patterns": [
+        "(?i)^[A-Za-z0-9]+_\\d+K\\.zip$",
+        "(?i).+_(?:Color|NormalGL|Roughness|Metalness|AmbientOcclusion|Displacement)\\.(?:jpg|png)$"
+      ],
+      "notes": "CC0-1.0 PBR surfaces. Prefer 1K and the maps the material factory can remap into the ten style categories. Do not download the full_json catalog into the production tree. Cache by asset id."
+    },
+    {
+      "id": "freesound_sfx",
+      "name": "Freesound sound effects",
+      "provider": "freesound",
+      "priority": 2,
+      "category": "audio",
+      "genres": [
+        "universal",
+        "scifi",
+        "urban",
+        "historical",
+        "foley"
+      ],
+      "source_url": "https://freesound.org/apiv2/",
+      "download_flow": "freesound_api",
+      "declared_license": "CC0-1.0|CC-BY-4.0",
+      "redistribute_raw": true,
+      "attribution_required": true,
+      "extract_patterns": [
+        "(?i)(?:^|/)[^/]+\\.(?:ogg|wav|mp3|flac)$",
+        "(?i)(?:^|/)license\\.txt$"
+      ],
+      "notes": "API only, with the project token. Ingest a sound only when its license is CC0 or CC-BY. Reject CC-BY-NC, sampling-plus, and unknown licenses. Per-file priority is 1 for CC0 and 2 for CC-BY. attribution_required is true at the source so a CC-BY credit cannot be skipped; CC0 files do not need credit. Do not redistribute a preview mp3 in place of the licensed download."
+    },
+    {
+      "id": "mixamo_manual",
+      "name": "Adobe Mixamo",
+      "provider": "adobe",
+      "priority": 3,
+      "category": "animation",
+      "genres": [
+        "universal"
+      ],
+      "source_url": "https://www.mixamo.com/",
+      "download_flow": "manual_import",
+      "declared_license": "Adobe-Mixamo-Terms",
+      "redistribute_raw": false,
+      "attribution_required": false,
+      "extract_patterns": [
+        "(?i)(?:^|/)[^/]+\\.(?:fbx|bvh)$",
+        "(?i)(?:^|/)[^/]*(?:license|terms|readme).*\\.(?:txt|md|pdf|html)$"
+      ],
+      "notes": "Manual import only, from https://www.mixamo.com/ under https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html. Mixamo motions and characters may be used in commercial games and films. They are not open source. Do not automate login, bypass Adobe auth, resell the downloads, or place the raw files in a public asset zip or a competing animation library. redistribute_raw is false. Use only to fill a clip the Quaternius libraries do not cover, and store the download terms next to the file."
+    },
+    {
+      "id": "purchased_manual_packs",
+      "name": "Purchased packs",
+      "provider": "local",
+      "priority": 5,
+      "category": "environment",
+      "genres": [
+        "scifi",
+        "character",
+        "fantasy",
+        "historical",
+        "universal"
+      ],
+      "source_url": "assets/purchased/",
+      "download_flow": "manual_import",
+      "declared_license": "UNREVIEWED",
+      "redistribute_raw": false,
+      "attribution_required": true,
+      "extract_patterns": [
+        "(?i)(?:^|/)[^/]+\\.(?:glb|gltf|fbx|blend|obj|zip)$",
+        "(?i)(?:^|/)[^/]+\\.(?:png|jpg|jpeg|hdr|exr)$",
+        "(?i)(?:^|/).*(?:license|licence|receipt).*\\.(?:txt|md|pdf)$"
+      ],
+      "notes": "Reads assets/purchased/<pack_id>/ after a person buys the pack. Examples: Quaternius Sci-Fi Megakit full, Universal Base Characters full. This source does not download or pay. category is only the fallback when the pack does not declare one; UBC full is character, a full megakit is environment. declared_license stays UNREVIEWED until LICENSE.txt or a receipt is archived. redistribute_raw stays false unless that proof explicitly allows raw redistribution, such as CC0-1.0. QAL full packs remain redistribute_raw false. attribution_required stays true until the proof says otherwise."
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "persona_id": "chen",
+  "display_name": "Chen",
+  "character_id": "chen",
+  "role": "lead",
+  "summary": "Grounded heavier stride at 1.10 m/s, a practical wide stance, deliberate hand gestures, and slightly slower head turns.",
+  "body": {
+    "base": "male",
+    "height_m": 1.78
+  },
+  "clip_source": {
+    "library": "renderer/semantic_animation_library.py",
+    "pack": "quaternius_universal_animation_library"
+  },
+  "posture": {
+    "spine": "grounded",
+    "spine_lean_deg": 4.0,
+    "shoulders": "broad_and_settled",
+    "stance_width_m": 0.28,
+    "weight": "planted_through_the_heels",
+    "rest_hands": "near_belt",
+    "head_carry_deg": 0.0,
+    "head_tilt_deg": 0.0
+  },
+  "locomotion": {
+    "mode": "heavy_walk",
+    "clip_id": "walk_patrol",
+    "source_clip": "Walk_Loop",
+    "speed_m_s": 1.1,
+    "stride_length_m": 1.16,
+    "cadence_hz": 0.948,
+    "arm_swing": 0.52,
+    "torso_sway": 0.2,
+    "hip_sway": 0.16,
+    "shoulder_yaw_deg": 11,
+    "pelvis_yaw_deg": 12,
+    "bounce_m": 0.024,
+    "foot_plant": "heavy_heel",
+    "ground_contact": 0.74,
+    "turn": "wide_step_turn"
+  },
+  "idle": {
+    "idle_id": "chen_wide_ready",
+    "source_clip_id": "idle_neutral",
+    "hand_pose": "near_belt",
+    "motion_scale": 0.85,
+    "breath_scale": 0.48,
+    "weight_shift_hz": 0.2,
+    "fidget": 0.1
+  },
+  "gestures": {
+    "style": "deliberate_practical",
+    "amplitude": 0.56,
+    "speed": 0.62,
+    "rest_return_s": 0.4,
+    "preferred": [
+      {
+        "gesture_id": "open_weigh",
+        "hand": "both",
+        "amplitude": 0.56,
+        "meaning": "Weighs a choice with both hands open."
+      },
+      {
+        "gesture_id": "belt_rest",
+        "hand": "both",
+        "amplitude": 0.4,
+        "meaning": "Hands settle on the belt between phrases."
+      },
+      {
+        "gesture_id": "forearm_set",
+        "hand": "right",
+        "amplitude": 0.5,
+        "meaning": "Sets a point down with the forearm."
+      }
+    ]
+  },
+  "gaze": {
+    "style": "work_then_face",
+    "saccade_hz": 0.45,
+    "saccade_deg": 7.0,
+    "hold_s": 2.4,
+    "head_turn_deg_per_s": 42,
+    "head_leads_eyes": false,
+    "nod_hz": 0.0,
+    "nod_amplitude": 0.34,
+    "listening": "Looks at the work, then at the speaker. The head turns slowly."
+  },
+  "speech": {
+    "driver_id": "chen_deliberate_talk",
+    "source_clip_id": "idle_talk_calm",
+    "pause_before_s": 0.24,
+    "gesture_amplitude": 0.56
+  },
+  "default_expression": "focused"
+}

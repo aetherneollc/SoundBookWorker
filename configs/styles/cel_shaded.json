@@ -1,0 +1,203 @@
+{
+  "$schema": "../schemas/style_bible.schema.json",
+  "version": 1,
+  "style_id": "cel_shaded",
+  "template_id": "CEL_SHADED",
+  "genre": "Animated drama that can cover comedy, adventure, or a light genre piece",
+  "era": "Flexible; the template decides the era per episode",
+  "summary": "Stepped toon shading with an optional thin outline. Color is graphic and limited. The outline is a support, not the default look of every other template.",
+  "shape_language": "Simple appealing volumes, clear overlap, and poses that read in a single frame. Detail is drawn with color breaks rather than texture.",
+  "character_proportions": {
+    "heads": 6.6,
+    "silhouette": "Slightly graphic proportions. Hair and costume make the outline. Leads differ in height and hair mass.",
+    "face": "Large readable eyes and a simple mouth. Shadow on the face is one or two hard bands.",
+    "costume": "Flat color regions with a shadow tone and a small highlight. No photo cloth."
+  },
+  "architecture_language": "Backgrounds can be richer than characters but stay in flat color groups. Perspective is clean. A shot has one focal shape.",
+  "palette": {
+    "primary": "#243044",
+    "secondary": "#E7B15A",
+    "neutral_mid": "#7E8C9A",
+    "neutral_light": "#F4F1EA",
+    "accent_normal": "#3CB7C9",
+    "accent_alert": "#E23D3D",
+    "usage": "Three to five flat colors per shot plus one shadow tone and one highlight. Accents are small.",
+    "forbidden_colors": [
+      {
+        "hex": "#000000",
+        "name": "dead black fill",
+        "reason": "Even a shadow band keeps a hue. Pure black is only a last-resort line, and this template prefers #1A1C22."
+      },
+      {
+        "hex": "#808080",
+        "name": "neutral gray sludge",
+        "reason": "Gray without a hue makes the cel bands look unfinished."
+      },
+      {
+        "hex": "#FFFFFF",
+        "name": "paper white fill",
+        "reason": "Large pure white areas blow out. Highlights are small shapes of #F4F1EA."
+      }
+    ]
+  },
+  "material_rules": {
+    "matte_plastic": {
+      "color": "#7E8C9A",
+      "roughness": 0.85,
+      "metallic": 0.0,
+      "normal_strength": 0.05,
+      "emissive_strength": 0.0,
+      "notes": "Flat shell color. Specular is a drawn band, not a PBR lobe."
+    },
+    "painted_metal": {
+      "color": "#5C6B7A",
+      "roughness": 0.55,
+      "metallic": 0.2,
+      "normal_strength": 0.05,
+      "emissive_strength": 0.0,
+      "notes": "A base tone plus a hard highlight shape."
+    },
+    "bare_metal": {
+      "color": "#C5CED6",
+      "roughness": 0.4,
+      "metallic": 0.35,
+      "normal_strength": 0.05,
+      "emissive_strength": 0.0,
+      "notes": "Highlight is a graphic streak."
+    },
+    "fabric": {
+      "color": "#243044",
+      "roughness": 0.9,
+      "metallic": 0.0,
+      "normal_strength": 0.04,
+      "emissive_strength": 0.0,
+      "notes": "Two bands: lit and shadow. No weave map."
+    },
+    "rubber": {
+      "color": "#2C3540",
+      "roughness": 0.92,
+      "metallic": 0.0,
+      "normal_strength": 0.02,
+      "emissive_strength": 0.0,
+      "notes": "Almost no highlight."
+    },
+    "skin": {
+      "color": "#F0C2A0",
+      "roughness": 0.7,
+      "metallic": 0.0,
+      "normal_strength": 0.04,
+      "emissive_strength": 0.0,
+      "notes": "One shadow band under the chin and hair. No blush noise."
+    },
+    "glass": {
+      "color": "#F4F1EA",
+      "roughness": 0.15,
+      "metallic": 0.0,
+      "normal_strength": 0.0,
+      "emissive_strength": 0.0,
+      "notes": "A simple transparent shape with one reflection slash."
+    },
+    "stone": {
+      "color": "#8E99A4",
+      "roughness": 0.9,
+      "metallic": 0.0,
+      "normal_strength": 0.08,
+      "emissive_strength": 0.0,
+      "notes": "Flat masonry colors, few repeating stamps."
+    },
+    "wood": {
+      "color": "#C4925A",
+      "roughness": 0.8,
+      "metallic": 0.0,
+      "normal_strength": 0.06,
+      "emissive_strength": 0.0,
+      "notes": "A warm flat tone with a darker band."
+    },
+    "emissive": {
+      "color": "#3CB7C9",
+      "roughness": 0.6,
+      "metallic": 0.0,
+      "normal_strength": 0.0,
+      "emissive_strength": 1.0,
+      "notes": "Flat glow shapes. Alert uses #E23D3D as a flat fill, not a bloom storm."
+    }
+  },
+  "shader_mode": "cel_shading",
+  "lighting_rules": {
+    "intent": "A key that places the shadow terminator on the face in a designed place. Fill does not erase the bands.",
+    "key": "Clear direction. The terminator is part of the drawing.",
+    "fill": "Low. It tints the shadow band and does not lift it to the lit color.",
+    "rim": "Optional. If used, it is a thin band, not a photoreal edge.",
+    "contrast": "Two or three steps. No smooth gradients across a cheek.",
+    "practicals": "Simple graphic sources. They may tint a whole band.",
+    "shadow": "Hard terminator. Shadow blur stays low so the steps do not smear.",
+    "preferred_presets": [
+      "daylight_natural",
+      "soft_dialogue",
+      "high_contrast_drama",
+      "warm_interior"
+    ]
+  },
+  "atmosphere": {
+    "fog": "A flat distant color shift, not a realistic scatter.",
+    "particles": "Drawn shapes: a few petals, sparks, or speed lines used rarely.",
+    "air": "Clean and graphic."
+  },
+  "camera_rules": {
+    "sensor_width_mm": 36.0,
+    "sensor_height_mm": 24.0,
+    "focal_ranges_mm": {
+      "establishing": [
+        18,
+        28
+      ],
+      "wide": [
+        22,
+        35
+      ],
+      "full": [
+        28,
+        40
+      ],
+      "medium": [
+        35,
+        50
+      ],
+      "over_the_shoulder": [
+        40,
+        60
+      ],
+      "close_up": [
+        55,
+        85
+      ],
+      "insert": [
+        70,
+        110
+      ]
+    },
+    "movement": "Holds on strong poses, then short moves. The camera favors the pose over continuous drift."
+  },
+  "motion_exaggeration": {
+    "scale": 0.55,
+    "description": "Anticipation, a clear extreme, and a short settle. Expressions change on purpose. Still not rubber-hose unless the episode asks."
+  },
+  "vfx_style": {
+    "approach": "Flat shapes and stepped flashes. Impact is a graphic, not a simulation.",
+    "emissive": "Flat color regions that ignore shading, used as a small accent.",
+    "particles": "Stylized and few.",
+    "outline": {
+      "enabled": true,
+      "color": "#1A1C22",
+      "width_px": 1.0
+    }
+  },
+  "forbidden_elements": [
+    "Photoreal PBR grunge, pores, and sharp metal reflections.",
+    "Smooth gradient lighting that destroys the toon bands.",
+    "A thick comic outline on the background and the character alike.",
+    "Pure black fills that hide the shadow hue.",
+    "Using this outline shader on cinematic_scifi or cinematic_faceted shots.",
+    "Busy textures that fight the flat color design."
+  ]
+}

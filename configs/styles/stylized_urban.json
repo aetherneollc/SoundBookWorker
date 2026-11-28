@@ -1,0 +1,203 @@
+{
+  "$schema": "../schemas/style_bible.schema.json",
+  "version": 1,
+  "style_id": "stylized_urban",
+  "template_id": "STYLIZED_URBAN",
+  "genre": "Contemporary city drama and everyday dialogue",
+  "era": "Present day, unnamed city",
+  "summary": "A clean stylized modern city. Warm interiors against cool streets, simple buildings, and faces that read in dialogue coverage. Geometry stays designed and quiet.",
+  "shape_language": "Straight architecture, soft corners, and a few repeated civic shapes. Characters are clean volumes with distinct hair, coats, and posture. No gritty photo texture.",
+  "character_proportions": {
+    "heads": 7.3,
+    "silhouette": "Everyday adults. Distinguish people by coat length, hair mass, and posture rather than armor.",
+    "face": "Soft planes, clear eyes, restrained specular. Makeup and stubble are color, not geometry.",
+    "costume": "Contemporary cloth in two or three large colors. Logos are invented and tiny, or absent."
+  },
+  "architecture_language": "Streets with a clear ground plane, a mid-height building wall, and a sky or a far block. Interiors have a window, a practical lamp, and furniture that explains the room. Avoid kit clutter.",
+  "palette": {
+    "primary": "#1C2430",
+    "secondary": "#C46B4A",
+    "neutral_mid": "#6E7782",
+    "neutral_light": "#E7E1D6",
+    "accent_normal": "#F2A65A",
+    "accent_alert": "#E24B4B",
+    "usage": "Cool asphalt and glass for the street, warm brick and tungsten for people and rooms. The alert red is signage or emergency light, used sparingly.",
+    "forbidden_colors": [
+      {
+        "hex": "#39FF14",
+        "name": "acid green",
+        "reason": "Arcade neon green pulls the frame out of a drama palette."
+      },
+      {
+        "hex": "#000000",
+        "name": "pure black cloth",
+        "reason": "Coats need fold detail under street light."
+      },
+      {
+        "hex": "#7CF4FF",
+        "name": "cyan sci-fi glow",
+        "reason": "Cyan instrument glow belongs to the science-fiction template."
+      }
+    ]
+  },
+  "material_rules": {
+    "matte_plastic": {
+      "color": "#6E7782",
+      "roughness": 0.68,
+      "metallic": 0.0,
+      "normal_strength": 0.2,
+      "emissive_strength": 0.0,
+      "notes": "Signs, bumpers, and appliance shells."
+    },
+    "painted_metal": {
+      "color": "#8A7568",
+      "roughness": 0.42,
+      "metallic": 0.55,
+      "normal_strength": 0.28,
+      "emissive_strength": 0.0,
+      "notes": "Doors, railings, and cars. A few broad colors, not a parking lot of hues."
+    },
+    "bare_metal": {
+      "color": "#B7B1A8",
+      "roughness": 0.3,
+      "metallic": 0.9,
+      "normal_strength": 0.25,
+      "emissive_strength": 0.0,
+      "notes": "Fixtures and window frames."
+    },
+    "fabric": {
+      "color": "#3E4A5C",
+      "roughness": 0.84,
+      "metallic": 0.0,
+      "normal_strength": 0.22,
+      "emissive_strength": 0.0,
+      "notes": "Coats and upholstery. One dominant cloth color per person."
+    },
+    "rubber": {
+      "color": "#2A3038",
+      "roughness": 0.9,
+      "metallic": 0.0,
+      "normal_strength": 0.1,
+      "emissive_strength": 0.0,
+      "notes": "Tires, soles, and gaskets."
+    },
+    "skin": {
+      "color": "#D2A88A",
+      "roughness": 0.55,
+      "metallic": 0.0,
+      "normal_strength": 0.22,
+      "emissive_strength": 0.0,
+      "notes": "Natural skin under mixed warm and cool light. No waxy highlight."
+    },
+    "glass": {
+      "color": "#C9D3DC",
+      "roughness": 0.05,
+      "metallic": 0.0,
+      "normal_strength": 0.04,
+      "emissive_strength": 0.0,
+      "notes": "Windows reflect the sky and the practical, not a mirror world."
+    },
+    "stone": {
+      "color": "#8C8680",
+      "roughness": 0.88,
+      "metallic": 0.0,
+      "normal_strength": 0.35,
+      "emissive_strength": 0.0,
+      "notes": "Sidewalk and concrete, low frequency."
+    },
+    "wood": {
+      "color": "#8A6246",
+      "roughness": 0.74,
+      "metallic": 0.0,
+      "normal_strength": 0.3,
+      "emissive_strength": 0.0,
+      "notes": "Doors, floors, and furniture in warm interiors."
+    },
+    "emissive": {
+      "color": "#F2A65A",
+      "roughness": 0.4,
+      "metallic": 0.0,
+      "normal_strength": 0.0,
+      "emissive_strength": 0.9,
+      "notes": "Windows and lamps. Alert signs may use #E24B4B at a small size."
+    }
+  },
+  "shader_mode": "stylized_pbr",
+  "lighting_rules": {
+    "intent": "Dialogue first. A soft key on the face, a cooler street or a warmer room behind, and a gentle rim from the practical.",
+    "key": "Window or lamp, large and soft, placed for the eyeline.",
+    "fill": "Open enough that both people in a two-shot stay readable.",
+    "rim": "A thin edge from the street or the practical, weaker than the key.",
+    "contrast": "Moderate. Skin keeps detail. The background is a step darker or cooler.",
+    "practicals": "Street lamps, windows, and a room lamp that motivates the key.",
+    "shadow": "Soft. Faces are not sliced by hard architectural shadow unless the beat asks for it.",
+    "preferred_presets": [
+      "soft_dialogue",
+      "daylight_natural",
+      "warm_interior",
+      "night_exterior"
+    ]
+  },
+  "atmosphere": {
+    "fog": "Light evening haze outdoors. Interiors stay clear.",
+    "particles": "Rare. Rain is a few streaks, not a curtain, and only when the scene asks.",
+    "air": "Lived-in and clean. No horror grime and no military stencil."
+  },
+  "camera_rules": {
+    "sensor_width_mm": 36.0,
+    "sensor_height_mm": 24.0,
+    "focal_ranges_mm": {
+      "establishing": [
+        20,
+        28
+      ],
+      "wide": [
+        24,
+        35
+      ],
+      "full": [
+        30,
+        42
+      ],
+      "medium": [
+        35,
+        55
+      ],
+      "over_the_shoulder": [
+        40,
+        70
+      ],
+      "close_up": [
+        65,
+        100
+      ],
+      "insert": [
+        80,
+        120
+      ]
+    },
+    "movement": "Coverage that feels like a dialogue scene: an establishing, an over-shoulder, and a close-up. Moves are short and motivated by a glance or a car."
+  },
+  "motion_exaggeration": {
+    "scale": 0.2,
+    "description": "Natural weight. Gestures are a little clearer than life so they read at 720p, without cartoon anticipation."
+  },
+  "vfx_style": {
+    "approach": "Weather, windows, and practical flicker. No energy beams.",
+    "emissive": "Warm windows and small signs.",
+    "particles": "Optional light rain or steam from a vent.",
+    "outline": {
+      "enabled": false,
+      "color": "#1C2430",
+      "width_px": 0
+    }
+  },
+  "forbidden_elements": [
+    "Science-fiction panels, cyan HUDs, and alert beacons.",
+    "Photoreal city scans and unreadable shop logos.",
+    "Hazard stripes and military stencils.",
+    "Flat toon outlines as a default.",
+    "Neon magenta and acid green competing with the tungsten accent.",
+    "Crowds of identical background people."
+  ]
+}

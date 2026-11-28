@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "profile_id": "cinematic",
+  "production_profile": "cinematic",
+  "label": "M7 cinematic path",
+  "disable_retro_art_profile": true,
+  "use_set_assembler": true,
+  "use_material_factory": true,
+  "use_shot_lighting": true,
+  "set_assembler": "godot3d/player/cinematic/set_assembler.gd",
+  "material_factory": "godot3d/player/cinematic/material_factory.gd",
+  "shot_lighting": "configs/lighting/",
+  "allow_legacy_ps2": false,
+  "quality_tiers": {
+    "PREVIEW": {
+      "width": 640,
+      "height": 360,
+      "fps": 15,
+      "shadows": "simplified",
+      "purpose": "Story, action, and camera checks. Not for delivery."
+    },
+    "STANDARD": {
+      "width": 1280,
+      "height": 720,
+      "fps": 24,
+      "shadows": "cinematic",
+      "purpose": "Default delivery grade. Normal materials and per-shot lighting."
+    },
+    "HIGH": {
+      "width": 1920,
+      "height": 1080,
+      "fps": 24,
+      "shadows": "high",
+      "purpose": "Golden frames and final review. Higher shadows and anti-aliasing when the machine allows."
+    }
+  },
+  "default_tier": "STANDARD",
+  "renderer": "gl_compatibility",
+  "sensor_width_mm": 36.0,
+  "sensor_height_mm": 24.0,
+  "fov_formula": "vertical_fov_rad = 2 * atan(sensor_height_mm / (2 * focal_length_mm))",
+  "ambient_energy_range": [
+    0.12,
+    0.25
+  ],
+  "notes": "One tier per finished film. Do not mix PREVIEW frames into a STANDARD or HIGH cut. Compatibility plus llvmpipe stays the main path. Depth of field and SSAO are replaced by baked AO and a grade."
+}

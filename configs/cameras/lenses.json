@@ -1,0 +1,238 @@
+{
+  "version": 1,
+  "gate_id": "full_frame_16x9",
+  "description": "Canonical prime kit for the M7.9 director chain. The shooting gate is a 36mm-wide full frame extracted to 16:9, so the sensor height is 36 * 9 / 16 = 20.25mm. Shot plans store sensor_width_mm 36. Vertical field of view uses 20.25mm, which is also what renderer/prepare_stage3d.py computes as sensor_width_mm * image_height / image_width on a 16:9 frame. The style bible value camera_rules.sensor_height_mm 24 is the 3:2 stills gate, not this shooting gate.",
+  "reference_gate": {
+    "name": "36mm full-frame horizontal, 16:9 extraction",
+    "sensor_width_mm": 36,
+    "aspect_w": 16,
+    "aspect_h": 9,
+    "sensor_height_mm": 20.25,
+    "height_formula": "sensor_height_mm = sensor_width_mm * 9 / 16",
+    "horizontal_fov_formula": "horizontal_fov_deg = degrees(2 * atan(sensor_width_mm / (2 * focal_length_mm)))",
+    "vertical_fov_formula": "vertical_fov_deg = degrees(2 * atan(sensor_height_mm / (2 * focal_length_mm)))"
+  },
+  "prime_kit_mm": [18, 24, 28, 35, 45, 50, 75, 85, 100],
+  "distance_rule": {
+    "formula": "min_subject_distance_m is 0.55 + 45 / focal_length_mm, rounded half up to 2 decimals. 24mm is 2.425 and rounds to 2.43.",
+    "purpose": "Minimum camera-to-face distance. Perspective stretch follows distance, so a wide lens may not step inside this floor to enlarge a face. At the floor, the 16:9 frame covers about distance * 20.25 / focal_length_mm meters vertically: 18mm stays on an environment view and 85-100mm stay on a head.",
+    "featured_face": "A readable face, from a medium shot inward, stays at or beyond min_subject_distance_m for the chosen prime.",
+    "ots_foreground_m": 0.45,
+    "ots_note": "An over-shoulder foreground shoulder may sit at 0.45m when it is not a featured face. The far face still respects the prime's minimum."
+  },
+  "lenses": [
+    {
+      "focal_length_mm": 18,
+      "role": "extreme_wide",
+      "horizontal_fov_deg": 90.0,
+      "vertical_fov_deg": 58.72,
+      "min_subject_distance_m": 3.05,
+      "frame_height_m_at_minimum": 3.43
+    },
+    {
+      "focal_length_mm": 24,
+      "role": "wide_establishing",
+      "horizontal_fov_deg": 73.74,
+      "vertical_fov_deg": 45.75,
+      "min_subject_distance_m": 2.43,
+      "frame_height_m_at_minimum": 2.05
+    },
+    {
+      "focal_length_mm": 28,
+      "role": "wide",
+      "horizontal_fov_deg": 65.47,
+      "vertical_fov_deg": 39.76,
+      "min_subject_distance_m": 2.16,
+      "frame_height_m_at_minimum": 1.56
+    },
+    {
+      "focal_length_mm": 35,
+      "role": "full",
+      "horizontal_fov_deg": 54.43,
+      "vertical_fov_deg": 32.27,
+      "min_subject_distance_m": 1.84,
+      "frame_height_m_at_minimum": 1.06
+    },
+    {
+      "focal_length_mm": 45,
+      "role": "standard_wide",
+      "horizontal_fov_deg": 43.6,
+      "vertical_fov_deg": 25.36,
+      "min_subject_distance_m": 1.55,
+      "frame_height_m_at_minimum": 0.7
+    },
+    {
+      "focal_length_mm": 50,
+      "role": "standard",
+      "horizontal_fov_deg": 39.6,
+      "vertical_fov_deg": 22.9,
+      "min_subject_distance_m": 1.45,
+      "frame_height_m_at_minimum": 0.59
+    },
+    {
+      "focal_length_mm": 75,
+      "role": "short_tele",
+      "horizontal_fov_deg": 26.99,
+      "vertical_fov_deg": 15.38,
+      "min_subject_distance_m": 1.15,
+      "frame_height_m_at_minimum": 0.31
+    },
+    {
+      "focal_length_mm": 85,
+      "role": "portrait",
+      "horizontal_fov_deg": 23.91,
+      "vertical_fov_deg": 13.59,
+      "min_subject_distance_m": 1.08,
+      "frame_height_m_at_minimum": 0.26
+    },
+    {
+      "focal_length_mm": 100,
+      "role": "tele_close",
+      "horizontal_fov_deg": 20.41,
+      "vertical_fov_deg": 11.56,
+      "min_subject_distance_m": 1.0,
+      "frame_height_m_at_minimum": 0.2
+    }
+  ],
+  "shot_size_mapping": [
+    {
+      "shot_size": "establishing",
+      "recommended_focal_length_mm": 24,
+      "allowed_focal_lengths_mm": [18, 24, 28],
+      "style_bible_range_mm": [18, 28],
+      "typical_subject_distance_m": 6.0,
+      "covers": "The set and the people small inside it."
+    },
+    {
+      "shot_size": "wide",
+      "recommended_focal_length_mm": 28,
+      "allowed_focal_lengths_mm": [24, 28, 35],
+      "style_bible_range_mm": [24, 35],
+      "typical_subject_distance_m": 4.4,
+      "covers": "A group or a full room with the architecture still reading."
+    },
+    {
+      "shot_size": "full",
+      "recommended_focal_length_mm": 35,
+      "allowed_focal_lengths_mm": [28, 35],
+      "style_bible_range_mm": [28, 40],
+      "typical_subject_distance_m": 4.0,
+      "covers": "The whole body, feet included, with headroom above the hair."
+    },
+    {
+      "shot_size": "medium",
+      "recommended_focal_length_mm": 50,
+      "allowed_focal_lengths_mm": [35, 45, 50],
+      "style_bible_range_mm": [35, 55],
+      "typical_subject_distance_m": 2.5,
+      "covers": "Waist-up dialogue. 45mm is the wider coverage prime in this band."
+    },
+    {
+      "shot_size": "over_the_shoulder",
+      "recommended_focal_length_mm": 50,
+      "allowed_focal_lengths_mm": [45, 50],
+      "style_bible_range_mm": [40, 65],
+      "typical_subject_distance_m": 2.4,
+      "covers": "The far face. The near shoulder may be closer than the face floor."
+    },
+    {
+      "shot_size": "close_up",
+      "recommended_focal_length_mm": 85,
+      "allowed_focal_lengths_mm": [75, 85, 100],
+      "style_bible_range_mm": [70, 105],
+      "typical_subject_distance_m": 1.25,
+      "covers": "The head. Eyes sit on the upper third."
+    },
+    {
+      "shot_size": "insert",
+      "recommended_focal_length_mm": 100,
+      "allowed_focal_lengths_mm": [85, 100],
+      "style_bible_range_mm": [85, 135],
+      "typical_subject_distance_m": 1.3,
+      "covers": "A prop or a detail. The kit stops at 100mm."
+    }
+  ],
+  "framing": {
+    "headroom": {
+      "unit": "fraction_of_frame_height",
+      "measured_from": "Top of the frame down to the top of the hair. When the hair is cropped, measure to the crop.",
+      "by_shot_size": [
+        {
+          "shot_size": "establishing",
+          "min_fraction": 0.12,
+          "max_fraction": 0.18,
+          "eyes": "People are small. Keep each head fully inside the frame.",
+          "feet": "Feet stay inside the frame when the body is readable.",
+          "ground": "The floor line sits in the lower third."
+        },
+        {
+          "shot_size": "wide",
+          "min_fraction": 0.1,
+          "max_fraction": 0.16,
+          "eyes": "Heads stay clear of the top edge.",
+          "feet": "Leave a gap of about 0.04 to 0.08 of the frame under the feet.",
+          "ground": "The floor is visible across the width."
+        },
+        {
+          "shot_size": "full",
+          "min_fraction": 0.08,
+          "max_fraction": 0.12,
+          "eyes": "The head has air above it and the eyes stay in the upper half.",
+          "feet": "Both feet stay inside, or the sole meets the lower frame without a cut through the ankle.",
+          "ground": "A strip of floor remains under the feet."
+        },
+        {
+          "shot_size": "medium",
+          "min_fraction": 0.06,
+          "max_fraction": 0.1,
+          "eyes": "Eyes sit on or just below the upper third.",
+          "feet": "The frame cuts around the waist. Feet are outside on purpose.",
+          "ground": "The floor is not required."
+        },
+        {
+          "shot_size": "over_the_shoulder",
+          "min_fraction": 0.06,
+          "max_fraction": 0.1,
+          "eyes": "The far person's eyes sit on the upper third and stay clear of the near shoulder.",
+          "feet": "The near shoulder fills a lower corner and does not cover the far eyes or mouth.",
+          "ground": "The floor is not required."
+        },
+        {
+          "shot_size": "close_up",
+          "min_fraction": 0.03,
+          "max_fraction": 0.07,
+          "eyes": "Eyes sit on the upper third, about 0.33 of the frame height down from the top.",
+          "feet": "The chin stays inside the frame.",
+          "ground": "The hair may touch the top edge."
+        },
+        {
+          "shot_size": "insert",
+          "min_fraction": 0.08,
+          "max_fraction": 0.12,
+          "eyes": "Headroom does not apply. Keep an even margin of this fraction around the prop.",
+          "feet": "The prop is not cut by the frame edge.",
+          "ground": "The margin is even on all four sides when the prop is the only subject."
+        }
+      ]
+    },
+    "lookroom": {
+      "unit": "fraction_of_frame_width",
+      "in_front_of_nose_or_travel": {
+        "min": 0.62,
+        "max": 0.7,
+        "default": 0.66
+      },
+      "behind_head": {
+        "min": 0.3,
+        "max": 0.38
+      },
+      "into_lens": {
+        "horizontal_center_tolerance": 0.04,
+        "rule": "When the gaze is into the lens, the eyes sit within 0.04 of horizontal center and the lookroom is even."
+      },
+      "profile": "The nose points into the larger empty side.",
+      "two_shot": "Each face looks across the gap between them. Panels in one scene keep the same 180-degree line.",
+      "walking": "The larger empty side is ahead of the body, in the direction of travel, using the same 0.62 to 0.70 fraction."
+    }
+  }
+}

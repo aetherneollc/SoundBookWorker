@@ -1,0 +1,84 @@
+{
+  "preset_id": "backlit_silhouette",
+  "label": "Backlit silhouette",
+  "direction_convention": "Unit vector of light travel. Negative Y points downward, matching godot3d/player/lighting_profiles.gd sun_dir.",
+  "ambient": {
+    "color": "#141C24",
+    "energy": 0.13
+  },
+  "key": {
+    "color": "#F2F6F8",
+    "energy": 1.55,
+    "dir": [
+      0.0498,
+      -0.3485,
+      -0.936
+    ],
+    "shadow_blur": 0.7,
+    "shadow_opacity": 0.88
+  },
+  "fill": {
+    "color": "#2A3844",
+    "energy": 0.16,
+    "dir": [
+      0.1013,
+      -0.2532,
+      0.9621
+    ]
+  },
+  "rim": {
+    "color": "#F7FBFC",
+    "energy": 1.05,
+    "dir": [
+      0.0,
+      -0.1961,
+      -0.9806
+    ]
+  },
+  "practical_defaults": [
+    {
+      "id": "bright_opening",
+      "color": "#C6D6DC",
+      "energy": 0.9,
+      "purpose": "The doorway, window, or hatch that creates the silhouette."
+    }
+  ],
+  "background_light": {
+    "color": "#D5E2E8",
+    "energy": 0.7,
+    "dir": [
+      0.0,
+      -0.0499,
+      -0.9988
+    ],
+    "purpose": "The bright field behind the body."
+  },
+  "accent_light": {
+    "color": "#44C8E2",
+    "energy": 0.18,
+    "dir": [
+      0.3119,
+      -0.3743,
+      0.8733
+    ],
+    "purpose": "Optional small practical in the dark foreground."
+  },
+  "fog": {
+    "enabled": true,
+    "color": "#1A242C",
+    "density": 0.014,
+    "energy": 0.14
+  },
+  "tonemap": {
+    "mode": "aces",
+    "exposure": 0.9,
+    "white": 5.0
+  },
+  "grade": {
+    "contrast": 1.2,
+    "saturation": 0.75,
+    "temperature": -0.2,
+    "vignette": 0.3
+  },
+  "notes": "The body is an edge against a bright opening. The fill keeps eyes and costume seams out of #000000. This is a readable silhouette, not a black cutout."
+}
