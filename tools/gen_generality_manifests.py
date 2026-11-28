@@ -26,8 +26,10 @@ HEIGHT = 720
 OUT_ROOT = ROOT / 'media' / 'm6_3d' / 'generality'
 
 MODELS = {
-    'linlan': 'media/assets3d/characters/linlan.glb',
-    'chen': 'media/assets3d/characters/chen.glb',
+    # Episode and generality manifests share these paths. Linlan and Chen use
+    # the layered PS2 meshes verified in version E. Zhou and Su have no v2 mesh.
+    'linlan': 'media/assets3d/characters/linlan_ps2_v2.glb',
+    'chen': 'media/assets3d/characters/chen_ps2_v2.glb',
     'director_zhou': 'media/assets3d/characters/director_zhou.glb',
     'dr_su': 'media/assets3d/characters/dr_su.glb',
 }
@@ -154,6 +156,8 @@ def actor(
         'facing': facing,
         'emotions': emotions,
     }
+    if 'ps2' in spec['model']:
+        spec['look'] = {'preserve_materials': True, 'uniform': False}
     if moves:
         spec['moves'] = moves
     return spec

@@ -1606,6 +1606,7 @@ func _build_procedural_prop(holder: Node3D, kind: String, cfg: Dictionary) -> Ve
 			return size
 		"console", "workstation":
 			var size: Vector3 = _vec3(cfg.get("size", null), Vector3(1.6, 0.92, 0.72))
+			var has_socket := bool(cfg.get("module_socket", false))
 			if _wants_hero_industrial():
 				_build_hero_console(holder, size)
 				return Vector3(size.x, size.y + 0.62, size.z)
@@ -1616,8 +1617,15 @@ func _build_procedural_prop(holder: Node3D, kind: String, cfg: Dictionary) -> Ve
 			_child_box(holder, "Top", Vector3(size.x, 0.08, size.z), Vector3(0.0, size.y - 0.04, 0.0), "metal_light")
 			_child_box(holder, "ScreenBezel", Vector3(size.x * 0.68, 0.52, 0.06), Vector3(0.0, size.y + 0.30, -size.z * 0.28), "frame")
 			_child_dynamic_screen(holder, "ScreenPanel", Vector3(size.x * 0.62, 0.44, 0.02), Vector3(0.0, size.y + 0.30, -size.z * 0.24), "console")
-			_child_box(holder, "KeyStrip", Vector3(size.x * 0.56, 0.02, 0.18), Vector3(0.0, size.y + 0.01, size.z * 0.14), glow_key, false)
+			var keyboard_x := -size.x * 0.21 if has_socket else 0.0
+			var keyboard_width := size.x * (0.29 if has_socket else 0.56)
+			_child_box(holder, "KeyStrip", Vector3(keyboard_width, 0.02, 0.18), Vector3(keyboard_x, size.y + 0.01, size.z * 0.14), glow_key, false)
 			_child_status_led(holder, Vector3(size.x * 0.38, size.y + 0.03, size.z * 0.22))
+			if has_socket:
+				_add_module_slot(holder, Vector3(0.2, size.y + 0.02, 0.16))
+				var bezel_bottom := holder.to_global(Vector3(0.0, size.y + 0.04, -size.z * 0.28))
+				_register_rotated_box_obstacle(bezel_bottom, Vector3(size.x * 0.68, 0.52, 0.06), holder.rotation.y)
+				return size
 			return Vector3(size.x, size.y + 0.56, size.z)
 		"medical_bed", "exam_bed":
 			var size: Vector3 = _vec3(cfg.get("size", null), Vector3(2.1, 0.88, 0.95))
@@ -1721,13 +1729,14 @@ func _build_lighting(profile_name: String, cfg: Dictionary) -> void:
 			elif key != "practicals":
 				merged[key] = over[key_v]
 	var sky_palette: Dictionary = _palette
+	var storm_window: bool = _storm_exterior or scene_type == "command_deck"
 	if scene_type == "corridor":
 		sky_palette = {
 			"sky_top": "#07080c",
 			"horizon": "#12141a",
 			"rock": "#0a0c10",
 		}
-	elif _storm_exterior:
+	elif storm_window:
 		sky_palette = {
 			"sky_top": "#1a222c",
 			"horizon": "#3a4652",
@@ -1735,7 +1744,7 @@ func _build_lighting(profile_name: String, cfg: Dictionary) -> void:
 		}
 	var backdrop_opts := {
 		"cyclorama": _cyclorama,
-		"sky_color": Color("#07080c") if scene_type == "corridor" else (Color("#1a222c") if _storm_exterior else _sky_color),
+		"sky_color": Color("#07080c") if scene_type == "corridor" else (Color("#1a222c") if storm_window else _sky_color),
 		"palette": sky_palette,
 	}
 	_lighting_rig = LightingProfileScript.apply_profile(
