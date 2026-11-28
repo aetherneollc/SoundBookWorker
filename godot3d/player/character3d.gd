@@ -15,8 +15,15 @@ extends Node3D
 ## - Embedded FacialAnimationController driving real glTF BlendShapes, 8
 ##   emotions, TTS lip-sync, eye/head gaze, blinking, and listener reactions.
 ## - Exact per-frame foot grounding (sole y == 0.0) and QC telemetry snapshot.
+## - M7: when the actor spec carries `persona` / `performance_plan`, a
+##   CinematicPerformanceRig layers locomotion foot-locking, posture, gesture,
+##   gaze, finger and face control on top of the RetargetPlayer clips. Baseline
+##   stages (no persona/plan) never create the rig and are unchanged.
+## - M7: `production_profile == "cinematic"` keeps authored Blender PBR
+##   materials instead of replacing them with the legacy PS2 toon shader.
 
 const FacialControllerScript := preload("res://player/facial_controller.gd")
+const PerformanceRigScript := preload("res://player/cinematic/performance_rig.gd")
 
 const SAMPLE_RATE := 30.0
 const LAYER_VISIBLE := 1
@@ -379,6 +386,11 @@ var _peak_move_speed_mps := 0.0
 var _perf_overlay: Dictionary = {}
 var ground_smoothing := 0.65
 var stride_report: Dictionary = {}
+# M7 cinematic additions (all inert for baseline stages).
+var _rig: PerformanceRigScript = null
+var _production_cinematic := false
+var _cinematic_pbr := false
+var material_mode := "legacy"   # legacy | preserved_pbr | authored_pbr
 ## Actor-level switch. An action that sets raw_playback wins for its window.
 var _actor_raw_playback := false
 var _raw_playback := false
@@ -507,6 +519,7 @@ func setup(config: Dictionary) -> bool:
 
 	var look_value: Variant = config.get("look", {})
 	_look = look_value as Dictionary if look_value is Dictionary else {}
+	_production_cinematic = _detect_cinematic_profile(config)
 	_model = load_gltf_scene(str(config.get("model", "")))
 	if _model == null:
 		return false
@@ -529,6 +542,7 @@ func setup(config: Dictionary) -> bool:
 	_normalize_height()
 	_collect_meshes()
 	_detect_capabilities()
+	_cinematic_pbr = _production_cinematic and _is_authored_pbr_character(config)
 	_verify_skinning()
 	_head_bone = int(_target.human.get("head", -1))
 	_neck_bone = int(_target.human.get("neck", -1))
@@ -541,9 +555,97 @@ func setup(config: Dictionary) -> bool:
 	_build_animation_player(config, own_rig)
 	_calibrate_all_strides()
 	_init_facial_controller()
+	_init_performance_rig(config)
 	_apply_rest_pose()
 	set_dramatic_actions(config.get("dramatic_actions", []))
 	return true
+
+
+# ------------------------------------------------------ M7 cinematic wiring
+
+
+func _detect_cinematic_profile(config: Dictionary) -> bool:
+	var explicit: Variant = config.get("production_profile", _look.get("production_profile", null))
+	if explicit is String and str(explicit).strip_edges() != "":
+		return str(explicit).strip_edges().to_lower() == "cinematic"
+	if config.get("cinematic", null) is bool:
+		return bool(config["cinematic"])
+	# Stage3D adds actors as children of main.gd, which owns the stage profile.
+	var parent: Node = get_parent()
+	if parent != null:
+		var profile: Variant = parent.get("_production_profile")
+		if profile is String:
+			return str(profile).strip_edges().to_lower() == "cinematic"
+		var flag: Variant = parent.get("_cinematic")
+		if flag is bool:
+			return bool(flag)
+	return false
+
+
+## Newly built Blender characters ship sculpted PBR / faceted materials (normal,
+## roughness, or ORM maps and real morph targets). Those must render as authored.
+func _is_authored_pbr_character(config: Dictionary) -> bool:
+	var source: String = str(config.get("source", "")).to_lower()
+	if source.contains("blender") or source.contains("pbr"):
+		return true
+	for key: String in ["pbr", "blender_pbr", "preserve_materials", "authored_materials"]:
+		if bool(_look.get(key, false)):
+			return true
+	var caps_v: Variant = config.get("capabilities", {})
+	if caps_v is Dictionary:
+		var caps: Dictionary = caps_v as Dictionary
+		if bool(caps.get("pbr", false)) or bool(caps.get("blender", false)) or bool(caps.get("blendshapes", false)):
+			return true
+	if has_native_blendshapes:
+		return true
+	if str(config.get("model", "")).to_lower().contains("blender"):
+		return true
+	for mi: MeshInstance3D in _meshes:
+		if mi.mesh == null:
+			continue
+		for s in mi.mesh.get_surface_count():
+			var mat: Material = mi.get_active_material(s)
+			if mat is BaseMaterial3D:
+				var base := mat as BaseMaterial3D
+				if base.normal_texture != null or base.roughness_texture != null or base.orm_texture != null:
+					return true
+	return false
+
+
+func _init_performance_rig(config: Dictionary) -> void:
+	_rig = null
+	if _raw_playback or not PerformanceRigScript.is_requested(config):
+		return
+	var rig: PerformanceRigScript = PerformanceRigScript.new()
+	var ok: bool = rig.setup(self, _skeleton, _target, config, {
+		"actor_id": actor_id,
+		"height_m": height_m,
+		"model_scale": _model_scale,
+		"foot_rest": _foot_rest,
+		"finger_curl_axes": _finger_curl_axes,
+		"grip_pose_r": _grip_pose_r,
+		"grip_pose_l": _grip_pose_l,
+	})
+	if not ok:
+		return
+	rig.attach_facial(_facial)
+	_rig = rig
+	if rig.wants_tree() and _player != null:
+		var base_clips: Array[String] = []
+		for clip_key: Variant in _clip_names.keys():
+			var clip_name: String = str(clip_key)
+			if clip_name == "idle" or LOCOMOTION_CLIPS.has(clip_name):
+				base_clips.append(clip_name)
+		if base_clips.has("idle"):
+			rig.build_layer_tree(_player, self, _skeleton_path(), base_clips)
+
+
+func has_performance_rig() -> bool:
+	return _rig != null
+
+
+func get_performance_rig() -> RefCounted:
+	return _rig
 
 
 func _find_first(root: Node, type_name: String) -> Node:
@@ -2193,6 +2295,8 @@ func update_locomotion_state(
 		_play_raw_clip(play_clip, delta)
 		return
 	var dt: float = maxf(delta, 0.001)
+	if _rig != null:
+		_rig.begin_frame(dt)
 	var eff_clip: String = clip
 	var eff_key: String = clip_key
 	var eff_speed: float = anim_speed
@@ -2290,6 +2394,10 @@ func update_locomotion_state(
 				loco_state = "idle"
 
 	_last_speed_mps = move_speed_mps
+	if _rig != null:
+		_rig.set_motion(move_speed_mps, moving_flag, loco_state, GAIT_PROFILES.get(current_gait, GAIT_PROFILES["casual"]), _loco_phase)
+		if moving_flag and loco_state in ["walk", "run"]:
+			eff_speed = _rig.ease_anim_speed(eff_speed)
 	update_animation(eff_clip, eff_key, eff_speed, dt, eff_blend)
 
 
@@ -2352,7 +2460,10 @@ func update_animation(clip: String, clip_key: String, speed: float, delta: float
 		_current_key = clip_key
 	var clamped_speed: float = clampf(speed, 0.05, 3.0)
 	_player.speed_scale = clamped_speed
-	_player.advance(delta)
+	if _rig != null and _rig.uses_tree():
+		_rig.advance_tree(resolved, delta * clamped_speed)
+	else:
+		_player.advance(delta)
 	_is_moving = LOCOMOTION_CLIPS.has(resolved) or resolved == "Sprint_Urgent_Upright"
 	_active_clip_name = resolved
 	if _is_moving:
@@ -2384,8 +2495,13 @@ func _play_one_shot(resolved: String, clip_key: String, speed: float, delta: flo
 
 ## Updates facial BlendShapes, emotions, TTS lip-sync, and blinking.
 func update_face(frame_index: int, fps: int, is_speaking: bool, speech_energy: float = -1.0, viseme_hint: String = "", dt: float = -1.0) -> void:
+	if _rig != null:
+		_rig.set_frame_info(frame_index, fps)
+		_rig.set_speech(is_speaking, speech_energy)
 	if _facial != null:
 		_facial.call("update_expression", frame_index, fps, is_speaking, speech_energy, viseme_hint, dt)
+		if _rig != null:
+			_rig.post_face(is_speaking, speech_energy)
 		face_state = str(_facial.get("face_state"))
 		return
 	# Fallback if facial controller is somehow absent.
@@ -2417,6 +2533,12 @@ func apply_look_at(world_target: Vector3, weight: float, dt: float = 1.0 / 24.0)
 		var glance := sin(_elapsed_s * 0.65) * 0.05
 		world_target += global_transform.basis * Vector3(0.14 + glance, -0.03, 0.06)
 		weight = clampf(weight * 0.7, 0.28, 0.64)
+	if _rig != null:
+		var plan_look: Dictionary = _rig.plan_look_override(_rig.current_frame())
+		if not plan_look.is_empty():
+			world_target = plan_look["point"] as Vector3
+			weight = float(plan_look["weight"])
+		_rig.set_look_target(world_target, weight)
 	# Dedicated clips already key the head. A second gaze twist fights Snap_Look,
 	# the upright sprint, and the skid halt.
 	if _suppress_procedural_body() and not _exhale_relief:
@@ -2439,6 +2561,8 @@ func apply_overlays(
 	if _skeleton == null:
 		return
 	_apply_overlay_body(nod_phase, nod_weight, reach_target, reach_weight, reach_side)
+	if _rig != null and not _raw_playback:
+		_rig.finish_frame(_ground_offset)
 	sync_pose_attachments()
 
 
@@ -2460,6 +2584,10 @@ func _apply_overlay_body(
 		if _model_root != null:
 			_model_root.position.y = _model_base_y
 		return
+
+	# M7 layer 0: stance foot pinning + pelvis correction. Authored skids slide on purpose.
+	if _rig != null:
+		_rig.apply_locomotion(not _halt_hold and _current_clip != "Abrupt_Halt_Skid", _ground_offset)
 
 	# Real GLB clips own the body. Do not stack idle reaches, gait hunch, or a
 	# two-arm box carry on top of Sprint_Urgent_Upright / Abrupt_Halt_Skid /
@@ -2495,20 +2623,28 @@ func _apply_overlay_body(
 		if reach_weight > 0.05:
 			var side_prefix: String = "l" if reach_side == "left" else "r"
 			_reach_arm(side_prefix, _skeleton.global_transform.affine_inverse() * reach_target, clampf(reach_weight, 0.0, 1.0))
-		_apply_hand_fingers("r", holding)
-		_apply_hand_fingers("l", holding_left)
+		_apply_finger_layers()
 		_pose_safe_arms(reach_side, reach_weight)
 		_ground_feet()
 		return
 
 	# 1. Subtle breathing micro-motion + gait posture modulation + non-combat idle relaxation.
-	_apply_breathing_and_gait()
+	#    With a performance rig, layer 1 (persona posture + breathing) replaces it.
+	if _rig != null:
+		_rig.apply_posture()
+	else:
+		_apply_breathing_and_gait()
 
 	# Dialogue used to run two-bone IK on both arms every line. On these meshes the
 	# elbow solution flips 180 degrees and the forearms spin. Spoken lines keep
 	# the clip's elbows. A real prop reach still goes through _reach_arm below.
 	if not _perf_overlay.is_empty():
 		_apply_performance_overlay(reach_weight, reach_side)
+
+	# M7 layers 2 + 3 run before arm IK so a prop reach always wins (gestures yield to it).
+	if _rig != null:
+		_rig.apply_arm_gestures(_perf_overlay, "left" if reach_side == "left" else "right", reach_weight, holding, holding_left)
+		_rig.apply_gaze_chain()
 
 	# 2. Upper-body carry layering: when walking while holding a prop, subtly
 	# steady the carrying forearm so the prop stays naturally in front of hip.
@@ -2526,8 +2662,7 @@ func _apply_overlay_body(
 
 	# 4. Natural 5-finger posing: tight grip when holding, genuinely relaxed open
 	#    fingers in non-combat idle/conversation (never clenched boxer fists!).
-	_apply_hand_fingers("r", holding)
-	_apply_hand_fingers("l", holding_left)
+	_apply_finger_layers()
 
 	# 5. Explicit script-triggered nod on top of gaze.
 	if nod_weight > 0.001 and _head_bone >= 0 and _animated_bones.has(_head_bone):
@@ -2696,6 +2831,20 @@ func _apply_open_fingers(side: String, mode: String) -> void:
 			_skeleton.set_bone_pose_rotation(b, q_now.slerp(posed_q, 0.9))
 
 
+## Baseline: legacy curl solver. With a performance rig: layer 4 (open / relaxed /
+## point / grip_prop / fist with timed cross-fades).
+func _apply_finger_layers() -> void:
+	if _rig == null:
+		_apply_hand_fingers("r", holding)
+		_apply_hand_fingers("l", holding_left)
+		return
+	for side: String in ["r", "l"]:
+		var is_holding: bool = holding if side == "r" else holding_left
+		var legacy_mode: String = _resolved_finger_mode(side, is_holding)
+		var pose: String = _rig.resolve_finger_pose(side, legacy_mode, is_holding, _perf_overlay, idle_style)
+		_rig.apply_fingers(side, pose)
+
+
 func _apply_hand_fingers(side: String, is_holding: bool) -> void:
 	var mode := _resolved_finger_mode(side, is_holding)
 	if mode == "point" or mode == "open" or mode == "release":
@@ -2773,7 +2922,38 @@ func _reach_arm(side: String, target: Vector3, weight: float) -> void:
 			# Shift the wrist by the palm error so the grip, not the wrist joint, lands on target.
 			_solve_two_bone(side, upper, lower, hand, gh_now.origin + miss, 1.0)
 		return
+	# Cinematic rig only: below 0.95 the wrist is aimed at the target, leaving the
+	# palm several cm off, so the hand would jump when the weight crosses 0.95.
+	# Blend the wrist solve into the palm solve across 0.55 .. 0.95 instead.
+	if _rig != null and weight > 0.55:
+		_reach_arm_blended(side, target, weight, upper, lower, hand)
+		return
 	_solve_two_bone(side, upper, lower, hand, target, weight)
+
+
+func _reach_arm_blended(side: String, target: Vector3, weight: float, upper: int, lower: int, hand: int) -> void:
+	var u0: Quaternion = _skeleton.get_bone_pose_rotation(upper)
+	var l0: Quaternion = _skeleton.get_bone_pose_rotation(lower)
+	_solve_two_bone(side, upper, lower, hand, target, weight)
+	var u_wrist: Quaternion = _skeleton.get_bone_pose_rotation(upper)
+	var l_wrist: Quaternion = _skeleton.get_bone_pose_rotation(lower)
+	_skeleton.set_bone_pose_rotation(upper, u0)
+	_skeleton.set_bone_pose_rotation(lower, l0)
+	var grip_local: Vector3 = _hand_grip_local(side)
+	for _iter in 6:
+		var gh_now: Transform3D = _skeleton.get_bone_global_pose(hand)
+		var miss: Vector3 = target - gh_now * grip_local
+		if miss.length() <= 0.008:
+			break
+		_solve_two_bone(side, upper, lower, hand, gh_now.origin + miss, 1.0)
+	var u_palm: Quaternion = _skeleton.get_bone_pose_rotation(upper)
+	var l_palm: Quaternion = _skeleton.get_bone_pose_rotation(lower)
+	var w_palm: float = weight + (1.0 - weight) * smoothstep(0.8, 0.95, weight)
+	var mix: float = smoothstep(0.55, 0.95, weight)
+	var u_pw: Quaternion = u0.slerp(u_palm, w_palm)
+	var l_pw: Quaternion = l0.slerp(l_palm, w_palm)
+	_skeleton.set_bone_pose_rotation(upper, u_wrist.slerp(u_pw, mix))
+	_skeleton.set_bone_pose_rotation(lower, l_wrist.slerp(l_pw, mix))
 
 
 func _apply_reach_torso_assist(side: String, target: Vector3, upper: int, lower: int, hand: int) -> void:
@@ -3130,7 +3310,16 @@ func get_qc_snapshot() -> Dictionary:
 	var clip_status := {}
 	clip_status[_last_clip_requested] = _last_clip_status
 	var face_snap: Dictionary = _facial.call("get_qc_snapshot") if _facial != null else {}
+	var rig_qc: Dictionary = _rig.get_qc() if _rig != null else {"active": false}
 	return {
+		"left_foot_strike": bool(rig_qc.get("left_foot_strike", false)),
+		"right_foot_strike": bool(rig_qc.get("right_foot_strike", false)),
+		"left_foot_contact_event": bool(rig_qc.get("left_foot_contact_event", false)),
+		"right_foot_contact_event": bool(rig_qc.get("right_foot_contact_event", false)),
+		"stance_foot_slide_mm": float(rig_qc.get("stance_foot_slide_mm", 0.0)),
+		"performance_rig": rig_qc,
+		"material_mode": material_mode,
+		"toon_override_disabled": _cinematic_pbr,
 		"actor_id": actor_id,
 		"left_foot": [snappedf(lf.x, 0.001), snappedf(lf.y, 0.001), snappedf(lf.z, 0.001)],
 		"right_foot": [snappedf(rf.x, 0.001), snappedf(rf.y, 0.001), snappedf(rf.z, 0.001)],
@@ -3327,6 +3516,8 @@ func apply_retro_material_finish(profile: Dictionary) -> void:
 	_retro_specular_max = 0.0
 	if not bool(profile.get("enabled", false)):
 		return
+	if _cinematic_pbr:
+		return  # the PS2 retro finish must not rewrite authored PBR materials
 	var cloth_lo: float = float(profile.get("cloth_roughness_min", 0.78))
 	var cloth_hi: float = float(profile.get("cloth_roughness_max", 0.92))
 	var skin_r: float = float(profile.get("skin_roughness", 0.91))
@@ -3999,6 +4190,8 @@ func _has_native_hair_mesh() -> bool:
 func _build_hair() -> void:
 	if _head_attach == null or _has_native_hair_mesh():
 		return
+	if _cinematic_pbr:
+		return  # authored hair; never bolt on toon-shaded accessories
 	var hair_path: String = str(_look.get("hair_model", ""))
 	var hair_color: Color = Color(str(_look.get("hair_color", "#101014")))
 	var to_head: Transform3D = _scene_to_bone(_head_bone)
@@ -4056,7 +4249,7 @@ func _head_bounds_scene() -> AABB:
 
 
 func _build_badge() -> void:
-	if _chest_socket == null or not bool(_look.get("badge", false)) or has_native_blendshapes:
+	if _chest_socket == null or not bool(_look.get("badge", false)) or has_native_blendshapes or _cinematic_pbr:
 		return
 	var spine_top: int = int(_target.human.get("spine%d" % maxi(int(_target.human.get("spine_count", 1)) - 1, 0), -1))
 	var chest_scene: Vector3 = ((_target.skel_xform as Transform3D) * (_target.globals[spine_top] as Transform3D)).origin
@@ -4096,11 +4289,18 @@ func _apply_look() -> void:
 		"boots": Color(str(_look.get("boots", "#15171c"))),
 	}
 
+	# M7 cinematic: newly built Blender PBR characters keep every authored
+	# material. No toon shader, no roughness/rim rewrite, no dress pass.
+	if _cinematic_pbr:
+		material_mode = "authored_pbr"
+		return
+
 	# TIER_A sculpted BlendShape models carry baked 2048x2048 UV outfits, skin,
 	# normal maps, roughness maps, and real morph targets. NEVER overwrite them
 	# with _dress_mesh() (which strips BlendShapes) or flat toon shaders.
 	var preserve_pbr: bool = has_native_blendshapes or bool(_look.get("preserve_materials", false))
 	if preserve_pbr:
+		material_mode = "preserved_pbr"
 		for mi: MeshInstance3D in _meshes:
 			if mi.mesh == null:
 				continue

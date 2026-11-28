@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "persona_id": "linlan",
+  "display_name": "Lin Lan",
+  "character_id": "linlan",
+  "role": "lead",
+  "summary": "Crisp upright posture, a brisk measured walk at 1.25 m/s, restrained analytical gestures, and an alert micro-gaze.",
+  "body": {
+    "base": "female",
+    "height_m": 1.66
+  },
+  "clip_source": {
+    "library": "renderer/semantic_animation_library.py",
+    "pack": "quaternius_universal_animation_library"
+  },
+  "posture": {
+    "spine": "crisp_upright",
+    "spine_lean_deg": 0.5,
+    "shoulders": "level_and_back",
+    "stance_width_m": 0.15,
+    "weight": "balanced_on_the_balls",
+    "rest_hands": "relaxed_sides",
+    "head_carry_deg": 2.0,
+    "head_tilt_deg": 0.0
+  },
+  "locomotion": {
+    "mode": "brisk_walk",
+    "clip_id": "walk_formal",
+    "source_clip": "Walk_Formal_Loop",
+    "speed_m_s": 1.25,
+    "stride_length_m": 1.4,
+    "cadence_hz": 0.893,
+    "arm_swing": 0.28,
+    "torso_sway": 0.08,
+    "hip_sway": 0.1,
+    "shoulder_yaw_deg": 6,
+    "pelvis_yaw_deg": 7,
+    "bounce_m": 0.01,
+    "foot_plant": "quiet_heel",
+    "ground_contact": 0.28,
+    "turn": "short_pivot"
+  },
+  "idle": {
+    "idle_id": "linlan_alert_still",
+    "source_clip_id": "idle_alert",
+    "hand_pose": "relaxed_sides",
+    "motion_scale": 0.5,
+    "breath_scale": 0.3,
+    "weight_shift_hz": 0.08,
+    "fidget": 0.04
+  },
+  "gestures": {
+    "style": "restrained_analytical",
+    "amplitude": 0.22,
+    "speed": 0.84,
+    "rest_return_s": 0.22,
+    "preferred": [
+      {
+        "gesture_id": "index_mark",
+        "hand": "right",
+        "amplitude": 0.18,
+        "meaning": "Marks one fact with a small index finger."
+      },
+      {
+        "gesture_id": "palm_hold",
+        "hand": "right",
+        "amplitude": 0.2,
+        "meaning": "Holds a person or a process in place with the palm down."
+      },
+      {
+        "gesture_id": "two_count",
+        "hand": "right",
+        "amplitude": 0.16,
+        "meaning": "Counts two points on the fingers."
+      }
+    ]
+  },
+  "gaze": {
+    "style": "alert_micro",
+    "saccade_hz": 1.8,
+    "saccade_deg": 3.0,
+    "hold_s": 1.2,
+    "head_turn_deg_per_s": 110,
+    "head_leads_eyes": false,
+    "nod_hz": 0.0,
+    "nod_amplitude": 0.12,
+    "listening": "Tracks the speaker's eyes, then flicks to the exit or the prop."
+  },
+  "speech": {
+    "driver_id": "linlan_analytical_talk",
+    "source_clip_id": "idle_talk_calm",
+    "pause_before_s": 0.1,
+    "gesture_amplitude": 0.22
+  },
+  "default_expression": "alert"
+}

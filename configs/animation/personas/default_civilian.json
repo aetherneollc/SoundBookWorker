@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "persona_id": "default_civilian",
+  "display_name": "Civilian",
+  "character_id": null,
+  "role": "archetype",
+  "assignment": "Unnamed people in urban and historical stories. A named person gets a separate persona file. That file changes the walk speed, stride, idle, gesture set, and gaze.",
+  "summary": "Baseline natural human: an easy urban walk at 1.32 m/s, a relaxed stance, conversational hands, and an unhurried look around the place.",
+  "body": {
+    "base": "either",
+    "height_m": 1.7
+  },
+  "clip_source": {
+    "library": "renderer/semantic_animation_library.py",
+    "pack": "quaternius_universal_animation_library"
+  },
+  "posture": {
+    "spine": "natural_upright",
+    "spine_lean_deg": 2.5,
+    "shoulders": "loose",
+    "stance_width_m": 0.18,
+    "weight": "one_leg_easy",
+    "rest_hands": "one_side_loose",
+    "head_carry_deg": 1.5,
+    "head_tilt_deg": 1.0
+  },
+  "locomotion": {
+    "mode": "walk",
+    "clip_id": "walk_casual",
+    "source_clip": "Walk_Loop",
+    "speed_m_s": 1.32,
+    "stride_length_m": 1.34,
+    "cadence_hz": 0.985,
+    "arm_swing": 0.38,
+    "torso_sway": 0.17,
+    "hip_sway": 0.18,
+    "shoulder_yaw_deg": 8,
+    "pelvis_yaw_deg": 9,
+    "bounce_m": 0.016,
+    "foot_plant": "natural_heel_toe",
+    "ground_contact": 0.4,
+    "turn": "natural_step_turn"
+  },
+  "idle": {
+    "idle_id": "civilian_natural",
+    "source_clip_id": "idle_natural",
+    "hand_pose": "one_side_loose",
+    "motion_scale": 0.75,
+    "breath_scale": 0.4,
+    "weight_shift_hz": 0.16,
+    "fidget": 0.18
+  },
+  "gestures": {
+    "style": "conversational",
+    "amplitude": 0.42,
+    "speed": 0.7,
+    "rest_return_s": 0.35,
+    "preferred": [
+      {
+        "gesture_id": "loose_explain",
+        "hand": "both",
+        "amplitude": 0.42,
+        "meaning": "Loose conversational hands that stay near the chest."
+      },
+      {
+        "gesture_id": "weight_shift",
+        "hand": "body",
+        "amplitude": 0.3,
+        "meaning": "Shifts onto one leg while talking."
+      },
+      {
+        "gesture_id": "small_shrug",
+        "hand": "both",
+        "amplitude": 0.36,
+        "meaning": "A small shrug that stays in the shoulders."
+      }
+    ]
+  },
+  "gaze": {
+    "style": "natural_wander",
+    "saccade_hz": 0.9,
+    "saccade_deg": 6.0,
+    "hold_s": 1.6,
+    "head_turn_deg_per_s": 78,
+    "head_leads_eyes": false,
+    "nod_hz": 0.15,
+    "nod_amplitude": 0.22,
+    "listening": "Looks at the speaker, glances off, and comes back."
+  },
+  "speech": {
+    "driver_id": "civilian_natural_talk",
+    "source_clip_id": "idle_talk_calm",
+    "pause_before_s": 0.14,
+    "gesture_amplitude": 0.42
+  },
+  "default_expression": "neutral"
+}
