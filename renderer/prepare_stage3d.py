@@ -20,6 +20,7 @@ uniform. ``media/assets3d/licenses.json`` lists every CC0 file.
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import math
 import os
@@ -62,6 +63,19 @@ DEMO_DIR = ROOT / 'media' / 'm6_3d'
 INTERACT_AUDIO = ROOT / 'media' / 'm6_interact' / 'audio'
 
 STAGE_VERSION = 1
+PRODUCTION_PROFILES = ('baseline', 'cinematic')
+RENDER_TIER_RESOLUTIONS = {
+    'PREVIEW': (640, 360),
+    'STANDARD': (1280, 720),
+    'HIGH': (1920, 1080),
+}
+CINEMATIC_BLOCKS = (
+    'style_bible',
+    'set_modules',
+    'cinematic_materials',
+    'shot_lighting',
+    'vfx_events',
+)
 SHOT_TYPES = ('wide_follow', 'two_shot', 'over_shoulder', 'rover_medium', 'first_person', 'closeup')
 _LOCO_BEAT_ACTIONS = frozenset({
     'walk', 'move', 'enter', 'exit', 'run', 'jog', 'sprint',
@@ -735,19 +749,175 @@ def _lock_shot(shot: dict, tracks: list[dict], fps: int) -> tuple[float, list[di
     return float(local_shot['duration']), captions, local_tracks
 
 
-def prepare(manifest_path: Path, output_path: Path, check_files: bool = True) -> dict:
+def _production_profile(doc: dict, override: str | None = None) -> str:
+    value = override if override is not None else doc.get('production_profile', 'baseline')
+    profile = str(value or 'baseline').strip().lower()
+    if profile not in PRODUCTION_PROFILES:
+        raise ValueError(
+            f"production_profile must be one of {', '.join(PRODUCTION_PROFILES)}, got {value!r}"
+        )
+    return profile
+
+
+def _profile_resolution(doc: dict, profile: str) -> tuple[int, int]:
+    width = int(doc.get('width', 1280))
+    height = int(doc.get('height', 720))
+    if profile == 'baseline':
+        if (width, height) != (1280, 720):
+            raise ValueError('godot3d only renders 1280x720 at 1-60 fps')
+        return width, height
+
+    tier_value = doc.get('render_tier')
+    if tier_value is not None:
+        tier = str(tier_value).strip().upper()
+        if tier not in RENDER_TIER_RESOLUTIONS:
+            raise ValueError(
+                f"render_tier must be one of {', '.join(RENDER_TIER_RESOLUTIONS)}, got {tier_value!r}"
+            )
+        return RENDER_TIER_RESOLUTIONS[tier]
+    if (width, height) not in set(RENDER_TIER_RESOLUTIONS.values()):
+        allowed = ', '.join(f'{w}x{h}' for w, h in RENDER_TIER_RESOLUTIONS.values())
+        raise ValueError(f'cinematic godot3d resolution must be one of {allowed}')
+    return width, height
+
+
+def focal_length_to_vertical_fov(
+    focal_length_mm: float,
+    sensor_width_mm: float = 36.0,
+    width: int = 1280,
+    height: int = 720,
+) -> float:
+    """Convert a physical horizontal sensor and focal length to Godot's vertical FOV."""
+    focal = float(focal_length_mm)
+    sensor_width = float(sensor_width_mm)
+    if focal <= 0 or sensor_width <= 0 or int(width) <= 0 or int(height) <= 0:
+        raise ValueError('focal length, sensor width, and resolution must be positive')
+    sensor_height = sensor_width * float(height) / float(width)
+    return math.degrees(2.0 * math.atan(sensor_height / (2.0 * focal)))
+
+
+def _retro_art_forced(doc: dict) -> bool:
+    if any(bool(doc.get(key)) for key in (
+        'force_art_profile',
+        'force_retro_art_profile',
+        'enable_retro_art_profile',
+        'art_profile_forced',
+    )):
+        return True
+    spec = doc.get('art_profile')
+    return isinstance(spec, dict) and any(
+        bool(spec.get(key))
+        for key in ('force', 'forced', 'force_enabled', 'enabled')
+    )
+
+
+def _retro_art_spec(doc: dict) -> object:
+    spec = doc.get('art_profile')
+    if isinstance(spec, dict):
+        return {
+            key: value
+            for key, value in spec.items()
+            if key not in ('force', 'forced', 'force_enabled', 'enabled')
+        }
+    return spec
+
+
+def _shot_lens_source(source: dict, default_sensor_width_mm: float) -> tuple[float | None, float]:
+    camera = source.get('locked_camera')
+    if not isinstance(camera, dict):
+        camera = source.get('camera')
+    if not isinstance(camera, dict):
+        camera = {}
+    focal_raw = source.get('focal_length_mm', camera.get('focal_length_mm'))
+    sensor_raw = source.get('sensor_width_mm', camera.get('sensor_width_mm', default_sensor_width_mm))
+    if focal_raw is None:
+        return None, float(sensor_raw)
+    focal = float(focal_raw)
+    sensor = float(sensor_raw)
+    if focal <= 0 or sensor <= 0:
+        raise ValueError('per-shot focal_length_mm and sensor_width_mm must be positive')
+    return focal, sensor
+
+
+def _apply_cinematic_profile(stage: dict, doc: dict, source_shots: list[dict]) -> None:
+    """Attach M7-only fields without changing the baseline stage contract."""
+    stage['production_profile'] = 'cinematic'
+    width, height = _profile_resolution(doc, 'cinematic')
+    stage['width'], stage['height'] = width, height
+
+    sensor_width = float(doc.get('camera_sensor_width_mm', 36.0))
+    if sensor_width <= 0:
+        raise ValueError('camera_sensor_width_mm must be positive')
+    stage['camera_sensor_width_mm'] = sensor_width
+    if doc.get('render_tier') is not None:
+        stage['render_tier'] = str(doc['render_tier']).strip().upper()
+    for key in CINEMATIC_BLOCKS:
+        if key in doc:
+            stage[key] = copy.deepcopy(doc[key])
+
+    if _retro_art_forced(doc) and doc.get('art_profile') is not None:
+        stage['art_profile'] = RetroArtProfile().resolve(_retro_art_spec(doc))
+    else:
+        stage.pop('art_profile', None)
+
+    by_id: dict[str, dict] = {}
+    for source in source_shots:
+        for key in ('id', 'beat_id'):
+            value = source.get(key)
+            if value is not None:
+                by_id[str(value)] = source
+    for index, shot in enumerate(stage.get('shots') or []):
+        source = None
+        for key in ('beat_id', 'id'):
+            value = shot.get(key)
+            if value is not None and str(value) in by_id:
+                source = by_id[str(value)]
+                break
+        if source is None and index < len(source_shots):
+            source = source_shots[index]
+        if not isinstance(source, dict):
+            continue
+        focal, shot_sensor = _shot_lens_source(source, sensor_width)
+        if focal is None:
+            continue
+        fov = round(focal_length_to_vertical_fov(focal, shot_sensor, width, height), 6)
+        shot['focal_length_mm'] = focal
+        shot['sensor_width_mm'] = shot_sensor
+        for camera in shot.get('cameras') or []:
+            if not isinstance(camera, dict):
+                continue
+            camera['focal_length_mm'] = focal
+            camera['sensor_width_mm'] = shot_sensor
+            camera['fov'] = fov
+            camera['fov_to'] = fov
+
+
+def prepare(
+    manifest_path: Path,
+    output_path: Path,
+    check_files: bool = True,
+    profile: str | None = None,
+) -> dict:
     """Read ``manifest_path``, write ``stage3d.json`` to ``output_path``, return it."""
     manifest_path = Path(manifest_path)
     output_path = Path(output_path)
     doc = json.loads(manifest_path.read_text(encoding='utf-8'))
     if doc.get('version') != 1 or not isinstance(doc.get('shots'), list):
         raise ValueError('Expected a v1 manifest with shots')
+    production_profile = _production_profile(doc, profile)
     fps = int(doc.get('fps', 24))
-    if (int(doc.get('width', 1280)), int(doc.get('height', 720))) != (1280, 720) or not 1 <= fps <= 60:
+    width, height = _profile_resolution(doc, production_profile)
+    if not 1 <= fps <= 60:
         raise ValueError('godot3d only renders 1280x720 at 1-60 fps')
     manifest_dir = manifest_path.resolve().parent
     if doc.get('mode') == 'generic' or doc.get('scene_type') is not None:
-        return prepare_generic(doc, manifest_path, output_path, check_files=check_files)
+        return prepare_generic(
+            doc,
+            manifest_path,
+            output_path,
+            check_files=check_files,
+            production_profile=production_profile,
+        )
     shots_in = [dict(shot) for shot in doc['shots'] if isinstance(shot, dict)]
     types = [str(shot.get('type', '')) for shot in shots_in]
     if types != list(SHOT_TYPES):
@@ -1052,8 +1222,8 @@ def prepare(manifest_path: Path, output_path: Path, check_files: bool = True) ->
     stage = {
         'version': STAGE_VERSION,
         'renderer': 'godot3d',
-        'width': 1280,
-        'height': 720,
+        'width': width,
+        'height': height,
         'fps': fps,
         'total_frames': total_frames,
         'title': str(doc.get('title', '')),
@@ -1095,6 +1265,8 @@ def prepare(manifest_path: Path, output_path: Path, check_files: bool = True) ->
             'review_frames': review_frames(shots, window, linlan_walk=actors['linlan']['moves'][0]),
         },
     }
+    if production_profile == 'cinematic':
+        _apply_cinematic_profile(stage, doc, shots_in)
     problems = validate_stage3d(stage, check_files=check_files)
     if problems:
         raise ValueError('stage3d.json failed validation:\n' + '\n'.join(f'- {p}' for p in problems))
@@ -1239,10 +1411,14 @@ def _apply_retro_layer(
     planner,
     audio_dir: Path,
     fps: int,
+    production_profile: str = 'baseline',
 ) -> None:
     """Attach art, events, dramatic actions, and foley without touching unrelated manifests."""
-    if 'art_profile' in doc:
-        stage['art_profile'] = RetroArtProfile().resolve(doc['art_profile'])
+    if 'art_profile' in doc and (
+        production_profile == 'baseline' or _retro_art_forced(doc)
+    ):
+        spec = doc['art_profile'] if production_profile == 'baseline' else _retro_art_spec(doc)
+        stage['art_profile'] = RetroArtProfile().resolve(spec)
     want_events = 'events' in doc or planned is not None
     if want_events:
         merged = _passthrough_events(doc.get('events'))
@@ -1377,13 +1553,21 @@ def _stamp_authored_playback(stage: dict, doc: dict, fps: int) -> None:
                 entry['base_clip'] = clip
 
 
-def prepare_generic(doc: dict, manifest_path: Path, output_path: Path, check_files: bool = True) -> dict:
+def prepare_generic(
+    doc: dict,
+    manifest_path: Path,
+    output_path: Path,
+    check_files: bool = True,
+    production_profile: str | None = None,
+) -> dict:
     """Reusable multi-scene compiler using SceneLayoutSystem + CinematicDirector.
 
     Zero per-episode hardcoding: compiles any supported ``scene_type``
     (observation_bay, corridor, med_lab, command_deck), any ``lighting_profile``,
     any cast/gait/emotion/prop timeline, and any beats into a validated ``stage3d.json``.
     """
+    production_profile = _production_profile(doc, production_profile)
+    width, height = _profile_resolution(doc, production_profile)
     fps = int(doc.get('fps', 24))
     manifest_dir = manifest_path.resolve().parent
     scene_type = str(doc.get('scene_type') or 'observation_bay')
@@ -1394,6 +1578,7 @@ def prepare_generic(doc: dict, manifest_path: Path, output_path: Path, check_fil
         scene_type,
         lighting_profile=lighting_profile,
         extra_props=extra_props,
+        module_socket=doc.get('module_socket') is True,
         validate=True,
     )
     set_doc = layout.to_stage3d_set(resolve_asset_paths=True)
@@ -1522,6 +1707,7 @@ def prepare_generic(doc: dict, manifest_path: Path, output_path: Path, check_fil
         r = math.radians(float(spec['start'].get('yaw_deg', 0.0)))
         return [round(math.sin(r), 3), round(math.cos(r), 3)]
 
+    intentional_holds: list[dict] = []
     use_dramatic = bool(doc.get('dramatic_director'))
     want_performance = use_dramatic or 'performance_beats' in doc
     director = DramaticDirector(fps=fps) if use_dramatic else CinematicDirector(fps=fps)
@@ -1633,6 +1819,12 @@ def prepare_generic(doc: dict, manifest_path: Path, output_path: Path, check_fil
             'text': text,
             'hold': bool(b.get('hold') or False),
         })
+        if str(b.get('action') or '') == 'hold' or bool(b.get('hold')):
+            intentional_holds.append({
+                'from': cursor,
+                'to': cursor + b_frames,
+                'reason': str(b.get('id') or 'hold'),
+            })
         cursor += b_frames
 
     planned = None
@@ -1668,25 +1860,36 @@ def prepare_generic(doc: dict, manifest_path: Path, output_path: Path, check_fil
         reset=True,
     )
     locked = doc.get('locked_camera') if isinstance(doc.get('locked_camera'), dict) else None
-    if locked and isinstance(locked.get('pos'), (list, tuple)) and isinstance(locked.get('look_at'), (list, tuple)):
-        pos = [round(float(v), 3) for v in list(locked['pos'])[:3]]
-        look = [round(float(v), 3) for v in list(locked['look_at'])[:3]]
-        fov = float(locked.get('fov') or 40.0)
-        for shot in shots:
+    authored_cameras = {
+        row['beat_id']: beat['locked_camera']
+        for row, beat in zip(director_beats, beats_in)
+        if isinstance(beat.get('locked_camera'), dict)
+    }
+    for shot in shots:
+        camera = locked or authored_cameras.get(shot.get('beat_id'))
+        if camera and isinstance(camera.get('pos'), (list, tuple)) and isinstance(camera.get('look_at'), (list, tuple)):
+            pos = [round(float(v), 3) for v in list(camera['pos'])[:3]]
+            look = [round(float(v), 3) for v in list(camera['look_at'])[:3]]
+            fov = float(camera.get('fov') or 40.0)
+            pos_to = camera.get('pos_to') or list(pos)
+            look_to = camera.get('look_to') or list(look)
+            movement = 'dolly' if pos_to != pos or look_to != look else 'static'
             n = int(shot['frames'])
             shot['cameras'] = [{
                 'from': 0,
                 'to': n,
-                'mode': 'static',
+                'mode': movement,
                 'pos': pos,
-                'pos_to': list(pos),
+                'pos_to': pos_to,
                 'look_at': look,
-                'look_to': list(look),
+                'look_to': look_to,
                 'fov': fov,
                 'fov_to': fov,
                 'dof_enabled': False,
             }]
             shot['first_person'] = ''
+            shot['camera_movement'] = movement
+            shot.pop('camera', None)
     total_frames = sum(int(s['frames']) for s in shots)
 
     # Interactive props
@@ -1719,8 +1922,8 @@ def prepare_generic(doc: dict, manifest_path: Path, output_path: Path, check_fil
         'version': STAGE_VERSION,
         'renderer': 'godot3d',
         'mode': 'generic',
-        'width': 1280,
-        'height': 720,
+        'width': width,
+        'height': height,
         'fps': fps,
         'total_frames': total_frames,
         'title': str(doc.get('title') or f'{scene_type}_{layout.lighting_profile}'),
@@ -1731,6 +1934,7 @@ def prepare_generic(doc: dict, manifest_path: Path, output_path: Path, check_fil
         'captions': captions,
         'speech': speech,
         'audio': audio,
+        'intentional_holds': intentional_holds,
         'meta': {
             'manifest': manifest_path.resolve().as_posix(),
             'story': str(doc.get('story') or scene_type),
@@ -1750,7 +1954,17 @@ def prepare_generic(doc: dict, manifest_path: Path, output_path: Path, check_fil
         stage['rover'] = r_copy
 
     if any(key in doc for key in ('art_profile', 'dramatic_director', 'performance_beats', 'events', 'sound_events')):
-        _apply_retro_layer(stage, doc, planned, planner, audio_dir, fps)
+        _apply_retro_layer(
+            stage,
+            doc,
+            planned,
+            planner,
+            audio_dir,
+            fps,
+            production_profile=production_profile,
+        )
+    if production_profile == 'cinematic':
+        _apply_cinematic_profile(stage, doc, beats_in)
 
     problems = validate_stage3d(stage, check_files=check_files)
     if problems:
@@ -1864,6 +2078,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument('--demo-manifest', type=Path, default=None,
                         help='write the six-shot sample manifest (and voice it) to this path first')
     parser.add_argument('--no-tts', action='store_true', help='with --demo-manifest: skip edge-tts, use stand-in audio')
+    parser.add_argument('--profile', choices=PRODUCTION_PROFILES, default=None,
+                        help='override manifest production_profile')
     args = parser.parse_args(argv)
     manifest = args.manifest or (args.paths[0] if args.paths else None)
     output = args.output or (args.paths[1] if len(args.paths) > 1 else None)
@@ -1875,7 +2091,7 @@ def main(argv: list[str] | None = None) -> None:
             output = Path(args.demo_manifest).with_name('stage3d.json')
     if manifest is None or output is None:
         parser.error('need a manifest and an output path (positional or --manifest/--output)')
-    prepare(manifest, output)
+    prepare(manifest, output, profile=args.profile)
 
 
 if __name__ == '__main__':

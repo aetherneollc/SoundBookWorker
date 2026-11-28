@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "profile_id": "baseline",
+  "production_profile": "baseline",
+  "label": "Frozen M6 path",
+  "retro_art_profile": {
+    "preserve": true,
+    "default_id": "retro_industrial_scifi",
+    "script": "godot3d/player/retro_art_profile.gd",
+    "python_module": "renderer.retro_art_profile",
+    "allowed_ids": [
+      "ps2_urban",
+      "retro_industrial_scifi",
+      "retro_horror",
+      "retro_military"
+    ]
+  },
+  "procedural_set": {
+    "enabled": true,
+    "script": "godot3d/player/bay.gd",
+    "description": "M6 procedural BoxMesh set. Baseline comparison only."
+  },
+  "resolution": {
+    "width": 1280,
+    "height": 720
+  },
+  "fps": 24,
+  "renderer": "gl_compatibility",
+  "allow_legacy_ps2": true,
+  "disable_retro_art_profile": false,
+  "use_set_assembler": false,
+  "use_material_factory": false,
+  "use_shot_lighting": false
+}

@@ -74,14 +74,21 @@ def stage_env(out_dir: Path, sample_frames: list[int]) -> dict[str, str]:
     return env
 
 
-def godot_command(godot: Path, fps: int, total_frames: int, movie: Path) -> list[str]:
+def godot_command(
+    godot: Path,
+    fps: int,
+    total_frames: int,
+    movie: Path,
+    width: int = 1280,
+    height: int = 720,
+) -> list[str]:
     return [
         str(godot),
         '--path', 'godot3d',
         '--rendering-method', 'gl_compatibility',
         '--rendering-driver', 'opengl3',
         '--audio-driver', 'Dummy',
-        '--resolution', '1280x720',
+        '--resolution', f'{int(width)}x{int(height)}',
         '--fixed-fps', str(fps),
         '--disable-vsync',
         '--quit-after', str(int(total_frames) + QUIT_AFTER_PADDING),
@@ -125,6 +132,26 @@ def positive_float(value: object) -> float | None:
     return number
 
 
+def extract_review_frames(movie: Path, review_dir: Path, frames: list[int]) -> None:
+    """Write the QC stills from the movie instead of from the live viewport."""
+    if not frames:
+        return
+    from renderer.mux import ffmpeg_executable
+
+    review_dir.mkdir(parents=True, exist_ok=True)
+    ffmpeg = ffmpeg_executable()
+    for frame in frames:
+        dest = review_dir / f'frame_{int(frame):06d}.png'
+        extracted = run_command([
+            ffmpeg, '-y', '-i', str(movie),
+            '-vf', f'select=eq(n\\,{int(frame)})',
+            '-vframes', '1',
+            str(dest),
+        ], capture=True)
+        if extracted.returncode != 0 or not dest.is_file():
+            print(f'warning: could not extract review frame {frame}', file=sys.stderr, flush=True)
+
+
 def print_summary(stage: dict, wall_s: float, result: dict | None, report: dict | None, video: Path) -> None:
     total = int(stage.get('total_frames') or 0)
     elapsed = positive_float((result or {}).get('elapsed_sec'))
@@ -141,6 +168,20 @@ def print_summary(stage: dict, wall_s: float, result: dict | None, report: dict 
             continue
         print(f"  {check.get('id', 'check')}: {check.get('status', 'MISSING')}", flush=True)
     print(f'Video: {video}', flush=True)
+
+
+def qc_exit_code(report: dict | None, process_returncode: int) -> int:
+    """Make the report authoritative while never converting QC failure to success."""
+    status = str((report or {}).get('status') or 'MISSING').strip().upper()
+    if status == 'FAIL':
+        return 1
+    if process_returncode not in (0, 2):
+        return 1
+    if status == 'WARN':
+        return 2
+    if status != 'PASS':
+        return 1
+    return 0 if process_returncode == 0 else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -178,13 +219,37 @@ def main(argv: list[str] | None = None) -> int:
 
     review = (stage.get('meta') or {}).get('review_frames') if isinstance(stage.get('meta'), dict) else {}
     sample_frames = collect_sample_frames(review)
+    # Stills are cut from the finished movie. Capturing the viewport inside
+    # frame_post_draw can skip that signal and freeze the rest of the take.
+    started_wall = time.time()
     started = time.perf_counter()
-    rendered = run_command(godot_command(godot, fps, total_frames, movie), capture=False, env=stage_env(out_dir, sample_frames))
+    rendered = run_command(
+        godot_command(
+            godot,
+            fps,
+            total_frames,
+            movie,
+            int(stage.get('width') or 1280),
+            int(stage.get('height') or 720),
+        ),
+        capture=False,
+        env=stage_env(out_dir, []),
+    )
     wall_s = time.perf_counter() - started
     if rendered.returncode != 0:
         raise SystemExit(f'Godot exited {rendered.returncode}')
     if not movie.is_file():
         raise SystemExit(f'Godot did not write {movie}')
+    result_path = out_dir / 'stage-result.json'
+    result = load_json(result_path)
+    if result is None or not result.get('completed') or result.get('error'):
+        raise SystemExit('Godot did not finish the timeline; refusing to mux a stalled movie')
+    if result_path.stat().st_mtime + 1.0 < started_wall:
+        raise SystemExit('stage-result.json was not written by this render')
+    presented = int(result.get('presented_frames') or 0)
+    if presented != total_frames:
+        raise SystemExit(f'Godot presented {presented} frames, timeline has {total_frames}')
+    extract_review_frames(movie, out_dir / 'review', sample_frames)
 
     muxed = run_command([
         sys.executable,
@@ -201,6 +266,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f'warning: could not remove {movie.name}: {exc}', file=sys.stderr, flush=True)
 
     report_path = out_dir / 'qc_report.json'
+    try:
+        report_path.unlink()
+    except FileNotFoundError:
+        pass
     qc = run_command([
         sys.executable,
         str(ROOT / 'tools' / 'qc_pipeline.py'),
@@ -217,7 +286,17 @@ def main(argv: list[str] | None = None) -> int:
         if detail:
             print(detail, file=sys.stderr, flush=True)
     print_summary(stage, wall_s, load_json(out_dir / 'stage-result.json'), report, video)
-    return qc.returncode
+    exit_code = qc_exit_code(report, qc.returncode)
+    if exit_code == 1:
+        status = str((report or {}).get('status') or 'MISSING').upper()
+        print(
+            f'QC did not pass (status={status}, qc_exit={qc.returncode}); render is not marked successful.',
+            file=sys.stderr,
+            flush=True,
+        )
+    elif exit_code == 2:
+        print('WARNING: QC completed with WARN status.', file=sys.stderr, flush=True)
+    return exit_code
 
 
 if __name__ == '__main__':

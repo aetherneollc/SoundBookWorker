@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "fal_enabled": false,
+  "paid_api_enabled": false,
+  "max_usd_per_task": 5.0,
+  "max_usd_per_month": 30.0,
+  "ledger_path": "media/assets3d/ledger.json",
+  "free_vlm_provider": "siliconflow",
+  "free_vlm_model": "Qwen/Qwen3.5-4B",
+  "halt_on_budget_exceeded": true,
+  "notes": "Free assets and the free vision model are the default. A paid call has to be enabled here first. Crossing either cap stops the task and writes the ledger instead of continuing."
+}
