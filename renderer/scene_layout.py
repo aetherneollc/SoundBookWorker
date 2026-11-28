@@ -352,6 +352,8 @@ class PlacedProp:
         if self.size is not None:
             sx, sy, sz = self.size
             if self.kind in ("console", "workstation"):
+                if self.extra.get("module_socket"):
+                    return (sx, sy, sz)
                 return (sx, sy + 0.56, sz)
             if self.kind == "command_table":
                 return (sx, sy + 0.35, sz)
@@ -822,6 +824,7 @@ class SceneLayoutSystem:
         room_size: tuple[float, float, float] | None = None,
         lighting_profile: str | None = None,
         extra_props: list[dict[str, Any]] | None = None,
+        module_socket: bool = False,
         validate: bool = True,
     ) -> SceneLayout:
         """Build and validate a complete semantic layout for ``scene_type``."""
@@ -831,7 +834,7 @@ class SceneLayoutSystem:
 
         profile = lighting_profile or SCENE_DEFAULT_LIGHTING[stype]
         if stype == "observation_bay":
-            layout = self._build_observation_bay(room_size, profile)
+            layout = self._build_observation_bay(room_size, profile, module_socket)
         elif stype == "corridor":
             layout = self._build_corridor(room_size, profile)
         elif stype == "med_lab":
@@ -1044,6 +1047,7 @@ class SceneLayoutSystem:
         self,
         room_size: tuple[float, float, float] | None,
         lighting_profile: str,
+        module_socket: bool,
     ) -> SceneLayout:
         room_min, room_max = self._room_bounds((14.0, 3.4, 8.5), room_size, z_offset=-0.25)
         w = room_max[0] - room_min[0]
@@ -1078,6 +1082,11 @@ class SceneLayoutSystem:
             PlacedProp("crate_a", "crate", (room_max[0] - 2.00, -0.35), 6.0, size=(0.9, 0.9, 0.9), color="orange", zone="rover_bay"),
             PlacedProp("crate_b", "crate", (room_max[0] - 0.92, -0.15), -10.0, size=(0.75, 0.6, 0.75), color="dark", zone="rover_bay"),
         ]
+        if module_socket:
+            candidates[0] = PlacedProp(
+                "console_main", "console", (ws_x, ws_z), size=(1.70, 0.98, 0.78),
+                zone="workstation", extra={"module_socket": True},
+            )
         temp_layout = SceneLayout(
             "observation_bay", room_min, room_max, cam_bounds, doors, windows,
             lighting_profile, zones, [], [], [], jambs, {}, {}, [], kenney_dir=self.kenney_dir
