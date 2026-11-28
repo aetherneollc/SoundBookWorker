@@ -277,7 +277,7 @@ jobs:
           from pathlib import Path
           shots=json.loads(Path('manifest.json').read_text()).get('shots', [])
           def needs_cutout(shot):
-              if not shot.get('file') or shot.get('stage') or shot.get('plate') or shot.get('fact_card') or shot.get('label'):
+              if not shot.get('file') or shot.get('stage') or shot.get('plate') or shot.get('fact_card') or shot.get('label') or shot.get('life'):
                   return False
               if isinstance(shot.get('character_layers'), dict) and shot['character_layers'].get('body_file'):
                   return False
