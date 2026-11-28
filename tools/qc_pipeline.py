@@ -45,6 +45,7 @@ import argparse
 import json
 import math
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -67,6 +68,15 @@ SLIDE_M_PER_FRAME = 0.045
 SLIDE_SUSTAINED = 2
 HAND_GAP_M = 0.12
 HANDOFF_GAP_M = 0.36
+CINEMATIC_HAND_CONTACT_M = 0.015
+CINEMATIC_SOCKET_ERROR_M = 0.015
+CINEMATIC_STANCE_SLIDE_M = 0.020
+CINEMATIC_SOCKET_ORIENTATION_DEG = 5.0
+CINEMATIC_PRECONTACT_DRIFT_M = 0.002
+# Descriptive aliases kept public for production scripts and tests.
+HAND_TO_SMALL_PROP_M = CINEMATIC_HAND_CONTACT_M
+KEY_SOCKET_INSERT_M = CINEMATIC_SOCKET_ERROR_M
+STANCE_FOOT_SLIDE_M = CINEMATIC_STANCE_SLIDE_M
 PROP_TELEPORT_M = 0.35
 CAMERA_CLEARANCE_M = 0.15
 NDC_LIMIT = 0.95
@@ -90,6 +100,13 @@ HINT_AUDIO = 'retimeline_audio'
 HINT_EXPOSURE = 'adjust_exposure'
 HINT_CLIP = 'restore_required_clip'
 HINT_CLOSEUP = 'upgrade_character_for_closeup'
+HINT_FREEZE = 'repair_timeline_stall'
+HINT_PRECISION_CONTACT = 'refine_precision_contact'
+HINT_SOCKET = 'realign_key_socket'
+HINT_CAUSALITY = 'repair_interaction_causality'
+HINT_LICENSE = 'replace_unlicensed_asset'
+FREEZE_WARN_S = 1.0
+FREEZE_FAIL_S = 2.0
 
 _STILL_SUFFIXES = {'.png', '.jpg', '.jpeg', '.webp'}
 _CLOSEUP_TYPES = {'closeup', 'ecu', 'facial', 'face'}
@@ -97,11 +114,17 @@ _CLOSEUP_TYPES = {'closeup', 'ecu', 'facial', 'face'}
 
 def run_qc(stage: dict, telemetry: dict | list, video_path: str | Path | None = None,
            review_dir: str | Path | None = None, *, probe: dict | None = None,
-           registry: dict | str | Path | None = None) -> dict:
+           registry: dict | str | Path | None = None,
+           cinematic_thresholds: bool | None = None,
+           license_manifest: dict | str | Path | None = None) -> dict:
     """Run every QC check and return a structured report. Does not write a file."""
     stage = stage if isinstance(stage, dict) else {}
     rows = _frame_rows(telemetry)
     registry_doc = _load_registry(registry)
+    cinematic = (
+        str(stage.get('production_profile') or '').strip().lower() == 'cinematic'
+        or bool(cinematic_thresholds)
+    )
     checks = [
         _check_grounding(stage, rows),
         _check_foot_slide(rows),
@@ -109,9 +132,22 @@ def run_qc(stage: dict, telemetry: dict | list, video_path: str | Path | None = 
         _check_camera(stage, rows),
         _check_framing(rows),
         _check_audio(stage, video_path, probe),
+        _check_freeze(stage, video_path, probe),
         _check_exposure(review_dir),
         _check_animation(stage, rows, registry_doc),
     ]
+    if cinematic:
+        checks.extend([
+            _check_cinematic_prop_contact(stage, rows),
+            _check_cinematic_socket(rows),
+            _check_cinematic_stance_slide(rows),
+            _check_cinematic_causality(stage, rows),
+            _check_asset_license_gate(
+                stage,
+                registry_doc,
+                _load_license_manifest(license_manifest),
+            ),
+        ])
     status, suggestions = _overall(checks)
     fps = float(stage.get('fps') or 0) or None
     total = stage.get('total_frames')
@@ -124,6 +160,7 @@ def run_qc(stage: dict, telemetry: dict | list, video_path: str | Path | None = 
         'inputs': {
             'video': None if video_path is None else str(video_path),
             'stills': None if review_dir is None else str(review_dir),
+            'cinematic_thresholds': cinematic,
         },
         'timeline': {
             'fps': fps,
@@ -296,6 +333,400 @@ def _check_foot_slide(rows: list[dict]) -> dict:
     return _result('foot_slide', 'Foot sliding', issues, [HINT_WALK])
 
 
+def _small_prop_ids(stage: dict, rows: list[dict]) -> set[str]:
+    """Identify hand-scale props without treating furniture as a contact target."""
+    result: set[str] = set()
+    hand_scale_kinds = {
+        'key', 'key_item', 'module', 'sensor', 'tool', 'device_module',
+        'hand_prop', 'cartridge', 'component',
+    }
+    for prop_id, spec in _held_props(stage).items():
+        kind = str(spec.get('kind') or spec.get('entity_role') or prop_id).strip().lower()
+        size = _vec3(spec.get('size'))
+        if (
+            kind in hand_scale_kinds
+            or any(token in kind for token in ('sensor', 'module', 'key_', 'tool'))
+            or (size is not None and max(abs(value) for value in size) <= 0.5)
+        ):
+            result.add(prop_id)
+    # Causal hand telemetry is itself strong evidence that this is a precision
+    # interaction, including tests that intentionally use a minimal stage spec.
+    for row in rows:
+        for prop_id, record in _row_props(row).items():
+            if any(
+                record.get(key) is not None
+                for key in (
+                    'giver_hand_to_prop_m',
+                    'receiver_hand_to_prop_m',
+                    'module_to_socket_m',
+                )
+            ):
+                result.add(prop_id)
+    return result
+
+
+def _interaction_label(record: dict) -> str:
+    return str(
+        record.get('interaction_phase')
+        or record.get('causal_state')
+        or record.get('phase')
+        or record.get('state')
+        or ''
+    ).strip().lower()
+
+
+def _check_cinematic_prop_contact(stage: dict, rows: list[dict]) -> dict:
+    issues: list[dict] = []
+    small_props = _small_prop_ids(stage, rows)
+    prior_owners: dict[str, tuple[str, ...]] = {}
+    for row in rows:
+        frame = int(row['frame'])
+        for prop_id, record in sorted(_row_props(row).items()):
+            if prop_id not in small_props:
+                continue
+            owner = _frame_owners(record)
+            owner_tuple = tuple(owner)
+            previous_owner = prior_owners.get(prop_id)
+            owner_changed = (
+                previous_owner is not None
+                and owner_tuple != previous_owner
+                and bool(owner_tuple)
+            )
+            prior_owners[prop_id] = owner_tuple
+            phase = _interaction_label(record)
+            measurements: list[tuple[str, float]] = []
+            hand_gap = _float_or_none(
+                record.get(
+                    'hand_gap_m',
+                    record.get('hand_to_prop_m', record.get('contact_error_m')),
+                )
+            )
+            if owner and hand_gap is not None and hand_gap >= 0.0:
+                measurements.append(('owner hand', hand_gap))
+            at_contact_commit = (
+                owner_changed
+                or phase in {'mutual_contact', 'lock_contact'}
+                or _truthy(record.get('contact_verified'))
+                or _truthy(record.get('contact_done'))
+            )
+            if at_contact_commit:
+                for label, key in (
+                    ('giver hand', 'giver_hand_to_prop_m'),
+                    ('receiver hand', 'receiver_hand_to_prop_m'),
+                ):
+                    value = _float_or_none(record.get(key))
+                    if value is not None and value >= 0.0:
+                        measurements.append((label, value))
+            for label, gap in measurements:
+                if gap > CINEMATIC_HAND_CONTACT_M + _EPS:
+                    issues.append(_issue(
+                        'FAIL',
+                        frame,
+                        prop_id,
+                        '%s-to-small-prop contact error %.4f m exceeds cinematic %.3f m'
+                        % (label, gap, CINEMATIC_HAND_CONTACT_M),
+                    ))
+    result = _result(
+        'cinematic_prop_contact',
+        'Cinematic hand-to-small-prop contact (15 mm)',
+        issues,
+        [HINT_PRECISION_CONTACT],
+    )
+    result['threshold_m'] = CINEMATIC_HAND_CONTACT_M
+    return result
+
+
+def _orientation_measure(record: dict) -> tuple[bool, float | None]:
+    for key in (
+        'socket_orientation_error_deg',
+        'orientation_error_deg',
+        'socket_angle_error_deg',
+    ):
+        if record.get(key) is not None:
+            return True, _float_or_none(record.get(key))
+    if record.get('orientation_error_rad') is not None:
+        radians = _float_or_none(record.get('orientation_error_rad'))
+        return True, None if radians is None else math.degrees(abs(radians))
+    if record.get('socket_orientation_dot') is not None:
+        dot = _float_or_none(record.get('socket_orientation_dot'))
+        if dot is None:
+            return True, None
+        return True, math.degrees(math.acos(max(-1.0, min(1.0, abs(dot)))))
+    module_forward = _vec3(record.get('module_forward'))
+    socket_forward = _vec3(record.get('socket_forward'))
+    if module_forward is not None and socket_forward is not None:
+        module_length = math.sqrt(sum(value * value for value in module_forward))
+        socket_length = math.sqrt(sum(value * value for value in socket_forward))
+        if module_length <= _EPS or socket_length <= _EPS:
+            return True, None
+        dot = sum(
+            module_forward[index] * socket_forward[index] for index in range(3)
+        ) / (module_length * socket_length)
+        return True, math.degrees(math.acos(max(-1.0, min(1.0, dot))))
+    for key in ('socket_orientation_ok', 'orientation_aligned'):
+        if key in record:
+            return True, 0.0 if _truthy(record.get(key)) else math.inf
+    return False, None
+
+
+def _check_cinematic_socket(rows: list[dict]) -> dict:
+    issues: list[dict] = []
+    insertion_frame: dict[str, int] = {}
+    orientation_seen: set[str] = set()
+    for row in rows:
+        frame = int(row['frame'])
+        for prop_id, record in sorted(_row_props(row).items()):
+            phase = _interaction_label(record)
+            socket_error = _float_or_none(record.get('socket_err_m'))
+            module_error = _float_or_none(record.get('module_to_socket_m'))
+            complete = (
+                (socket_error is not None and socket_error >= 0.0)
+                or phase in {'locked', 'device_online', 'lock_contact'}
+                or str(record.get('device_state') or '').lower() in {'locked', 'online', 'active'}
+            )
+            if not complete:
+                continue
+            insertion_frame.setdefault(prop_id, frame)
+            error = (
+                socket_error
+                if socket_error is not None and socket_error >= 0.0
+                else module_error
+            )
+            if error is not None and error >= 0.0 and error > CINEMATIC_SOCKET_ERROR_M + _EPS:
+                issues.append(_issue(
+                    'FAIL',
+                    frame,
+                    prop_id,
+                    'key socket insertion error %.4f m exceeds cinematic %.3f m'
+                    % (error, CINEMATIC_SOCKET_ERROR_M),
+                ))
+            has_orientation, angle = _orientation_measure(record)
+            if has_orientation:
+                orientation_seen.add(prop_id)
+                if angle is None or angle > CINEMATIC_SOCKET_ORIENTATION_DEG + _EPS:
+                    text = 'invalid' if angle is None else ('%.3f deg' % angle)
+                    issues.append(_issue(
+                        'FAIL',
+                        frame,
+                        prop_id,
+                        'key socket orientation error %s exceeds %.1f deg'
+                        % (text, CINEMATIC_SOCKET_ORIENTATION_DEG),
+                    ))
+    for prop_id, frame in sorted(insertion_frame.items()):
+        if prop_id not in orientation_seen:
+            issues.append(_issue(
+                'FAIL',
+                frame,
+                prop_id,
+                'key socket orientation telemetry is missing; insertion orientation was not checked',
+            ))
+    result = _result(
+        'cinematic_socket_insertion',
+        'Cinematic key socket insertion (15 mm + orientation)',
+        issues,
+        [HINT_SOCKET],
+    )
+    result['threshold_m'] = CINEMATIC_SOCKET_ERROR_M
+    result['orientation_threshold_deg'] = CINEMATIC_SOCKET_ORIENTATION_DEG
+    return result
+
+
+def _check_cinematic_stance_slide(rows: list[dict]) -> dict:
+    history: dict[tuple[str, str], tuple[int, float, float]] = {}
+    issues: list[dict] = []
+    for row in rows:
+        frame = int(row['frame'])
+        for actor_id, actor in sorted(_row_actors(row).items()):
+            reported = _float_or_none(
+                actor.get(
+                    'stance_foot_slide_m',
+                    actor.get('stance_slide_m_per_frame'),
+                )
+            )
+            if reported is not None and reported > CINEMATIC_STANCE_SLIDE_M + _EPS:
+                issues.append(_issue(
+                    'FAIL',
+                    frame,
+                    actor_id,
+                    'reported stance-foot slide %.4f m/frame exceeds cinematic %.3f m'
+                    % (reported, CINEMATIC_STANCE_SLIDE_M),
+                ))
+            for side in ('left', 'right'):
+                key = (actor_id, side)
+                height = _foot_y(actor, side)
+                point = _foot_xz(actor, side)
+                if height is None or point is None or height > PLANTED_Y_M + _EPS:
+                    history.pop(key, None)
+                    continue
+                previous = history.get(key)
+                history[key] = (frame, point[0], point[1])
+                if previous is None:
+                    continue
+                delta_frames = frame - previous[0]
+                if delta_frames <= 0:
+                    continue
+                distance = math.hypot(
+                    point[0] - previous[1], point[1] - previous[2]
+                ) / delta_frames
+                if distance > CINEMATIC_STANCE_SLIDE_M + _EPS:
+                    issues.append(_issue(
+                        'FAIL',
+                        frame,
+                        actor_id,
+                        '%s stance-foot slide %.4f m/frame exceeds cinematic %.3f m'
+                        % (side, distance, CINEMATIC_STANCE_SLIDE_M),
+                    ))
+    result = _result(
+        'cinematic_stance_slide',
+        'Cinematic stance-foot slide (20 mm)',
+        issues,
+        [HINT_WALK],
+    )
+    result['threshold_m_per_frame'] = CINEMATIC_STANCE_SLIDE_M
+    return result
+
+
+def _stage_interaction_props(stage: dict) -> set[str]:
+    result: set[str] = set()
+    for prop_id, spec in _held_props(stage).items():
+        timeline = spec.get('timeline', spec.get('actions', []))
+        if not isinstance(timeline, list):
+            continue
+        for item in timeline:
+            if not isinstance(item, dict):
+                continue
+            action = str(item.get('action') or item.get('state') or '').lower()
+            if action in {
+                'pickup', 'handoff', 'install_into_socket', 'install_module', 'use',
+            }:
+                result.add(prop_id)
+                break
+    return result
+
+
+def _check_cinematic_causality(stage: dict, rows: list[dict]) -> dict:
+    issues: list[dict] = []
+    grouped: dict[str, list[tuple[int, dict]]] = {}
+    for row in rows:
+        frame = int(row['frame'])
+        for prop_id, record in _row_props(row).items():
+            grouped.setdefault(prop_id, []).append((frame, record))
+    expected_interactions = _stage_interaction_props(stage)
+    for prop_id, samples in sorted(grouped.items()):
+        for frame, record in samples:
+            reported_drift = _float_or_none(
+                record.get('pre_contact_prop_movement_m')
+            )
+            if _truthy(record.get('pre_contact_prop_moved')) or (
+                reported_drift is not None
+                and reported_drift > CINEMATIC_PRECONTACT_DRIFT_M + _EPS
+            ):
+                issues.append(_issue(
+                    'FAIL',
+                    frame,
+                    prop_id,
+                    'pre-contact prop movement is forbidden'
+                    + (
+                        ' (reported %.4f m)' % reported_drift
+                        if reported_drift is not None
+                        else ''
+                    ),
+                ))
+            if (
+                'post_contact_causal_state_changed' in record
+                and not _truthy(record.get('post_contact_causal_state_changed'))
+            ):
+                issues.append(_issue(
+                    'FAIL',
+                    frame,
+                    prop_id,
+                    'missing post-contact causal state change',
+                ))
+        contact_index: int | None = None
+        previous_owners: list[str] = []
+        for index, (_frame, record) in enumerate(samples):
+            label = _interaction_label(record)
+            owners = _frame_owners(record)
+            socket_error = _float_or_none(record.get('socket_err_m'))
+            explicit_contact = any(
+                token in label
+                for token in ('transfer_contact', 'mutual_contact', 'lock_contact')
+            )
+            owner_contact = (
+                index > 0
+                and owners
+                and owners != previous_owners
+            )
+            socket_contact = socket_error is not None and socket_error >= 0.0
+            if explicit_contact or owner_contact or socket_contact:
+                contact_index = index
+                break
+            previous_owners = owners
+
+        limit = contact_index if contact_index is not None else len(samples)
+        prior_position: tuple[float, float, float] | None = None
+        for frame, record in samples[:limit]:
+            if _frame_owners(record):
+                prior_position = None
+                continue
+            position = _vec3(record.get('position') or record.get('pos'))
+            if position is not None and prior_position is not None:
+                drift = _distance(position, prior_position)
+                if drift > CINEMATIC_PRECONTACT_DRIFT_M + _EPS:
+                    issues.append(_issue(
+                        'FAIL',
+                        frame,
+                        prop_id,
+                        'pre-contact prop movement %.4f m is forbidden'
+                        % drift,
+                    ))
+            prior_position = position
+
+        if contact_index is None:
+            # A declared interaction that never reaches contact cannot establish
+            # the required post-contact causal change.
+            if prop_id in expected_interactions:
+                frame = samples[-1][0] if samples else None
+                issues.append(_issue(
+                    'FAIL',
+                    frame,
+                    prop_id,
+                    'declared interaction never reached contact or ownership transfer',
+                ))
+            continue
+        contact_frame, contact_record = samples[contact_index]
+        contact_signature = (
+            _interaction_label(contact_record),
+            tuple(_frame_owners(contact_record)),
+            str(contact_record.get('device_state') or ''),
+        )
+        changed = False
+        for _frame, record in samples[contact_index + 1:]:
+            signature = (
+                _interaction_label(record),
+                tuple(_frame_owners(record)),
+                str(record.get('device_state') or ''),
+            )
+            if signature != contact_signature and any(signature):
+                changed = True
+                break
+        if not changed:
+            issues.append(_issue(
+                'FAIL',
+                contact_frame,
+                prop_id,
+                'missing post-contact causal state change',
+            ))
+    result = _result(
+        'cinematic_interaction_causality',
+        'Cinematic interaction causality',
+        issues,
+        [HINT_CAUSALITY],
+    )
+    result['pre_contact_movement_allowed'] = False
+    return result
+
+
 def _check_props(stage: dict, rows: list[dict]) -> dict:
     specs = _held_props(stage)
     issues = []
@@ -439,6 +870,12 @@ def _check_audio(stage: dict, video_path, probe: dict | None) -> dict:
     fps = float(stage.get('fps') or 0)
     expected = float(total) / fps if isinstance(total, (int, float)) and fps > 0 else None
     captions = stage.get('captions') if isinstance(stage.get('captions'), list) else []
+    expected_size = VIDEO_SIZE
+    if str(stage.get('production_profile') or '').lower() == 'cinematic':
+        width = stage.get('width')
+        height = stage.get('height')
+        if isinstance(width, (int, float)) and isinstance(height, (int, float)):
+            expected_size = (int(width), int(height))
     total_int = int(total) if isinstance(total, (int, float)) else None
     for index, caption in enumerate(captions, 1):
         if not isinstance(caption, dict):
@@ -477,8 +914,8 @@ def _check_audio(stage: dict, video_path, probe: dict | None) -> dict:
                 issues.append(_issue('FAIL', None, 'video', 'video stream is missing'))
             else:
                 width, height = measured.get('width'), measured.get('height')
-                if int(width or 0) != VIDEO_SIZE[0] or int(height or 0) != VIDEO_SIZE[1]:
-                    issues.append(_issue('FAIL', None, 'video', 'video is %sx%s, expected %sx%s' % (width, height, VIDEO_SIZE[0], VIDEO_SIZE[1])))
+                if int(width or 0) != expected_size[0] or int(height or 0) != expected_size[1]:
+                    issues.append(_issue('FAIL', None, 'video', 'video is %sx%s, expected %sx%s' % (width, height, expected_size[0], expected_size[1])))
                 fps_value = measured.get('fps')
                 if fps_value is None or abs(float(fps_value) - VIDEO_FPS) > 0.02:
                     issues.append(_issue('FAIL', None, 'video', 'video fps %s is not 24' % fps_value))
@@ -491,6 +928,120 @@ def _check_audio(stage: dict, video_path, probe: dict | None) -> dict:
                     'duration %s s does not match timeline %s s' % (duration, None if expected is None else round(expected, 6)),
                 ))
     result = _result('audio_sync', 'Audio and caption sync', issues, [HINT_AUDIO])
+    result['details'] = details
+    return result
+
+
+def freeze_unmarked_seconds(start: float, end: float, holds: list[tuple[float, float]]) -> float:
+    """Seconds of a freeze that are not covered by an intentional hold."""
+    spans = [(float(start), float(end))]
+    for hold_start, hold_end in holds:
+        nxt: list[tuple[float, float]] = []
+        for span_start, span_end in spans:
+            if hold_end <= span_start or hold_start >= span_end:
+                nxt.append((span_start, span_end))
+                continue
+            if span_start < hold_start:
+                nxt.append((span_start, min(span_end, hold_start)))
+            if hold_end < span_end:
+                nxt.append((max(span_start, hold_end), span_end))
+        spans = [(span_start, span_end) for span_start, span_end in nxt if span_end - span_start > 1e-3]
+    return sum(span_end - span_start for span_start, span_end in spans)
+
+
+def parse_freezes(stderr: str, video_duration: float | None) -> list[tuple[float, float]]:
+    """Pair freezedetect start/end lines. A missing end means the freeze runs to EOF."""
+    starts = [float(value) for value in re.findall(r'freeze_start:\s*([0-9.]+)', stderr)]
+    ends = [float(value) for value in re.findall(r'freeze_end:\s*([0-9.]+)', stderr)]
+    spans: list[tuple[float, float]] = []
+    for index, start in enumerate(starts):
+        if index < len(ends):
+            end = ends[index]
+        elif video_duration is not None and video_duration > start:
+            end = float(video_duration)
+        else:
+            continue
+        if end > start:
+            spans.append((start, end))
+    return spans
+
+
+def _ffmpeg_binary() -> str | None:
+    found = shutil.which('ffmpeg')
+    if found:
+        return found
+    try:
+        import imageio_ffmpeg
+    except ImportError:
+        return None
+    binary = imageio_ffmpeg.get_ffmpeg_exe()
+    return binary or None
+
+
+def _intentional_hold_seconds(stage: dict, fps: float) -> list[tuple[float, float]]:
+    holds: list[tuple[float, float]] = []
+    raw = stage.get('intentional_holds')
+    if not isinstance(raw, list) or fps <= 0:
+        return holds
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        start, end = item.get('from'), item.get('to')
+        if isinstance(start, (int, float)) and isinstance(end, (int, float)) and float(end) > float(start):
+            holds.append((float(start) / fps, float(end) / fps))
+    return holds
+
+
+def _check_freeze(stage: dict, video_path, probe: dict | None) -> dict:
+    issues = []
+    details: dict = {'spans': [], 'intentional_holds_s': []}
+    if video_path is None:
+        result = _result('freeze_frames', 'Frozen frames', issues, [HINT_FREEZE])
+        details['video'] = 'not provided'
+        result['details'] = details
+        return result
+    path = Path(video_path)
+    if not path.is_file():
+        issues.append(_issue('FAIL', None, 'video', 'video file is missing'))
+        result = _result('freeze_frames', 'Frozen frames', issues, [HINT_FREEZE])
+        result['details'] = details
+        return result
+    binary = _ffmpeg_binary()
+    if binary is None:
+        issues.append(_issue('WARN', None, 'video', 'ffmpeg is unavailable; freeze detection skipped'))
+        result = _result('freeze_frames', 'Frozen frames', issues, [HINT_FREEZE])
+        result['details'] = details
+        return result
+    measured = probe if isinstance(probe, dict) else None
+    duration = None
+    if isinstance(measured, dict) and isinstance(measured.get('duration'), (int, float)):
+        duration = float(measured['duration'])
+    completed = subprocess.run(
+        [binary, '-i', str(path), '-vf', 'freezedetect=n=-50dB:d=1', '-map', '0:v:0', '-f', 'null', '-'],
+        capture_output=True, text=True, encoding='utf-8', errors='replace', check=False,
+    )
+    fps = float(stage.get('fps') or VIDEO_FPS) or VIDEO_FPS
+    holds = _intentional_hold_seconds(stage, fps)
+    details['intentional_holds_s'] = [{'from': round(a, 3), 'to': round(b, 3)} for a, b in holds]
+    for start, end in parse_freezes(completed.stderr or '', duration):
+        unmarked = freeze_unmarked_seconds(start, end, holds)
+        frame = int(round(start * fps))
+        details['spans'].append({
+            'start_s': round(start, 3),
+            'end_s': round(end, 3),
+            'unmarked_s': round(unmarked, 3),
+        })
+        if unmarked > FREEZE_FAIL_S:
+            issues.append(_issue(
+                'FAIL', frame, 'video',
+                'frozen for %.2fs (unmarked %.2fs) with no intentional hold' % (end - start, unmarked),
+            ))
+        elif unmarked > FREEZE_WARN_S:
+            issues.append(_issue(
+                'WARN', frame, 'video',
+                'frozen for %.2fs (unmarked %.2fs)' % (end - start, unmarked),
+            ))
+    result = _result('freeze_frames', 'Frozen frames', issues, [HINT_FREEZE])
     result['details'] = details
     return result
 
@@ -1050,6 +1601,181 @@ def _load_registry(registry):
     return document if isinstance(document, dict) else None
 
 
+def _load_license_manifest(manifest):
+    if isinstance(manifest, dict):
+        return manifest
+    path = Path(manifest) if manifest is not None else (ROOT / 'ASSET_LICENSES.json')
+    if not path.is_file():
+        return None
+    try:
+        document = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, json.JSONDecodeError, TypeError):
+        return None
+    return document if isinstance(document, dict) else None
+
+
+def _path_variants(value: object) -> set[str]:
+    raw = str(value or '').strip().replace('\\', '/')
+    if not raw:
+        return set()
+    variants = {raw.casefold()}
+    path = Path(raw)
+    try:
+        absolute = path.resolve() if path.is_absolute() else (ROOT / path).resolve()
+        variants.add(absolute.as_posix().casefold())
+        try:
+            variants.add(absolute.relative_to(ROOT.resolve()).as_posix().casefold())
+        except ValueError:
+            pass
+    except OSError:
+        pass
+    return variants
+
+
+def _license_index(registry: dict | None, manifest: dict | None) -> dict[str, list[tuple[bool, str]]]:
+    index: dict[str, list[tuple[bool, str]]] = {}
+
+    def add(path_value: object, allowed_value: object, source: str) -> None:
+        allowed = allowed_value is True
+        for key in _path_variants(path_value):
+            index.setdefault(key, []).append((allowed, source))
+
+    if isinstance(manifest, dict):
+        records = manifest.get('assets')
+        if not isinstance(records, list):
+            records = manifest.get('packs')
+        if isinstance(records, dict):
+            records = list(records.values())
+        for record in records if isinstance(records, list) else []:
+            if not isinstance(record, dict):
+                continue
+            allowed = record.get('production_allowed')
+            source = 'ASSET_LICENSES:%s' % (
+                record.get('pack_id') or record.get('asset_id') or 'record'
+            )
+            files = record.get('files')
+            for item in files if isinstance(files, list) else []:
+                if isinstance(item, dict) and item.get('path'):
+                    add(item['path'], allowed, source)
+            if record.get('path'):
+                add(record['path'], allowed, source)
+    if isinstance(registry, dict):
+        assets = registry.get('assets')
+        if isinstance(assets, dict):
+            assets = list(assets.values())
+        elif not isinstance(assets, list):
+            assets = [
+                value
+                for value in registry.values()
+                if isinstance(value, dict) and value.get('path')
+            ]
+        for asset in assets if isinstance(assets, list) else []:
+            if not isinstance(asset, dict) or not asset.get('path'):
+                continue
+            allowed = asset.get('production_allowed')
+            if allowed is None and isinstance(asset.get('validation'), dict):
+                allowed = asset['validation'].get('production_allowed')
+            add(
+                asset['path'],
+                allowed,
+                'registry:%s' % (asset.get('asset_id') or Path(str(asset['path'])).stem),
+            )
+    return index
+
+
+def _collect_stage_asset_paths(stage: dict) -> list[tuple[str, str]]:
+    """Collect renderable model/animation paths while ignoring config references."""
+    found: list[tuple[str, str]] = []
+    path_keys = {
+        'model', 'glb', 'module_glb', 'library', 'root_motion_library',
+        'animation_library',
+    }
+
+    def walk(value, subject: str = 'stage') -> None:
+        if isinstance(value, dict):
+            current_subject = str(
+                value.get('id')
+                or value.get('asset_id')
+                or value.get('character_id')
+                or subject
+            )
+            for key, item in value.items():
+                if key in path_keys and isinstance(item, str) and item.strip():
+                    suffix = Path(item).suffix.lower()
+                    if suffix in {'.glb', '.gltf', '.fbx', '.blend'}:
+                        found.append((current_subject, item))
+                elif key == 'extra_libraries' and isinstance(item, list):
+                    for library in item:
+                        if isinstance(library, str) and library.strip():
+                            found.append((current_subject, library))
+                else:
+                    walk(item, current_subject)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item, subject)
+
+    # Only asset-bearing stage sections are in scope.  This avoids interpreting
+    # report metadata or baseline comparison paths as production assets.
+    for section in (
+        'actors', 'props', 'set', 'set_segments', 'rover', 'viewmodel',
+    ):
+        walk(stage.get(section), section)
+    unique: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for subject, path in found:
+        key = str(path).replace('\\', '/').casefold()
+        if key not in seen:
+            seen.add(key)
+            unique.append((subject, path))
+    return unique
+
+
+def _check_asset_license_gate(
+    stage: dict,
+    registry: dict | None,
+    manifest: dict | None,
+) -> dict:
+    issues: list[dict] = []
+    assets = _collect_stage_asset_paths(stage)
+    index = _license_index(registry, manifest)
+    for subject, path in assets:
+        records: list[tuple[bool, str]] = []
+        for variant in _path_variants(path):
+            records.extend(index.get(variant, []))
+        # Deduplicate records because absolute and repository-relative variants
+        # can both point at the same license row.
+        records = list(dict.fromkeys(records))
+        if not records:
+            issues.append(_issue(
+                'FAIL',
+                None,
+                subject,
+                'asset license gate has no registry/ASSET_LICENSES record: %s'
+                % path,
+            ))
+            continue
+        blocked = [source for allowed, source in records if allowed is not True]
+        allowed = [source for permitted, source in records if permitted is True]
+        if blocked or not allowed:
+            detail = ', '.join(blocked or [source for _, source in records])
+            issues.append(_issue(
+                'FAIL',
+                None,
+                subject,
+                'asset production_allowed != True: %s (%s)' % (path, detail),
+            ))
+    result = _result(
+        'asset_license_gate',
+        'Production asset license gate',
+        issues,
+        [HINT_LICENSE],
+    )
+    result['assets_checked'] = len(assets)
+    result['manifest_loaded'] = isinstance(manifest, dict)
+    result['registry_loaded'] = isinstance(registry, dict)
+    return result
+
+
 def _luma_stats(path: Path) -> dict:
     with Image.open(path) as image:
         rgb = np.asarray(image.convert('RGB'), dtype=np.float32)
@@ -1120,10 +1846,30 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--stills', type=Path, default=None)
     parser.add_argument('--out', required=True, type=Path)
     parser.add_argument('--registry', type=Path, default=None)
+    parser.add_argument(
+        '--license-manifest',
+        type=Path,
+        default=None,
+        help='ASSET_LICENSES.json override for the cinematic production gate',
+    )
+    parser.add_argument(
+        '--cinematic-thresholds',
+        action='store_true',
+        help='enforce 15 mm hand/socket and 20 mm stance-foot thresholds '
+             '(automatically enabled by production_profile=cinematic)',
+    )
     args = parser.parse_args(argv)
     stage = json.loads(args.stage.read_text(encoding='utf-8'))
     telemetry = json.loads(args.telemetry.read_text(encoding='utf-8'))
-    report = run_qc(stage, telemetry, args.video, args.stills, registry=args.registry)
+    report = run_qc(
+        stage,
+        telemetry,
+        args.video,
+        args.stills,
+        registry=args.registry,
+        cinematic_thresholds=args.cinematic_thresholds,
+        license_manifest=args.license_manifest,
+    )
     _write_report(args.out, report)
     print('QC %s -> %s' % (report['status'], args.out))
     return {'PASS': 0, 'WARN': 2, 'FAIL': 1}[report['status']]

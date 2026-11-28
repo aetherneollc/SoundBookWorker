@@ -31,7 +31,9 @@ from tools.qc_pipeline import (  # noqa: E402
     HINT_OWNER,
     HINT_WALK,
     HINT_WIDEN,
+    freeze_unmarked_seconds,
     main,
+    parse_freezes,
     parse_probe,
     probe_media,
     run_qc,
@@ -136,10 +138,10 @@ class QcPipelineTests(unittest.TestCase):
             report = run_qc(stage, telemetry, probe=_probe(8 / 24), review_dir=tmp)
         self.assertEqual(report['status'], 'PASS', [(item['id'], item['status'], item['issues']) for item in report['checks']])
         self.assertEqual(report['replan_suggestions'], [])
-        self.assertEqual(report['summary'], {'pass': 8, 'warn': 0, 'fail': 0})
+        self.assertEqual(report['summary'], {'pass': 9, 'warn': 0, 'fail': 0})
         self.assertEqual(
             [item['id'] for item in report['checks']],
-            ['grounding', 'foot_slide', 'prop_contact', 'camera_bounds', 'subject_framing', 'audio_sync', 'exposure', 'animation_completeness'],
+            ['grounding', 'foot_slide', 'prop_contact', 'camera_bounds', 'subject_framing', 'audio_sync', 'freeze_frames', 'exposure', 'animation_completeness'],
         )
         self.assertAlmostEqual(report['timeline']['duration_s'], 8 / 24, delta=1e-6)
 
@@ -441,6 +443,13 @@ class QcPipelineTests(unittest.TestCase):
             self.assertEqual(failed_code, 1)
             self.assertEqual(failed['status'], 'FAIL')
             self.assertIn(HINT_GROUND, failed['replan_suggestions'])
+
+    def test_freeze_spans_ignore_marked_holds(self):
+        self.assertEqual(parse_freezes('freeze_start: 1.5\nfreeze_end: 4.0\n', None), [(1.5, 4.0)])
+        self.assertEqual(parse_freezes('freeze_start: 9.0\n', 12.0), [(9.0, 12.0)])
+        self.assertAlmostEqual(freeze_unmarked_seconds(0.0, 10.0, []), 10.0)
+        self.assertAlmostEqual(freeze_unmarked_seconds(0.0, 10.0, [(0.0, 2.4)]), 7.6)
+        self.assertAlmostEqual(freeze_unmarked_seconds(1.0, 2.0, [(0.0, 5.0)]), 0.0)
 
 
 def report_hints(check: dict) -> list[str]:

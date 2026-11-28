@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "persona_id": "dr_su",
+  "display_name": "Dr. Su",
+  "character_id": "dr_su",
+  "role": "lead",
+  "summary": "Compact quick careful steps at 1.15 m/s, attentive listening nods, and gentle precise hand motions.",
+  "body": {
+    "base": "female",
+    "height_m": 1.63
+  },
+  "clip_source": {
+    "library": "renderer/semantic_animation_library.py",
+    "pack": "quaternius_universal_animation_library"
+  },
+  "posture": {
+    "spine": "compact_upright",
+    "spine_lean_deg": 2.0,
+    "shoulders": "narrow_and_easy",
+    "stance_width_m": 0.13,
+    "weight": "light_full_foot",
+    "rest_hands": "lightly_together",
+    "head_carry_deg": 1.0,
+    "head_tilt_deg": 4.0
+  },
+  "locomotion": {
+    "mode": "careful_walk",
+    "clip_id": "walk_escort",
+    "source_clip": "Walk_Formal_Loop",
+    "speed_m_s": 1.15,
+    "stride_length_m": 0.96,
+    "cadence_hz": 1.198,
+    "arm_swing": 0.22,
+    "torso_sway": 0.11,
+    "hip_sway": 0.12,
+    "shoulder_yaw_deg": 5,
+    "pelvis_yaw_deg": 6,
+    "bounce_m": 0.013,
+    "foot_plant": "full_sole_careful",
+    "ground_contact": 0.48,
+    "turn": "small_step_turn"
+  },
+  "idle": {
+    "idle_id": "su_listening",
+    "source_clip_id": "idle_listen",
+    "hand_pose": "lightly_together",
+    "motion_scale": 0.6,
+    "breath_scale": 0.34,
+    "weight_shift_hz": 0.12,
+    "fidget": 0.06
+  },
+  "gestures": {
+    "style": "gentle_precise",
+    "amplitude": 0.3,
+    "speed": 0.78,
+    "rest_return_s": 0.3,
+    "preferred": [
+      {
+        "gesture_id": "listen_nod",
+        "hand": "head",
+        "amplitude": 0.26,
+        "meaning": "A small nod while the other person is still speaking.",
+        "source_clip_id": "nod_to_partner"
+      },
+      {
+        "gesture_id": "palm_receive",
+        "hand": "both",
+        "amplitude": 0.28,
+        "meaning": "Receives an object or a point with both palms open.",
+        "source_clip_id": "offer_hand"
+      },
+      {
+        "gesture_id": "pinch_trace",
+        "hand": "right",
+        "amplitude": 0.18,
+        "meaning": "Traces a small precise path, as along a chart or a seam."
+      }
+    ]
+  },
+  "gaze": {
+    "style": "attentive_nod",
+    "saccade_hz": 0.7,
+    "saccade_deg": 4.5,
+    "hold_s": 2.0,
+    "head_turn_deg_per_s": 68,
+    "head_leads_eyes": false,
+    "nod_hz": 0.48,
+    "nod_amplitude": 0.26,
+    "listening": "Stays on the speaker and nods while they talk."
+  },
+  "speech": {
+    "driver_id": "su_precise_talk",
+    "source_clip_id": "idle_talk_calm",
+    "pause_before_s": 0.18,
+    "gesture_amplitude": 0.3
+  },
+  "default_expression": "attentive"
+}

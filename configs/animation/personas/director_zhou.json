@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "persona_id": "director_zhou",
+  "display_name": "Director Zhou",
+  "character_id": "director_zhou",
+  "role": "lead",
+  "summary": "Commanding slow stride at 0.95 m/s, minimal torso sway, an authoritative pause before speaking, and a clasped or folded rest posture.",
+  "body": {
+    "base": "male",
+    "height_m": 1.83
+  },
+  "clip_source": {
+    "library": "renderer/semantic_animation_library.py",
+    "pack": "quaternius_universal_animation_library"
+  },
+  "posture": {
+    "spine": "plumb_command",
+    "spine_lean_deg": 0.0,
+    "shoulders": "heavy_and_still",
+    "stance_width_m": 0.21,
+    "weight": "even_and_planted",
+    "rest_hands": "clasped_front",
+    "alternate_rest_hands": "folded_arms",
+    "head_carry_deg": 0.5,
+    "head_tilt_deg": 0.0
+  },
+  "locomotion": {
+    "mode": "slow_walk",
+    "clip_id": "walk_confident",
+    "source_clip": "Walk_Formal_Loop",
+    "speed_m_s": 0.95,
+    "stride_length_m": 1.26,
+    "cadence_hz": 0.754,
+    "arm_swing": 0.14,
+    "torso_sway": 0.04,
+    "hip_sway": 0.05,
+    "shoulder_yaw_deg": 3,
+    "pelvis_yaw_deg": 4,
+    "bounce_m": 0.006,
+    "foot_plant": "flat_plant",
+    "ground_contact": 0.62,
+    "turn": "planted_turn"
+  },
+  "idle": {
+    "idle_id": "zhou_clasped_rest",
+    "source_clip_id": "idle_cold",
+    "expression_weight": 0.2,
+    "use": "Still torso only. The face stays stern, and the hands are clasped or folded.",
+    "hand_pose": "clasped_front",
+    "alternate_hand_pose": "folded_arms",
+    "motion_scale": 0.3,
+    "breath_scale": 0.2,
+    "weight_shift_hz": 0.04,
+    "fidget": 0.0
+  },
+  "gestures": {
+    "style": "minimal_command",
+    "amplitude": 0.16,
+    "speed": 0.48,
+    "rest_return_s": 0.15,
+    "preferred": [
+      {
+        "gesture_id": "command_cut",
+        "hand": "right",
+        "amplitude": 0.16,
+        "meaning": "One short cut that ends the point, then the hand returns."
+      },
+      {
+        "gesture_id": "clasped_hold",
+        "hand": "both",
+        "amplitude": 0.1,
+        "meaning": "Hands return to the clasp and stay."
+      },
+      {
+        "gesture_id": "folded_hold",
+        "hand": "both",
+        "amplitude": 0.12,
+        "meaning": "Arms fold and stay still."
+      }
+    ]
+  },
+  "gaze": {
+    "style": "held_authority",
+    "saccade_hz": 0.25,
+    "saccade_deg": 5.0,
+    "hold_s": 3.2,
+    "head_turn_deg_per_s": 32,
+    "head_leads_eyes": true,
+    "nod_hz": 0.0,
+    "nod_amplitude": 0.2,
+    "listening": "Holds the speaker's eyes. A single nod comes after he has decided."
+  },
+  "speech": {
+    "driver_id": "zhou_paused_command",
+    "source_clip_id": "idle_talk_calm",
+    "pause_before_s": 0.55,
+    "gesture_amplitude": 0.16
+  },
+  "default_expression": "stern"
+}
