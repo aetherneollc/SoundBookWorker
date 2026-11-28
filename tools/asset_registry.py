@@ -33,7 +33,23 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tools.m7.license_audit import (  # noqa: E402
+    BLOCKED_LICENSE_IDS,
+    classify_license_string,
+)
+
 DEFAULT_REGISTRY = ROOT / 'media' / 'assets3d' / 'registry.json'
+
+SELECTION_WEIGHTS = {
+    'art_style': 0.30,
+    'story_semantics': 0.25,
+    'geometry_tech': 0.20,
+    'animation_compat': 0.15,
+    'render_cost': 0.10,
+}
 
 CATEGORIES = ('character', 'prop', 'rover', 'environment')
 TIERS = ('TIER_A', 'TIER_B', 'TIER_C', 'REJECT')
@@ -442,7 +458,7 @@ class AssetValidator:
         if height_limits:
             self.height_limits.update(height_limits)
 
-    def validate_glb(self, path: str | Path, category: str = 'character') -> dict:
+    def validate_glb(self, path: str | Path, category: str = 'character', *, license: str | dict | None = None) -> dict:
         category = str(category).lower()
         if category not in CATEGORIES:
             raise ValueError('category must be one of %s' % (CATEGORIES,))
@@ -450,11 +466,17 @@ class AssetValidator:
         try:
             document, blob, base_dir = read_gltf(source)
         except (OSError, ValueError, json.JSONDecodeError, struct.error) as exc:
-            return self._rejected_load(source, category, exc)
+            report = self._rejected_load(source, category, exc)
+            if license is not None:
+                _apply_license_gate_to_report(report, license)
+            return report
         try:
-            return self._validate_document(source, document, blob, base_dir, category)
+            report = self._validate_document(source, document, blob, base_dir, category)
         except (ValueError, KeyError, IndexError, TypeError) as exc:
-            return self._rejected_load(source, category, exc)
+            report = self._rejected_load(source, category, exc)
+        if license is not None:
+            _apply_license_gate_to_report(report, license)
+        return report
 
     def _rejected_load(self, path: Path, category: str, exc: BaseException) -> dict:
         issue = 'GLB failed to load: %s' % exc
@@ -510,8 +532,17 @@ class AssetValidator:
             matrices = [worlds[index] for index in node_indexes] or [np.eye(4, dtype=np.float64)]
             joint_count = _joint_count_for_mesh(document, nodes, mesh_index)
             skinned_mesh = joint_count is not None
+            bind_joints = None
             if skinned_mesh:
                 skinning['skinned'] = True
+                # glTF 2.0 §3.7.3.1: skinned vertex positions come from the joint
+                # matrices (jointWorld * inverseBindMatrix). The mesh node's world
+                # matrix cancels out of that equation, so multiplying by it again
+                # applies the armature translation and scale a second time.
+                try:
+                    bind_joints = _bind_pose_joint_matrices(document, blob, base_dir, worlds, nodes, mesh_index)
+                except (OSError, ValueError, KeyError, IndexError, TypeError, struct.error):
+                    bind_joints = None
             for primitive in primitives:
                 if not isinstance(primitive, dict):
                     topology_errors.append('mesh %s has a bad primitive' % mesh_index)
@@ -540,8 +571,21 @@ class AssetValidator:
                     finite = np.isfinite(positions).all(axis=1)
                     nan_vertices += int((~finite).sum())
                     if finite.any():
-                        for matrix in matrices:
-                            finite_points.append(_transform_points(positions[finite], matrix))
+                        skinned_points = None
+                        if bind_joints is not None and 'JOINTS_0' in attributes and 'WEIGHTS_0' in attributes:
+                            try:
+                                joint_attr = _read_accessor(document, blob, int(attributes['JOINTS_0']), base_dir)
+                                weight_attr = _read_accessor(document, blob, int(attributes['WEIGHTS_0']), base_dir)
+                                skinned_points = _skinned_bind_positions(
+                                    positions, finite, joint_attr, weight_attr, bind_joints,
+                                )
+                            except (OSError, ValueError, KeyError, IndexError, TypeError, struct.error):
+                                skinned_points = None
+                        if skinned_points is not None and len(skinned_points):
+                            finite_points.append(skinned_points)
+                        else:
+                            for matrix in matrices:
+                                finite_points.append(_transform_points(positions[finite], matrix))
                     if (~finite).any():
                         topology_errors.append('vertex positions contain NaN or Inf')
                 if skinned_mesh:
@@ -729,6 +773,74 @@ class AssetValidator:
             },
         })
         return report
+
+
+def _bind_pose_joint_matrices(document: dict, blob: bytes, base_dir: Path, worlds: list, nodes: list, mesh_index: int) -> np.ndarray | None:
+    """Return jointWorld @ inverseBindMatrix for a skinned mesh, or None when the skin has no IBMs.
+
+    Without inverse bind matrices the caller keeps the mesh node world matrix, which is
+    what unskinned nodes and the synthetic test fixtures use.
+    """
+    skins = document.get('skins') if isinstance(document.get('skins'), list) else []
+    skin = None
+    for node in nodes:
+        if not isinstance(node, dict) or node.get('mesh') != mesh_index or node.get('skin') is None:
+            continue
+        skin_index = int(node['skin'])
+        if 0 <= skin_index < len(skins) and isinstance(skins[skin_index], dict):
+            skin = skins[skin_index]
+        break
+    if not isinstance(skin, dict):
+        return None
+    joint_ids = skin.get('joints') or []
+    accessor_index = skin.get('inverseBindMatrices')
+    if accessor_index is None or not joint_ids:
+        return None
+    flat = _read_accessor(document, blob, int(accessor_index), base_dir)
+    count = len(joint_ids)
+    if flat.ndim != 2 or flat.shape[1] != 16 or flat.shape[0] < count:
+        return None
+    # glTF matrix accessors are column-major; the reader returns that flat order.
+    inverse_bind = flat[:count].reshape((count, 4, 4)).transpose(0, 2, 1)
+    out = np.empty((count, 4, 4), dtype=np.float64)
+    for index, joint in enumerate(joint_ids):
+        joint_index = int(joint)
+        joint_world = worlds[joint_index] if 0 <= joint_index < len(worlds) else np.eye(4, dtype=np.float64)
+        out[index] = joint_world @ inverse_bind[index]
+    return out
+
+
+def _skinned_bind_positions(positions, finite, joints, weights, bind_joints) -> np.ndarray:
+    """Bind-pose world positions. Vertices that cannot be skinned are omitted."""
+    if joints.ndim != 2 or weights.ndim != 2 or joints.shape[0] != positions.shape[0] or weights.shape[0] != positions.shape[0]:
+        raise ValueError('skin attributes do not match POSITION')
+    if joints.shape[1] < 4 or weights.shape[1] < 4:
+        raise ValueError('skin attributes are not VEC4')
+    ji = np.rint(joints[finite, :4]).astype(np.int64)
+    w = np.asarray(weights[finite, :4], dtype=np.float64)
+    pts = np.asarray(positions[finite, :3], dtype=np.float64)
+    if len(pts) == 0:
+        return pts
+    valid = (
+        np.isfinite(w).all(axis=1)
+        & (w.sum(axis=1) > 1e-6)
+        & (ji >= 0).all(axis=1)
+        & (ji < len(bind_joints)).all(axis=1)
+    )
+    if not valid.any():
+        raise ValueError('no skinnable vertices')
+    pts = pts[valid]
+    ji = ji[valid]
+    w = w[valid]
+    homo = np.concatenate([pts, np.ones((len(pts), 1), dtype=np.float64)], axis=1)
+    acc = np.zeros((len(pts), 4), dtype=np.float64)
+    for slot in range(4):
+        acc += w[:, slot:slot + 1] * np.einsum('nij,nj->ni', bind_joints[ji[:, slot]], homo)
+    skinned = acc[:, :3]
+    ok = np.isfinite(skinned).all(axis=1)
+    if not ok.any():
+        raise ValueError('skinned positions are not finite')
+    return skinned[ok]
 
 
 def _joint_count_for_mesh(document: dict, nodes: list, mesh_index: int) -> int | None:
@@ -936,22 +1048,289 @@ def _empty_report(path: Path, category: str) -> dict:
     }
 
 
-def _license_record(license_value, source: str, author: str, uri: str, notes: str) -> dict:
+def _license_record(
+    license_value,
+    source: str,
+    author: str,
+    uri: str,
+    notes: str,
+    *,
+    evidence_path: str = '',
+    evidence_sha256: str = '',
+) -> dict:
     if isinstance(license_value, dict):
+        raw_spdx = str(
+            license_value.get('spdx')
+            or license_value.get('license_id')
+            or license_value.get('name')
+            or license_value.get('id')
+            or 'unspecified'
+        )
+        policy = classify_license_string(license_value)
+        license_id = str(license_value.get('license_id') or policy['license_id'])
+        if license_id.lower() in ('unknown', 'unspecified', ''):
+            license_id = 'UNKNOWN' if license_id.lower() != 'unspecified' else 'unspecified'
+        # Conservative boolean merging: explicit False override always wins; unverified IDs cannot be commercial_ok.
+        explicit_commercial = license_value.get('commercial_ok')
+        commercial_ok = bool(policy['commercial_ok']) if explicit_commercial is None else bool(explicit_commercial)
+        if license_id in BLOCKED_LICENSE_IDS or license_id.lower() in ('unknown', 'unspecified', 'conflict', 'non-commercial'):
+            commercial_ok = False
+        explicit_modify = license_value.get('modify_ok')
+        modify_ok = bool(policy['modify_ok']) if explicit_modify is None else bool(explicit_modify)
+        explicit_redist = license_value.get('redistribute_raw')
+        redistribute_raw = bool(policy['redistribute_raw']) if explicit_redist is None else bool(explicit_redist)
+        if not commercial_ok:
+            redistribute_raw = False
+        explicit_attr = license_value.get('attribution_required')
+        attribution_required = bool(policy['attribution_required']) if explicit_attr is None else bool(explicit_attr)
         return {
-            'spdx': str(license_value.get('spdx') or license_value.get('name') or license_value.get('id') or 'unspecified'),
+            'spdx': raw_spdx,
+            'license_id': license_id,
+            'commercial_ok': commercial_ok,
+            'modify_ok': modify_ok,
+            'redistribute_raw': redistribute_raw,
+            'attribution_required': attribution_required,
+            'evidence_path': str(license_value.get('evidence_path') or evidence_path or ''),
+            'evidence_sha256': str(license_value.get('evidence_sha256') or evidence_sha256 or ''),
             'source': str(license_value.get('source') or source or ''),
             'author': str(license_value.get('author') or author or ''),
-            'uri': str(license_value.get('uri') or license_value.get('url') or uri or ''),
-            'notes': str(license_value.get('notes') or notes or ''),
+            'uri': str(license_value.get('uri') or license_value.get('url') or policy.get('spdx_url') or uri or ''),
+            'notes': str(license_value.get('notes') or notes or policy.get('notes') or ''),
         }
+
+    raw_str = str(license_value or 'unspecified')
+    policy = classify_license_string(raw_str)
+    license_id = policy['license_id']
+    if raw_str.strip().lower() == 'unspecified':
+        license_id = 'unspecified'
+    commercial_ok = bool(policy['commercial_ok']) and license_id not in BLOCKED_LICENSE_IDS
     return {
-        'spdx': str(license_value or 'unspecified'),
+        'spdx': raw_str,
+        'license_id': license_id,
+        'commercial_ok': commercial_ok,
+        'modify_ok': bool(policy['modify_ok']) and commercial_ok,
+        'redistribute_raw': bool(policy['redistribute_raw']) and commercial_ok,
+        'attribution_required': bool(policy['attribution_required']),
+        'evidence_path': str(evidence_path or ''),
+        'evidence_sha256': str(evidence_sha256 or ''),
         'source': str(source or ''),
         'author': str(author or ''),
-        'uri': str(uri or ''),
-        'notes': str(notes or ''),
+        'uri': str(uri or policy.get('spdx_url') or ''),
+        'notes': str(notes or policy.get('notes') or ''),
     }
+
+
+def evaluate_license_gate(license_value) -> dict:
+    """Hard prerequisite check for commercial production eligibility."""
+    lic = _license_record(license_value, '', '', '', '')
+    license_id = str(lic.get('license_id') or 'UNKNOWN')
+    commercial_ok = lic.get('commercial_ok') is True
+    blocked = (
+        not commercial_ok
+        or license_id in BLOCKED_LICENSE_IDS
+        or license_id.lower() in ('unknown', 'unspecified', 'conflict', 'non-commercial', '')
+    )
+    reason = None
+    if blocked:
+        if license_id.lower() in ('unknown', 'unspecified', 'conflict', 'non-commercial', ''):
+            reason = f'unverified or disallowed license_id={license_id!r}'
+        else:
+            reason = f'license {license_id!r} has commercial_ok={commercial_ok!r}'
+    return {
+        'passed': not blocked,
+        'license_id': license_id,
+        'commercial_ok': commercial_ok,
+        'modify_ok': bool(lic.get('modify_ok')),
+        'redistribute_raw': bool(lic.get('redistribute_raw')),
+        'attribution_required': bool(lic.get('attribution_required')),
+        'evidence_path': str(lic.get('evidence_path') or ''),
+        'reason': reason,
+    }
+
+
+def _apply_license_gate_to_report(report: dict, license_value) -> dict:
+    """Enforce the M7.1 hard license gate onto a validation report regardless of mesh quality."""
+    gate = evaluate_license_gate(license_value)
+    report.setdefault('checks', {})['license'] = {
+        'status': 'pass' if gate['passed'] else 'fail',
+        'license_id': gate['license_id'],
+        'commercial_ok': gate['commercial_ok'],
+        'modify_ok': gate['modify_ok'],
+        'redistribute_raw': gate['redistribute_raw'],
+        'attribution_required': gate['attribution_required'],
+        'evidence_path': gate['evidence_path'],
+        'reason': gate['reason'],
+    }
+    if not gate['passed']:
+        report['production_allowed'] = False
+        issue = f'license gate failed: {gate["reason"]}'
+        issues = report.setdefault('issues', [])
+        if issue not in issues:
+            issues.append(issue)
+        if report.get('tier') != 'REJECT':
+            report['tier_reason'] = f'{report.get("tier")} blocked by license gate: {gate["reason"]}'
+    return report
+
+
+def _clamp01(value: float) -> float:
+    return max(0.0, min(1.0, float(value)))
+
+
+def score_asset_selection(
+    asset: dict,
+    query: dict | None = None,
+    *,
+    scores: dict[str, float] | None = None,
+    scenario: str = 'publish_film',
+) -> dict:
+    """M7.1 weighted asset selection scoring with hard license pre-gate.
+
+    Weights:
+      - ``art_style``: 30%
+      - ``story_semantics``: 25%
+      - ``geometry_tech``: 20%
+      - ``animation_compat``: 15%
+      - ``render_cost``: 10%
+
+    Hard license pre-gate: assets failing commercial license verification (or
+    ``redistribute_raw`` when ``scenario='publish_asset_zip'``) always receive
+    ``eligible=False`` and ``total_score=0.0`` regardless of component quality.
+    """
+    if scenario not in ('publish_film', 'publish_asset_zip'):
+        raise ValueError("scenario must be 'publish_film' or 'publish_asset_zip'")
+
+    query = query if isinstance(query, dict) else {}
+    overrides = scores if isinstance(scores, dict) else {}
+
+    gate = evaluate_license_gate(asset.get('license'))
+    blocked_reason = None
+    if not gate['passed']:
+        blocked_reason = gate['reason']
+    elif asset.get('tier') == 'REJECT' or asset.get('production_allowed') is False:
+        blocked_reason = 'asset is rejected or production_allowed is False'
+    elif scenario == 'publish_asset_zip' and not gate['redistribute_raw']:
+        blocked_reason = f'license {gate["license_id"]} prohibits raw asset redistribution (redistribute_raw=False)'
+
+    if blocked_reason is not None:
+        return {
+            'eligible': False,
+            'license_gate_passed': False,
+            'scenario': scenario,
+            'blocked_reason': blocked_reason,
+            'total_score': 0.0,
+            'weights': dict(SELECTION_WEIGHTS),
+            'components': {k: 0.0 for k in SELECTION_WEIGHTS},
+        }
+
+    # 1. art_style (30%)
+    if 'art_style' in overrides:
+        art_style_score = _clamp01(overrides['art_style'])
+    else:
+        want_style = str(query.get('art_style') or '').strip().lower()
+        have_style = str(asset.get('art_style') or '').strip().lower()
+        vis = asset.get('visual_score')
+        if want_style and have_style:
+            base = 1.0 if want_style == have_style else (0.6 if (want_style in have_style or have_style in want_style) else 0.25)
+            art_style_score = _clamp01(0.7 * base + 0.3 * _clamp01(vis)) if vis is not None else base
+        elif vis is not None:
+            art_style_score = _clamp01(vis)
+        else:
+            art_style_score = 0.5
+
+    # 2. story_semantics (25%)
+    if 'story_semantics' in overrides:
+        semantics_score = _clamp01(overrides['story_semantics'])
+    else:
+        want_tags = {str(t).strip().lower() for t in (query.get('tags') or query.get('semantic_tags') or []) if str(t).strip()}
+        have_tags = {str(t).strip().lower() for t in (asset.get('semantic_tags') or []) if str(t).strip()}
+        want_genre = str(query.get('genre') or '').strip().lower()
+        have_genre = str(asset.get('genre') or '').strip().lower()
+        tag_score = (len(want_tags & have_tags) / float(len(want_tags))) if want_tags else 0.5
+        genre_score = (1.0 if want_genre == have_genre else 0.2) if (want_genre and have_genre) else (0.5 if not want_genre else 0.3)
+        semantics_score = _clamp01(0.7 * tag_score + 0.3 * genre_score) if (want_tags or want_genre) else 0.5
+
+    # 3. geometry_tech (20%)
+    if 'geometry_tech' in overrides:
+        geometry_score = _clamp01(overrides['geometry_tech'])
+    else:
+        tier = str(asset.get('tier') or 'TIER_C')
+        tier_map = {'TIER_A': 1.0, 'TIER_B': 0.78, 'TIER_C': 0.70, 'REJECT': 0.0}
+        geometry_score = tier_map.get(tier, 0.5)
+
+    # 4. animation_compat (15%)
+    if 'animation_compat' in overrides:
+        anim_score = _clamp01(overrides['animation_compat'])
+    else:
+        caps = asset.get('capabilities') if isinstance(asset.get('capabilities'), dict) else {}
+        category = str(asset.get('category') or '').lower()
+        req_anims = {str(a).strip().lower() for a in (query.get('required_animations') or []) if str(a).strip()}
+        have_anims = {str(a).strip().lower() for a in (asset.get('animations') or []) if str(a).strip()}
+        if category == 'character':
+            rig_pts = 0.45 if caps.get('humanoid') else 0.0
+            finger_pts = 0.20 if caps.get('has_fingers') else 0.0
+            morph_pts = 0.25 if caps.get('blendshapes') else 0.0
+            clip_pts = 0.10 * (len(req_anims & have_anims) / float(len(req_anims))) if req_anims else 0.10
+            anim_score = _clamp01(rig_pts + finger_pts + morph_pts + clip_pts)
+        elif req_anims:
+            anim_score = _clamp01(len(req_anims & have_anims) / float(len(req_anims)))
+        else:
+            anim_score = 1.0
+
+    # 5. render_cost (10%)
+    if 'render_cost' in overrides:
+        cost_score = _clamp01(overrides['render_cost'])
+    else:
+        caps = asset.get('capabilities') if isinstance(asset.get('capabilities'), dict) else {}
+        val = asset.get('validation') if isinstance(asset.get('validation'), dict) else {}
+        tris = caps.get('triangle_count', val.get('triangle_count'))
+        category = str(asset.get('category') or 'prop').lower()
+        budget = val.get('triangle_budget') or TRIANGLE_BUDGETS.get(category, 60_000)
+        if tris is not None and budget:
+            ratio = float(tris) / float(budget)
+            # Lower triangle fraction of budget -> higher render_cost efficiency score
+            cost_score = _clamp01(1.0 - 0.8 * min(ratio, 1.25))
+        else:
+            cost_score = 0.7
+
+    components = {
+        'art_style': round(art_style_score, 6),
+        'story_semantics': round(semantics_score, 6),
+        'geometry_tech': round(geometry_score, 6),
+        'animation_compat': round(anim_score, 6),
+        'render_cost': round(cost_score, 6),
+    }
+    total = round(sum(SELECTION_WEIGHTS[k] * components[k] for k in SELECTION_WEIGHTS), 6)
+    return {
+        'eligible': True,
+        'license_gate_passed': True,
+        'scenario': scenario,
+        'blocked_reason': None,
+        'total_score': total,
+        'weights': dict(SELECTION_WEIGHTS),
+        'components': components,
+    }
+
+
+def rank_assets(
+    assets: list[dict],
+    query: dict | None = None,
+    *,
+    scenario: str = 'publish_film',
+    include_ineligible: bool = False,
+) -> list[dict]:
+    """Score and rank candidate assets using M7.1 weights and hard license pre-gate."""
+    ranked = []
+    for asset in assets:
+        if not isinstance(asset, dict):
+            continue
+        scored = score_asset_selection(asset, query, scenario=scenario)
+        if not include_ineligible and not scored['eligible']:
+            continue
+        item = copy.deepcopy(asset)
+        item['selection_scores'] = scored
+        ranked.append(item)
+    ranked.sort(key=lambda item: (item['selection_scores']['eligible'], item['selection_scores']['total_score']), reverse=True)
+    return ranked
 
 
 def infer_category(path: Path) -> str | None:
@@ -990,12 +1369,29 @@ class AssetRegistry:
         author: str = '',
         uri: str = '',
         notes: str = '',
+        semantic_tags: list[str] | None = None,
+        genre: str = '',
+        art_style: str = '',
+        source_url: str = '',
+        downloaded_utc: str = '',
+        version: str = '1.0',
+        evidence_path: str = '',
+        evidence_sha256: str = '',
+        animations: list[str] | None = None,
+        preview_images: list[str] | None = None,
+        visual_score: float | None = None,
+        selection_scores: dict | None = None,
     ) -> dict:
         source_path = Path(glb_path)
-        report = self.validator.validate_glb(source_path, category)
+        license_rec = _license_record(
+            license, source, author, uri, notes,
+            evidence_path=evidence_path, evidence_sha256=evidence_sha256,
+        )
+        report = self.validator.validate_glb(source_path, category, license=license_rec)
         if not report['production_allowed']:
             raise AssetRejected(report)
         identity = asset_id or source_path.stem
+        now_utc = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         record = {
             'asset_id': str(identity),
             'path': source_path.resolve().as_posix(),
@@ -1004,10 +1400,21 @@ class AssetRegistry:
             'bytes': source_path.stat().st_size,
             'category': report['category'],
             'tier': report['tier'],
-            'license': _license_record(license, source, author, uri, notes),
+            'production_allowed': bool(report['production_allowed']),
+            'semantic_tags': list(semantic_tags or []),
+            'genre': str(genre or ''),
+            'art_style': str(art_style or ''),
+            'source_url': str(source_url or license_rec.get('uri') or ''),
+            'downloaded_utc': str(downloaded_utc or now_utc),
+            'version': str(version or '1.0'),
+            'license': license_rec,
+            'animations': list(animations or []),
+            'preview_images': list(preview_images or []),
+            'visual_score': None if visual_score is None else float(visual_score),
+            'selection_scores': copy.deepcopy(selection_scores) if isinstance(selection_scores, dict) else {},
             'capabilities': copy.deepcopy(report['capabilities']),
             'validation': copy.deepcopy(report),
-            'registered_at': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+            'registered_at': now_utc,
         }
         self.assets = [asset for asset in self.assets if asset.get('asset_id') != record['asset_id']]
         self.assets.append(record)
@@ -1020,27 +1427,78 @@ class AssetRegistry:
                 return copy.deepcopy(asset)
         return None
 
-    def query(self, *, category: str | None = None, min_tier: str | None = None, include_rejected: bool = False) -> list[dict]:
+    def query(
+        self,
+        *,
+        category: str | None = None,
+        min_tier: str | None = None,
+        include_rejected: bool = False,
+        commercial_only: bool = False,
+        redistributable_only: bool = False,
+        genre: str | None = None,
+        art_style: str | None = None,
+        tags: list[str] | None = None,
+    ) -> list[dict]:
         if min_tier is not None and min_tier not in TIER_RANK:
             raise ValueError('min_tier must be one of %s' % (TIERS,))
         if category is not None:
             category = category.lower()
             if category not in CATEGORIES:
                 raise ValueError('category must be one of %s' % (CATEGORIES,))
+        want_tags = {str(t).strip().lower() for t in (tags or []) if str(t).strip()}
         matches = []
         for asset in self.assets:
             tier = str(asset.get('tier') or 'REJECT')
-            if not include_rejected and tier == 'REJECT':
+            prod_allowed = asset.get('production_allowed')
+            if prod_allowed is None:
+                prod_allowed = (asset.get('validation') or {}).get('production_allowed', tier != 'REJECT')
+            if not include_rejected and (tier == 'REJECT' or prod_allowed is False):
                 continue
             if category is not None and asset.get('category') != category:
                 continue
             if min_tier is not None and not tier_meets(tier, min_tier):
                 continue
+            if commercial_only or redistributable_only:
+                gate = evaluate_license_gate(asset.get('license'))
+                if commercial_only and not gate['passed']:
+                    continue
+                if redistributable_only and not (gate['passed'] and gate['redistribute_raw']):
+                    continue
+            if genre and str(asset.get('genre') or '').lower() != genre.lower():
+                continue
+            if art_style and str(asset.get('art_style') or '').lower() != art_style.lower():
+                continue
+            if want_tags:
+                have_tags = {str(t).strip().lower() for t in (asset.get('semantic_tags') or [])}
+                if not want_tags.issubset(have_tags):
+                    continue
             matches.append(copy.deepcopy(asset))
         return matches
 
-    def scan(self, directory: str | Path, *, category: str | None = None, license: str | dict = 'unspecified',
-             source: str = '', author: str = '', uri: str = '') -> dict:
+    def select_best(
+        self,
+        *,
+        category: str | None = None,
+        query: dict | None = None,
+        scenario: str = 'publish_film',
+        top_k: int = 5,
+    ) -> list[dict]:
+        candidates = self.query(category=category, include_rejected=False)
+        ranked = rank_assets(candidates, query=query, scenario=scenario, include_ineligible=False)
+        return ranked[:max(0, int(top_k))]
+
+    def scan(
+        self,
+        directory: str | Path,
+        *,
+        category: str | None = None,
+        license: str | dict = 'unspecified',
+        source: str = '',
+        author: str = '',
+        uri: str = '',
+        genre: str = '',
+        art_style: str = '',
+    ) -> dict:
         root = Path(directory)
         if not root.is_dir():
             raise FileNotFoundError('scan directory not found: %s' % root)
@@ -1056,6 +1514,10 @@ class AssetRegistry:
             file_source = str(sidecar.get('source') or source) if isinstance(sidecar, dict) else source
             file_author = str(sidecar.get('author') or author) if isinstance(sidecar, dict) else author
             file_uri = str(sidecar.get('uri') or sidecar.get('url') or uri) if isinstance(sidecar, dict) else uri
+            file_tags = list(sidecar.get('semantic_tags') or []) if isinstance(sidecar, dict) else []
+            file_genre = str(sidecar.get('genre') or genre) if isinstance(sidecar, dict) else genre
+            file_style = str(sidecar.get('art_style') or art_style) if isinstance(sidecar, dict) else art_style
+            file_evidence = str(sidecar.get('evidence_path') or '') if isinstance(sidecar, dict) else ''
             identity = _scan_asset_id(file_path, root)
             try:
                 record = self.register(
@@ -1066,6 +1528,10 @@ class AssetRegistry:
                     source=file_source,
                     author=file_author,
                     uri=file_uri,
+                    semantic_tags=file_tags,
+                    genre=file_genre,
+                    art_style=file_style,
+                    evidence_path=file_evidence,
                 )
             except AssetRejected as exc:
                 summary['rejected'].append({
@@ -1113,8 +1579,8 @@ def _scan_asset_id(path: Path, root: Path) -> str:
         return path.stem
 
 
-def validate_glb(path: str | Path, category: str = 'character') -> dict:
-    return AssetValidator().validate_glb(path, category)
+def validate_glb(path: str | Path, category: str = 'character', *, license: str | dict | None = None) -> dict:
+    return AssetValidator().validate_glb(path, category, license=license)
 
 
 def _print_json(payload: dict) -> None:
@@ -1128,7 +1594,8 @@ def main(argv: list[str] | None = None) -> int:
     validate = sub.add_parser('validate', help='validate one GLB/glTF and print the report')
     validate.add_argument('glb', type=Path)
     validate.add_argument('--category', required=True, choices=CATEGORIES)
-    validate.add_argument('--registry', type=Path, default=None, help='also register the asset when it is not REJECT')
+    validate.add_argument('--license', default=None, help='optional license ID to enforce M7.1 license gate')
+    validate.add_argument('--registry', type=Path, default=None, help='also register the asset when production_allowed')
 
     scan = sub.add_parser('scan', help='validate a directory and register assets that pass')
     scan.add_argument('directory', type=Path)
@@ -1136,14 +1603,19 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument('--license', default='unspecified')
     scan.add_argument('--source', default='')
     scan.add_argument('--author', default='')
+    scan.add_argument('--genre', default='')
+    scan.add_argument('--art-style', default='')
     scan.add_argument('--registry', type=Path, default=None)
 
     args = parser.parse_args(argv)
     if args.command == 'validate':
-        report = validate_glb(args.glb, args.category)
+        report = validate_glb(args.glb, args.category, license=args.license)
         if args.registry is not None and report['production_allowed']:
             registry = AssetRegistry(args.registry)
-            registry.register(args.glb, category=args.category, license='unspecified')
+            try:
+                registry.register(args.glb, category=args.category, license=args.license or 'unspecified')
+            except AssetRejected as exc:
+                report = exc.report
         _print_json(report)
         return 0 if report['production_allowed'] else 1
 
@@ -1154,6 +1626,8 @@ def main(argv: list[str] | None = None) -> int:
         license=args.license,
         source=args.source,
         author=args.author,
+        genre=args.genre,
+        art_style=args.art_style,
     )
     summary['registry'] = registry.path.resolve().as_posix()
     _print_json(summary)

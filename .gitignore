@@ -22,3 +22,17 @@ manju/demo/preview-*.jpg
 manju/demo/*-depth.png
 manju/demo/linmo.mp4
 manju/__pycache__/
+
+# M7 local caches, raw/extracted asset packs, and rendered binary outputs
+.cache/
+.tmp/
+qa-error.txt
+assets/raw/
+assets/normalized/
+assets/cache/
+assets/approved/
+assets/quarantine/
+assets/purchased/*
+!assets/purchased/README.md
+outputs/
+
