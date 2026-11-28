@@ -1,0 +1,179 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "storyboard.schema.json",
+  "title": "Storyboard",
+  "description": "Episode picture list in the M7.9 director chain. beats_summary points at story beats. Each panel is the picture a shot plan then specifies with a lens, a path, and performances. Shot sizes match configs/cameras/lenses.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "episode_id",
+    "style_id",
+    "beats_summary",
+    "panels"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "episode_id": {
+      "$ref": "#/$defs/id"
+    },
+    "style_id": {
+      "$ref": "#/$defs/id",
+      "description": "Selects configs/styles/<style_id>.json."
+    },
+    "beats_summary": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Ordered cards for the beats this episode uses.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "beat_id",
+          "scene_id",
+          "order",
+          "summary"
+        ],
+        "properties": {
+          "beat_id": {
+            "$ref": "#/$defs/id"
+          },
+          "scene_id": {
+            "$ref": "#/$defs/id"
+          },
+          "order": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "summary": {
+            "$ref": "#/$defs/prose"
+          }
+        }
+      }
+    },
+    "panels": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "panel_id",
+          "order",
+          "beat_id",
+          "scene_id",
+          "shot_size",
+          "description",
+          "duration"
+        ],
+        "properties": {
+          "panel_id": {
+            "$ref": "#/$defs/id"
+          },
+          "order": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "beat_id": {
+            "$ref": "#/$defs/id"
+          },
+          "scene_id": {
+            "$ref": "#/$defs/id"
+          },
+          "shot_size": {
+            "$ref": "#/$defs/shot_size"
+          },
+          "description": {
+            "$ref": "#/$defs/prose"
+          },
+          "duration": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 90,
+            "description": "Panel length in seconds."
+          },
+          "camera_angle": {
+            "$ref": "#/$defs/camera_angle"
+          },
+          "focal_length_mm": {
+            "$ref": "#/$defs/focal_length_mm"
+          },
+          "subject_ids": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/id"
+            }
+          },
+          "dialogue_line_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            }
+          },
+          "visual_focus": {
+            "$ref": "#/$defs/prose"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "prose": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "shot_size": {
+      "type": "string",
+      "enum": [
+        "establishing",
+        "wide",
+        "full",
+        "medium",
+        "over_the_shoulder",
+        "close_up",
+        "insert"
+      ]
+    },
+    "camera_angle": {
+      "type": "string",
+      "enum": [
+        "eye_level",
+        "low",
+        "high",
+        "overhead",
+        "hip",
+        "ground",
+        "dutch",
+        "aerial"
+      ]
+    },
+    "focal_length_mm": {
+      "type": "number",
+      "enum": [
+        18,
+        24,
+        28,
+        35,
+        45,
+        50,
+        75,
+        85,
+        100
+      ]
+    }
+  }
+}

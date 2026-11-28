@@ -1,0 +1,260 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "performance_plan.schema.json",
+  "title": "Performance Plan",
+  "description": "Acting contract for one actor. persona_id selects configs/animation/personas/<persona_id>.json and supplies that person's walk, idle, gesture, and gaze instead of a shared default. A shot plan carries one of these objects per subject in performance_plan. Distances inside a shot are seconds from the shot start.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "actor_id",
+    "persona_id",
+    "intent_sequence",
+    "locomotion_mode",
+    "gaze_targets",
+    "gestures",
+    "expression_keys",
+    "interaction_phases"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "shot_id": {
+      "$ref": "#/$defs/id"
+    },
+    "scene_id": {
+      "$ref": "#/$defs/id"
+    },
+    "actor_id": {
+      "$ref": "#/$defs/id"
+    },
+    "persona_id": {
+      "$ref": "#/$defs/id"
+    },
+    "intent_sequence": {
+      "type": "array",
+      "minItems": 1,
+      "description": "What the actor is trying to do, in order.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "intent_id",
+          "verb",
+          "start_s",
+          "duration_s",
+          "intensity"
+        ],
+        "properties": {
+          "intent_id": {
+            "$ref": "#/$defs/id"
+          },
+          "verb": {
+            "$ref": "#/$defs/id"
+          },
+          "target_id": {
+            "$ref": "#/$defs/id"
+          },
+          "start_s": {
+            "$ref": "#/$defs/time_s"
+          },
+          "duration_s": {
+            "$ref": "#/$defs/span_s"
+          },
+          "intensity": {
+            "$ref": "#/$defs/unit"
+          }
+        }
+      }
+    },
+    "locomotion_mode": {
+      "type": "string",
+      "description": "Use the persona locomotion.mode unless this beat needs a different gait.",
+      "enum": [
+        "stand",
+        "walk",
+        "brisk_walk",
+        "heavy_walk",
+        "slow_walk",
+        "careful_walk",
+        "jog",
+        "sprint",
+        "crouch",
+        "sit",
+        "none"
+      ]
+    },
+    "gaze_targets": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target_id",
+          "kind",
+          "start_s",
+          "duration_s"
+        ],
+        "properties": {
+          "target_id": {
+            "$ref": "#/$defs/id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "actor",
+              "prop",
+              "zone",
+              "camera",
+              "offscreen"
+            ]
+          },
+          "start_s": {
+            "$ref": "#/$defs/time_s"
+          },
+          "duration_s": {
+            "$ref": "#/$defs/span_s"
+          }
+        }
+      }
+    },
+    "gestures": {
+      "type": "array",
+      "description": "Hand, head, and body actions. Empty when the persona's rest pose holds for the whole shot.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "gesture_id",
+          "hand",
+          "start_s",
+          "duration_s",
+          "amplitude"
+        ],
+        "properties": {
+          "gesture_id": {
+            "$ref": "#/$defs/id"
+          },
+          "hand": {
+            "type": "string",
+            "enum": [
+              "left",
+              "right",
+              "both",
+              "head",
+              "body"
+            ]
+          },
+          "start_s": {
+            "$ref": "#/$defs/time_s"
+          },
+          "duration_s": {
+            "$ref": "#/$defs/span_s"
+          },
+          "amplitude": {
+            "$ref": "#/$defs/unit"
+          },
+          "source_clip_id": {
+            "$ref": "#/$defs/id"
+          }
+        }
+      }
+    },
+    "expression_keys": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "start_s",
+          "weight"
+        ],
+        "properties": {
+          "key": {
+            "$ref": "#/$defs/id"
+          },
+          "start_s": {
+            "$ref": "#/$defs/time_s"
+          },
+          "weight": {
+            "$ref": "#/$defs/unit"
+          }
+        }
+      }
+    },
+    "interaction_phases": {
+      "type": "array",
+      "minItems": 1,
+      "description": "How the actor meets another person or a prop across the shot.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "phase_id",
+          "phase",
+          "start_s",
+          "duration_s"
+        ],
+        "properties": {
+          "phase_id": {
+            "$ref": "#/$defs/id"
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "approach",
+              "address",
+              "listen",
+              "act",
+              "hold",
+              "withdraw"
+            ]
+          },
+          "partner_id": {
+            "$ref": "#/$defs/id"
+          },
+          "prop_id": {
+            "$ref": "#/$defs/id"
+          },
+          "start_s": {
+            "$ref": "#/$defs/time_s"
+          },
+          "duration_s": {
+            "$ref": "#/$defs/span_s"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "unit": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "time_s": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 90
+    },
+    "span_s": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 90
+    }
+  }
+}

@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lighting_plan.schema.json",
+  "title": "Lighting Plan",
+  "description": "Scene lighting lock in the M7.9 director chain. preset_id names a file in configs/lighting/. key_direction_locked records the key direction for the scene. When locked is true, every per-shot rig keeps that direction and may change only energy, fill, rim, and which practicals are on. Direction is the way the light travels: negative Y points downward, matching configs/lighting.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "scene_id",
+    "key_direction_locked",
+    "preset_id",
+    "per_shot_rigs"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "scene_id": {
+      "$ref": "#/$defs/id"
+    },
+    "key_direction_locked": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "locked",
+        "dir"
+      ],
+      "properties": {
+        "locked": {
+          "type": "boolean",
+          "description": "True once the scene key has been chosen. Later shots in the scene keep this direction."
+        },
+        "dir": {
+          "$ref": "#/$defs/vec3",
+          "description": "Unit vector of light travel."
+        }
+      }
+    },
+    "preset_id": {
+      "$ref": "#/$defs/preset_id"
+    },
+    "per_shot_rigs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "shot_id",
+          "preset_id",
+          "use_locked_key",
+          "key_energy_scale",
+          "fill_energy_scale",
+          "rim_energy_scale",
+          "practical_ids",
+          "notes"
+        ],
+        "properties": {
+          "shot_id": {
+            "$ref": "#/$defs/id"
+          },
+          "preset_id": {
+            "$ref": "#/$defs/preset_id"
+          },
+          "use_locked_key": {
+            "type": "boolean"
+          },
+          "key_dir_override": {
+            "$ref": "#/$defs/vec3",
+            "description": "Replacement key direction. Allowed only when the scene key is not locked."
+          },
+          "key_energy_scale": {
+            "$ref": "#/$defs/energy_scale"
+          },
+          "fill_energy_scale": {
+            "$ref": "#/$defs/energy_scale"
+          },
+          "rim_energy_scale": {
+            "$ref": "#/$defs/energy_scale"
+          },
+          "practical_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/id"
+            }
+          },
+          "notes": {
+            "$ref": "#/$defs/prose"
+          }
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "key_direction_locked": {
+        "type": "object",
+        "properties": {
+          "locked": {
+            "const": true
+          }
+        },
+        "required": [
+          "locked"
+        ]
+      }
+    },
+    "required": [
+      "key_direction_locked"
+    ]
+  },
+  "then": {
+    "properties": {
+      "per_shot_rigs": {
+        "items": {
+          "properties": {
+            "use_locked_key": {
+              "const": true
+            }
+          },
+          "not": {
+            "required": [
+              "key_dir_override"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "prose": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "vec3": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "prefixItems": [
+        {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        }
+      ],
+      "items": false
+    },
+    "energy_scale": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 4
+    },
+    "preset_id": {
+      "type": "string",
+      "enum": [
+        "backlit_silhouette",
+        "warm_interior",
+        "daylight_natural",
+        "high_contrast_drama",
+        "night_exterior",
+        "red_alert",
+        "low_key_suspense",
+        "soft_dialogue",
+        "cold_industrial"
+      ]
+    }
+  }
+}

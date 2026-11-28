@@ -1,0 +1,248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "story_beat.schema.json",
+  "title": "Story Beat",
+  "description": "First document in the M7.9 director intermediate representation. One beat records the change the audience must understand before a camera is chosen. scene_id joins configs/schemas/scene_plan.schema.json. beat_id joins a storyboard panel and a shot plan.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "beat_id",
+    "scene_id",
+    "order",
+    "character_goal",
+    "event_change",
+    "emotional_shift",
+    "conflict",
+    "audience_must_know",
+    "visual_must_show",
+    "key_props",
+    "expected_shot_effect",
+    "dialogue_lines"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "beat_id": {
+      "$ref": "#/$defs/id"
+    },
+    "scene_id": {
+      "$ref": "#/$defs/id"
+    },
+    "order": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "character_goal": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The acting objective of the person who drives this beat.",
+      "required": [
+        "character_id",
+        "goal"
+      ],
+      "properties": {
+        "character_id": {
+          "$ref": "#/$defs/id"
+        },
+        "goal": {
+          "$ref": "#/$defs/prose"
+        }
+      }
+    },
+    "event_change": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What is different in the world at the end of the beat.",
+      "required": [
+        "summary",
+        "before",
+        "after"
+      ],
+      "properties": {
+        "summary": {
+          "$ref": "#/$defs/prose"
+        },
+        "before": {
+          "$ref": "#/$defs/prose"
+        },
+        "after": {
+          "$ref": "#/$defs/prose"
+        }
+      }
+    },
+    "emotional_shift": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The primary character's change of feeling across the beat. intensity is the level reached at the end, from 0 to 1.",
+      "required": [
+        "character_id",
+        "from_emotion",
+        "to_emotion",
+        "intensity"
+      ],
+      "properties": {
+        "character_id": {
+          "$ref": "#/$defs/id"
+        },
+        "from_emotion": {
+          "$ref": "#/$defs/id"
+        },
+        "to_emotion": {
+          "$ref": "#/$defs/id"
+        },
+        "intensity": {
+          "$ref": "#/$defs/unit"
+        }
+      }
+    },
+    "conflict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "summary",
+        "stakes"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "person_vs_person",
+            "person_vs_self",
+            "person_vs_environment",
+            "person_vs_system",
+            "person_vs_time"
+          ]
+        },
+        "summary": {
+          "$ref": "#/$defs/prose"
+        },
+        "stakes": {
+          "$ref": "#/$defs/prose"
+        }
+      }
+    },
+    "audience_must_know": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Facts the audience can leave the beat knowing.",
+      "items": {
+        "$ref": "#/$defs/prose"
+      }
+    },
+    "visual_must_show": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Pictures required for those facts. The shot plan has to be able to show each one.",
+      "items": {
+        "$ref": "#/$defs/prose"
+      }
+    },
+    "key_props": {
+      "type": "array",
+      "description": "Props that carry story in this beat. Empty when the beat has none.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "prop_id",
+          "role"
+        ],
+        "properties": {
+          "prop_id": {
+            "$ref": "#/$defs/id"
+          },
+          "role": {
+            "$ref": "#/$defs/prose"
+          }
+        }
+      }
+    },
+    "expected_shot_effect": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The coverage and the audience effect the later shot plan is written to hit.",
+      "required": [
+        "shot_size",
+        "effect"
+      ],
+      "properties": {
+        "shot_size": {
+          "$ref": "#/$defs/shot_size"
+        },
+        "effect": {
+          "$ref": "#/$defs/prose"
+        }
+      }
+    },
+    "dialogue_lines": {
+      "type": "array",
+      "description": "Spoken lines in order. Empty for a silent beat.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "line_id",
+          "speaker_id",
+          "text",
+          "intent"
+        ],
+        "properties": {
+          "line_id": {
+            "$ref": "#/$defs/id"
+          },
+          "speaker_id": {
+            "$ref": "#/$defs/id"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "intent": {
+            "$ref": "#/$defs/prose"
+          },
+          "addressed_to": {
+            "$ref": "#/$defs/id"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "prose": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "unit": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "shot_size": {
+      "type": "string",
+      "enum": [
+        "establishing",
+        "wide",
+        "full",
+        "medium",
+        "over_the_shoulder",
+        "close_up",
+        "insert"
+      ]
+    }
+  }
+}
