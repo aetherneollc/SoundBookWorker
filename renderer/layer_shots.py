@@ -5,7 +5,8 @@ The original shot remains the fallback. A bad mask must never break a render.
 Story shots (story_motion) may keep two subjects and are inpainted at full
 resolution. Every other shot stays a single subject, inpainted at half resolution.
 A story plate may also carry a rover overlay; that overlay is not a reason to
-skip the cutout. Rover-only and stage plates stay untouched.
+skip the cutout. Rover-only and stage plates stay untouched. Life-story shots
+are full-bleed illustrations and are never cut out.
 """
 from __future__ import annotations
 
@@ -15,7 +16,9 @@ from pathlib import Path
 
 
 def _skip_cutout(shot: dict) -> bool:
-    """Leave a supplied rig alone. Skip rover, stage, and puppet plate shots."""
+    """Leave a supplied rig alone. Skip rover, stage, puppet plate, and life shots."""
+    if shot.get('life'):
+        return True
     layers = shot.get('character_layers')
     if isinstance(layers, dict) and layers.get('body_file'):
         return True

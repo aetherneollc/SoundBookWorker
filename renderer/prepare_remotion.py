@@ -155,6 +155,53 @@ def _prepare_robot_rig(rig_json_str: str, public: Path, cache: dict[str, dict]) 
     return prepared_robot
 
 
+def ensure_stage_contract(shot: dict) -> None:
+    """Repair older pixel plates: ground control stays indoors, cabins read as orbit."""
+    cartoon = shot.get('cartoon')
+    if not isinstance(cartoon, dict):
+        return
+    text = ' '.join(str(shot.get(key) or '') for key in ('scene_title', 'location', 'description'))
+    ground = any(word in text for word in ('控制室', '控制台', '地面', '遥测'))
+    cabin = not ground and any(word in text for word in ('航天器', '舱内', '船舱', '星敏感器'))
+    world = cartoon.get('world')
+    if isinstance(world, dict) and (ground or cabin):
+        if world.get('room') == 'exterior':
+            world['room'] = 'interior'
+        if world.get('light') == 'day':
+            world['light'] = 'lamp'
+    layout = cartoon.get('stage_layout')
+    piece = layout.get('setpiece') if isinstance(layout, dict) else None
+    if cabin and isinstance(piece, dict) and piece.get('id') == 'generic':
+        piece['id'] = 'orbit'
+    event = cartoon.get('action_event')
+    description = str(shot.get('description') or '')
+    if isinstance(event, dict) and '平板' in description and event.get('target') == 'panel':
+        event['target'] = 'tablet'
+        if not event.get('actor_name'):
+            for actor in cartoon.get('actors') or []:
+                if not isinstance(actor, dict):
+                    continue
+                name = str(actor.get('name') or '')
+                if name and name in description:
+                    event['actor_name'] = name
+                    break
+
+
+def _track_fades(track: dict, *, life: bool) -> dict[str, float]:
+    """Keep explicit fades (clamped at 0). Looping life-story beds fade in and out by default."""
+    fades: dict[str, float] = {}
+    loop = bool(track.get('loop'))
+    if track.get('fade_in') is not None:
+        fades['fade_in'] = max(0.0, float(track['fade_in']))
+    elif life and loop:
+        fades['fade_in'] = 1.5
+    if track.get('fade_out') is not None:
+        fades['fade_out'] = max(0.0, float(track['fade_out']))
+    elif life and loop:
+        fades['fade_out'] = 2.5
+    return fades
+
+
 def prepare(manifest: Path, output: Path) -> None:
     doc = json.loads(manifest.read_text(encoding='utf-8'))
     if doc.get('version') != 1 or not doc.get('shots'):
@@ -217,6 +264,7 @@ def prepare(manifest: Path, output: Path) -> None:
     intro_seconds, captions = build_voice_locked_timeline(doc, shots, tracks, fps)
     intro_frames = frame(intro_seconds, fps)
     timeline = []; cursor_frame = intro_frames
+    prev_stage_index = None
     for i, shot in enumerate(shots):
         duration_frames = shot_duration_frames(shot.get('duration', 4), fps)
         src = source(shot, public) if shot.get('file') and Path(str(shot['file'])).is_file() else ''
@@ -381,6 +429,13 @@ def prepare(manifest: Path, output: Path) -> None:
                 prepared['layers'] = {k: v for k, v in layers.items()
                                       if not k.endswith('_file') and k not in ('mouth_files', 'mouth_keys')
                                       and not k.endswith('_key')}
+        if doc.get('variant') == 'life' and isinstance(prepared.get('life'), dict):
+            life_meta = dict(prepared['life'])
+            stage_index = life_meta.get('stage_index')
+            if 'is_stage_start' not in life_meta:
+                life_meta['is_stage_start'] = i == 0 or stage_index != prev_stage_index
+            prev_stage_index = stage_index
+            prepared['life'] = life_meta
         timeline.append(prepared)
         cursor_frame += duration_frames
     if doc.get('motion_policy') == 'majority':
@@ -389,12 +444,13 @@ def prepare(manifest: Path, output: Path) -> None:
         if len(moving) * 2 < len(timeline):
             raise ValueError(f'Motion quality gate: only {len(moving)}/{len(timeline)} shots have an articulated subject')
     audio = []
-    if intro_frames:
+    # Life stories open on the bed itself. A synthetic chime would sit on top of the fade-in.
+    if intro_frames and doc.get('variant') != 'life':
         chime = Path('media/intro-chime.wav'); chime.parent.mkdir(exist_ok=True)
         write_intro_chime(chime)
         audio.append({'src': source({'file': str(chime)}, public), 'from': 0, 'volume': .5, 'loop': False})
-        if intro_voice:
-            audio.append({'src': source({'file': str(intro_voice)}, public), 'from': frame(.22, fps), 'volume': 1, 'loop': False})
+    if intro_frames and intro_voice:
+        audio.append({'src': source({'file': str(intro_voice)}, public), 'from': frame(.22, fps), 'volume': 1, 'loop': False})
     animated_scenes = {int(shot.get('scene_number', 0)) for shot in timeline if shot_is_animated(shot)}
     speech = []
     voice_locked = doc.get('timeline_mode') == 'voice_locked'
@@ -402,8 +458,12 @@ def prepare(manifest: Path, output: Path) -> None:
         if not track.get('file'):
             continue
         start = track_start_seconds(track, voice_locked=voice_locked, intro_seconds=intro_seconds)
-        audio.append({'src': source(track, public), 'from': frame(start, fps),
-                      'volume': max(0, min(4, float(track.get('volume', 1)))), 'loop': bool(track.get('loop'))})
+        if doc.get('variant') == 'life' and track.get('loop'):
+            start = 0
+        item = {'src': source(track, public), 'from': frame(start, fps),
+                'volume': max(0, min(4, float(track.get('volume', 1)))), 'loop': bool(track.get('loop'))}
+        item.update(_track_fades(track, life=doc.get('variant') == 'life'))
+        audio.append(item)
         speech.extend(speech_items_for_track(
             track, start=start, fps=fps, language=str(doc.get('language') or 'zh'),
             animated_scenes=animated_scenes,
@@ -421,6 +481,8 @@ def prepare(manifest: Path, output: Path) -> None:
              'language': str(doc.get('language') or 'zh'), 'cta': cta if cta_frames else None,
              'ctaFrom': cursor_frame, 'ctaFrames': cta_frames,
              **({'robotRig': global_robot_rig} if global_robot_rig else {})}
+    if doc.get('variant'):
+        props['variant'] = str(doc['variant'])
     output.write_text(json.dumps(props, ensure_ascii=False), encoding='utf-8')
     print(f"Prepared {len(timeline)} shots, {len(audio)} audio tracks, {len(captions)} captions, {props['durationInFrames']} frames")
 

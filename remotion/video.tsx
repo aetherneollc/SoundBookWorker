@@ -1,9 +1,10 @@
 import React from 'react';
-import {AbsoluteFill, Img, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
+import {AbsoluteFill, Easing, Img, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
 import {Audio} from '@remotion/media';
 import {RobotPuppet, type RobotRig, type RoverAction} from './robot';
 import {CartoonShot, type CartoonPlan} from './cartoon';
 import {StoryShot, type StoryMotion, type StoryPlate} from './story';
+import {LifeIntro, LifeShot, type LifeMeta} from './life';
 
 type LayerSet = {background: string; body: string; body2?: string; head?: string; arm_left?: string; arm_right?: string;
   subject_x: number; subject_y: number; subject2_x?: number; subject2_y?: number; character?: string;
@@ -18,15 +19,15 @@ type Stage = {background: string; foreground?: string; camera?: string; enter?: 
 type Shot = {src: string; from: number; duration: number; index: number; camera?: string;
   label?: string; fact_card?: string; section?: string; layers?: LayerSet; stage?: Stage; plate?: StoryPlate; scene_number?: number;
   technical_overlay?: boolean; rover?: {action: RoverAction; speaker: string; rig?: RobotRig}; storyboard?: string; storyboard_phase?: number;
-  cartoon?: CartoonPlan; cartoon_phase?: number; story_motion?: StoryMotion; story_motion_phase?: number};
-type Track = {src: string; from: number; volume: number; loop: boolean};
+  cartoon?: CartoonPlan; cartoon_phase?: number; story_motion?: StoryMotion; story_motion_phase?: number; life?: LifeMeta};
+type Track = {src: string; from: number; volume: number; loop: boolean; fade_in?: number; fade_out?: number};
 type Caption = {from: number; to: number; text: string};
 type Speech = {from: number; to: number; value: string; speaker: string; scene_number: number};
 type Card = {name: string; tagline?: string; url?: string; qr?: string};
 export type SoundBookProps = {width: number; height: number; fps: number; durationInFrames: number;
   introFrames: number; shots: Shot[]; audio: Track[]; captions: Caption[]; speech: Speech[];
   episodeNumber: number; title: string; language: string; cta: Card | null;
-  ctaFrom: number; ctaFrames: number; robotRig?: RobotRig | null};
+  ctaFrom: number; ctaFrames: number; robotRig?: RobotRig | null; variant?: string};
 
 const font = '"Noto Sans CJK SC", "Noto Sans", sans-serif';
 const clamp = {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'} as const;
@@ -118,7 +119,7 @@ const Ambient = ({frame, width, height}: {frame: number; width: number; height: 
   })}
 </>;
 
-const Intro = ({props}: {props: SoundBookProps}) => {
+const EpisodeIntro = ({props}: {props: SoundBookProps}) => {
   const frame = useCurrentFrame(), {fps, width, height} = useVideoConfig();
   const enter = spring({fps, frame, config: {damping: 18, stiffness: 105}});
   const title = props.title.replace(/^第\s*\d+\s*[集話话]\s*[｜|·:：\-—]?\s*/u, '')
@@ -148,6 +149,11 @@ const Intro = ({props}: {props: SoundBookProps}) => {
       height: 8, background: '#f6d27d'}} />
   </AbsoluteFill>;
 };
+
+const Intro = ({props}: {props: SoundBookProps}) =>
+  props.variant === 'life'
+    ? <LifeIntro title={props.title} introFrames={props.introFrames} />
+    : <EpisodeIntro props={props} />;
 
 const StageShot = ({shot, width, height, speech, robotRig}: {shot: Shot; width: number; height: number; speech: Speech[]; robotRig?: RobotRig | null}) => {
   const frame = useCurrentFrame(), {fps} = useVideoConfig();
@@ -362,10 +368,25 @@ const MotionShot = ({shot, width, height, speech, robotRig}: {shot: Shot; width:
   </AbsoluteFill>;
 };
 
-const CaptionLayer = ({captions, shots, width, height}: {captions: Caption[]; shots: Shot[]; width: number; height: number}) => {
+const CaptionLayer = ({captions, shots, width, height, variant}: {captions: Caption[]; shots: Shot[]; width: number; height: number; variant?: string}) => {
   const frame = useCurrentFrame(), {fps} = useVideoConfig();
   const cue = captions.find(c => frame >= c.from && frame < c.to);
   if (!cue) return null;
+  if (variant === 'life') {
+    const fadeInFrames = Math.max(1, Math.round(fps * 0.35));
+    const fadeOutFrames = Math.round(fps * 0.25);
+    const fadeIn = interpolate(frame - cue.from, [0, fadeInFrames], [0, 1], {easing: Easing.out(Easing.cubic), ...clamp});
+    const fadeOutStart = Math.max(cue.from, cue.to - fadeOutFrames);
+    const fadeOut = interpolate(frame, [fadeOutStart, Math.max(fadeOutStart + 1, cue.to)], [1, 0], {easing: Easing.in(Easing.cubic), ...clamp});
+    const reveal = fadeIn * fadeOut;
+    return <div style={{position: 'absolute', left: width * .12, right: width * .12, bottom: height * .05,
+      padding: '15px 34px', borderRadius: 999, background: 'rgba(48, 28, 16, 0.66)',
+      border: '1px solid rgba(255, 236, 214, 0.16)', boxShadow: '0 10px 30px rgba(20, 10, 4, 0.22)',
+      color: '#fff8ef', fontFamily: '"Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", sans-serif',
+      fontSize: Math.max(24, Math.round(height * 0.034)), fontWeight: 700, textAlign: 'center', lineHeight: 1.5,
+      letterSpacing: 0.4, textShadow: '0 1px 2px rgba(0,0,0,0.35)',
+      transform: `translateY(${(1 - reveal) * 10}px)`, opacity: reveal}}>{cue.text}</div>;
+  }
   const reveal = spring({fps, frame: frame-cue.from, config: {damping: 20, stiffness: 200}});
   const storyPuppet = shots.some(shot => {
     const motion = shot.story_motion;
@@ -404,7 +425,7 @@ const EndCard = ({card, frames}: {card: Card; frames: number}) => {
 
 export const SoundBook = (props: SoundBookProps) => {
   const frame = useCurrentFrame();
-  return <AbsoluteFill style={{background: '#07101f'}}>
+  return <AbsoluteFill style={{background: props.variant === 'life' ? '#24160f' : '#07101f'}}>
     {props.introFrames > 0 && <Sequence from={0} durationInFrames={props.introFrames}><Intro props={props} /></Sequence>}
     {props.shots.map((shot, shotArrayIdx) => {
       const motion = shot.story_motion;
@@ -417,9 +438,12 @@ export const SoundBook = (props: SoundBookProps) => {
         prevShot?.story_motion_phase === 0 &&
         prevShot?.scene_number === shot.scene_number;
       const isPuppetStory = Boolean(motion && (shot.plate || motion.actors?.some(a => Boolean(a.rig))));
-      const storyLead = shot.cartoon || !motion || isPhaseContinuation || isPuppetStory ? 0 : Math.min(6, shot.from);
-      return <Sequence key={`${shot.index}-${shot.from}`} from={shot.from - storyLead} durationInFrames={shot.duration + storyLead}>
-        {shot.cartoon ? <CartoonShot shot={{...shot, cartoon: shot.cartoon}} width={props.width} height={props.height} speech={props.speech || []} robotRig={props.robotRig} />
+      const lifeLead = shot.life ? (shotArrayIdx === 0 ? 0 : Math.min(Math.round(props.fps * 0.6), Math.max(0, shot.from - props.introFrames), Math.floor(shot.duration / 3))) : 0;
+      const storyLead = shot.life || shot.cartoon || !motion || isPhaseContinuation || isPuppetStory ? 0 : Math.min(6, shot.from);
+      const overlap = shot.life ? lifeLead : storyLead;
+      return <Sequence key={`${shot.index}-${shot.from}`} from={shot.from - overlap} durationInFrames={shot.duration + overlap}>
+        {shot.life ? <LifeShot shot={shot} prevShot={prevShot} lead={lifeLead} width={props.width} height={props.height} />
+          : shot.cartoon ? <CartoonShot shot={{...shot, cartoon: shot.cartoon}} width={props.width} height={props.height} speech={props.speech || []} robotRig={props.robotRig} />
           : motion ? <StoryShot shot={{...shot, story_motion: motion}} prevShot={prevShot && prevShot.story_motion ? {...prevShot, story_motion: prevShot.story_motion} : undefined} nextShot={nextShot && nextShot.story_motion ? {...nextShot, story_motion: nextShot.story_motion} : undefined} lead={storyLead} width={props.width} height={props.height} speech={props.speech || []} robotRig={props.robotRig} />
           : shot.stage ? <StageShot shot={shot} width={props.width} height={props.height} speech={props.speech || []} robotRig={props.robotRig} />
           : <MotionShot shot={shot} width={props.width} height={props.height} speech={props.speech || []} robotRig={props.robotRig} />}
@@ -428,8 +452,26 @@ export const SoundBook = (props: SoundBookProps) => {
     {props.cta && props.ctaFrames > 0 && <Sequence from={props.ctaFrom} durationInFrames={props.ctaFrames}>
       <EndCard card={props.cta} frames={props.ctaFrames} />
     </Sequence>}
-    <CaptionLayer captions={props.captions} shots={props.shots} width={props.width} height={props.height} />
-    {props.audio.map((track, i) => <Audio key={i} src={staticFile(track.src)} from={track.from}
-      volume={track.volume} loop={track.loop} />)}
+    <CaptionLayer captions={props.captions} shots={props.shots} width={props.width} height={props.height} variant={props.variant} />
+    {props.audio.map((track, i) => {
+      const fadeIn = track.fade_in ?? 0;
+      const fadeOut = track.fade_out ?? 0;
+      const shaped = fadeIn > 0 || fadeOut > 0;
+      const fadeInFrames = Math.round(fadeIn * props.fps);
+      const fadeOutFrames = Math.round(fadeOut * props.fps);
+      // <Audio> from= starts a Sequence. volume(f) receives the local media frame
+      // (0 at `from`; startsAt is 0 when from >= 0). Looping defaults to "repeat",
+      // which wraps f every file loop, so a composition-length fade must opt into "extend".
+      const audible = Math.max(1, props.durationInFrames - track.from);
+      const fadeOutStart = Math.max(0, audible - fadeOutFrames);
+      return <Audio key={i} src={staticFile(track.src)} from={track.from} loop={track.loop}
+        {...(shaped && track.loop ? {loopVolumeCurveBehavior: 'extend' as const} : {})}
+        volume={shaped ? (f) => {
+          let gain = 1;
+          if (fadeInFrames > 0) gain *= interpolate(f, [0, fadeInFrames], [0, 1], {easing: Easing.inOut(Easing.sin), ...clamp});
+          if (fadeOutFrames > 0) gain *= interpolate(f, [fadeOutStart, Math.max(fadeOutStart + 1, audible)], [1, 0], {easing: Easing.inOut(Easing.sin), ...clamp});
+          return track.volume * gain;
+        } : track.volume} />;
+    })}
   </AbsoluteFill>;
 };

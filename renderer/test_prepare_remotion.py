@@ -1,6 +1,20 @@
+import json
+import os
+import tempfile
 import unittest
+import wave
+from pathlib import Path
 
-from renderer.prepare_remotion import ensure_stage_contract
+from renderer.layer_shots import _skip_cutout
+from renderer.prepare_remotion import ensure_stage_contract, prepare
+
+
+def _silent_wav(path: Path) -> None:
+    with wave.open(str(path), 'wb') as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(8000)
+        handle.writeframes(b'\x00\x00' * 80)
 
 
 class PrepareRemotionTests(unittest.TestCase):
@@ -63,6 +77,101 @@ class PrepareRemotionTests(unittest.TestCase):
 
         self.assertEqual(shot['cartoon']['stage_layout']['setpiece']['id'], 'generic')
         self.assertEqual(shot['cartoon']['world']['room'], 'interior')
+
+    def test_life_manifest_fades_music_marks_stages_and_skips_the_chime(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root / 'life.png'
+            image.write_bytes(b'\x89PNG\r\n\x1a\nlife')
+            bgm = root / 'bgm.wav'
+            bed = root / 'bed.wav'
+            fx = root / 'fx.wav'
+            for path in (bgm, bed, fx):
+                _silent_wav(path)
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'version': 1, 'variant': 'life', 'fps': 24,
+                'episode_number': 1, 'episode_title': '30岁失业程序员的一生', 'language': 'zh',
+                'shots': [
+                    {'file': str(image), 'duration': 4, 'life': {'age_label': '0岁', 'stage_index': 0, 'mood': 'warm'}},
+                    {'file': str(image), 'duration': 4, 'life': {'age_label': '0岁', 'stage_index': 0, 'mood': 'warm'}},
+                    {'file': str(image), 'duration': 5, 'life': {'age_label': '18岁', 'stage_index': 1, 'mood': 'hopeful'}},
+                    {'file': str(image), 'duration': 4, 'life': {'age_label': '30岁', 'stage_index': 2, 'mood': 'quiet', 'is_stage_start': False}},
+                ],
+                'audio_tracks': [
+                    {'file': str(bgm), 'loop': True, 'volume': 0.35},
+                    {'file': str(bed), 'loop': True, 'volume': 0.2, 'fade_in': 0, 'fade_out': 4},
+                    {'file': str(fx), 'loop': False, 'volume': 0.8, 'fade_in': -0.4, 'fade_out': 1.25, 'start_ms': 0},
+                ],
+            }, ensure_ascii=False), encoding='utf-8')
+            output = root / 'props.json'
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                prepare(manifest, output)
+                props = json.loads(output.read_text(encoding='utf-8'))
+                chime_written = (root / 'media' / 'intro-chime.wav').is_file()
+            finally:
+                os.chdir(previous)
+
+        self.assertEqual(props['variant'], 'life')
+        self.assertGreater(props['introFrames'], 0)
+        self.assertFalse(chime_written)
+        self.assertFalse(any('chime' in item['src'] for item in props['audio']))
+        lives = [shot['life'] for shot in props['shots']]
+        self.assertEqual([item['is_stage_start'] for item in lives], [True, False, True, False])
+        self.assertEqual([item['age_label'] for item in lives], ['0岁', '0岁', '18岁', '30岁'])
+        self.assertEqual([item['stage_index'] for item in lives], [0, 0, 1, 2])
+        self.assertEqual(lives[0]['mood'], 'warm')
+        self.assertEqual(lives[2]['mood'], 'hopeful')
+        self.assertTrue(all(str(shot['src']).startswith('media/') for shot in props['shots']))
+        music, explicit, effect = props['audio']
+        self.assertEqual(music['from'], 0)
+        self.assertTrue(music['loop'])
+        self.assertEqual(music['volume'], 0.35)
+        self.assertEqual(music['fade_in'], 1.5)
+        self.assertEqual(music['fade_out'], 2.5)
+        self.assertEqual(explicit['fade_in'], 0)
+        self.assertEqual(explicit['fade_out'], 4)
+        self.assertEqual(explicit['from'], 0)
+        self.assertEqual(effect['fade_in'], 0)
+        self.assertEqual(effect['fade_out'], 1.25)
+        self.assertFalse(effect['loop'])
+        self.assertGreater(effect['from'], 0)
+
+    def test_episode_intro_still_gets_a_chime(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root / 'shot.png'
+            image.write_bytes(b'\x89PNG\r\n\x1a\nshot')
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'version': 1, 'fps': 24, 'episode_title': '轨道遥测', 'language': 'zh',
+                'shots': [{'file': str(image), 'duration': 2}],
+            }), encoding='utf-8')
+            output = root / 'props.json'
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                prepare(manifest, output)
+                props = json.loads(output.read_text(encoding='utf-8'))
+                chime = root / 'media' / 'intro-chime.wav'
+                chime_exists = chime.is_file()
+            finally:
+                os.chdir(previous)
+        self.assertNotIn('variant', props)
+        self.assertTrue(chime_exists)
+        self.assertTrue(any('intro-chime' in item['src'] for item in props['audio']))
+        self.assertNotIn('fade_in', props['audio'][0])
+
+    def test_life_shots_skip_character_cutout(self):
+        self.assertTrue(_skip_cutout({'file': 'a.png', 'life': {'age_label': '30岁', 'stage_index': 2}}))
+        self.assertTrue(_skip_cutout({
+            'file': 'a.png', 'life': {'age_label': '1岁', 'stage_index': 0},
+            'story_motion': {'actors': [{'name': '甲'}]},
+        }))
+        self.assertFalse(_skip_cutout({'file': 'a.png', 'camera': 'push'}))
+        self.assertTrue(_skip_cutout({'file': 'a.png', 'rover': {'action': 'idle'}}))
 
 
 if __name__ == '__main__':
