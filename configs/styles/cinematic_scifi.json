@@ -1,0 +1,218 @@
+{
+  "$schema": "../schemas/style_bible.schema.json",
+  "version": 1,
+  "style_id": "cinematic_scifi",
+  "template_id": "CINEMATIC_SCIFI",
+  "genre": "Science fiction, grounded industrial base",
+  "era": "Near-future enclosed station, no neon city",
+  "summary": "Clean industrial science fiction. Blue-gray architecture, small cyan practicals, and red only when the story is in danger. The first M7 sample uses this template.",
+  "shape_language": "Large simple masses, thick frames, and inset panels. Edges are beveled enough to catch a rim, not faceted sculpture and not soft photoreal. Every lead must read as a different silhouette at 40 pixels tall.",
+  "character_proportions": {
+    "heads": 7.4,
+    "silhouette": "Adult proportion. Linlan is narrow and upright, Chen is broader with a tool belt, Zhou has a heavy shoulder and a long coat, Su is compact in a short clinical coat. No shared default body.",
+    "face": "Planar cheeks and a clear brow. Eyes sit in shadow but stay readable. No pore detail and no blown highlights on the forehead.",
+    "costume": "Layered cloth and painted plates over the body, never a normal-inflated shell. No garment uses #000000. Seams and collars catch the rim light."
+  },
+  "architecture_language": "One dominant axis per room, a foreground object, a midground action plane, and a far closure such as a door, window, or machine. Modules repeat with variation in depth, not as a tiled box texture. Lights are built into the architecture.",
+  "palette": {
+    "primary": "#141D29",
+    "secondary": "#344554",
+    "neutral_mid": "#79858F",
+    "neutral_light": "#C6D6DC",
+    "accent_normal": "#44C8E2",
+    "accent_alert": "#EF4237",
+    "usage": "Shot ratios are free. #141D29 and #344554 carry the architecture, #79858F and #C6D6DC carry metal and light surfaces, #44C8E2 is the only normal emissive, and #EF4237 is reserved for danger, warnings, and critical beats.",
+    "forbidden_colors": [
+      {
+        "hex": "#000000",
+        "name": "pure black",
+        "reason": "Clothing and shadows crushed to pure black lose the body. Use a lifted blue-black instead."
+      },
+      {
+        "hex": "#2F6A3A",
+        "name": "green wall",
+        "reason": "Green walls fight the blue-gray set and read as a different film."
+      },
+      {
+        "hex": "#E2B100",
+        "name": "yellow hazard",
+        "reason": "Yellow and black hazard stripes are a banned graphic, including floor tape and crate marks."
+      },
+      {
+        "hex": "#FFF6EF",
+        "name": "overexposed skin",
+        "reason": "Skin at this value blows out the face. Keep skin inside a muted range with modeled shadow."
+      },
+      {
+        "hex": "#1E4DFF",
+        "name": "saturated blue screen",
+        "reason": "A large saturated blue display competes with #44C8E2 and steals the eye from the actor."
+      }
+    ]
+  },
+  "material_rules": {
+    "matte_plastic": {
+      "color": "#344554",
+      "roughness": 0.72,
+      "metallic": 0.0,
+      "normal_strength": 0.22,
+      "emissive_strength": 0.0,
+      "notes": "Wall panels and device housings. Blue-gray, no green and no yellow decals."
+    },
+    "painted_metal": {
+      "color": "#3E5160",
+      "roughness": 0.45,
+      "metallic": 0.62,
+      "normal_strength": 0.32,
+      "emissive_strength": 0.0,
+      "notes": "Frames, doors, and bed rails. Paint breaks toward #79858F on edges."
+    },
+    "bare_metal": {
+      "color": "#79858F",
+      "roughness": 0.32,
+      "metallic": 1.0,
+      "normal_strength": 0.4,
+      "emissive_strength": 0.0,
+      "notes": "Trim and instruments. Broad and soft, not a mirror and not a noisy normal map."
+    },
+    "fabric": {
+      "color": "#243240",
+      "roughness": 0.88,
+      "metallic": 0.0,
+      "normal_strength": 0.18,
+      "emissive_strength": 0.0,
+      "notes": "Uniforms. Lifted off black so folds survive low-key light."
+    },
+    "rubber": {
+      "color": "#1E2A34",
+      "roughness": 0.92,
+      "metallic": 0.0,
+      "normal_strength": 0.12,
+      "emissive_strength": 0.0,
+      "notes": "Seals, boots, and grips. Darker than fabric, still above #000000."
+    },
+    "skin": {
+      "color": "#C4A394",
+      "roughness": 0.58,
+      "metallic": 0.0,
+      "normal_strength": 0.28,
+      "emissive_strength": 0.0,
+      "notes": "Muted skin. Specular stays tight. Never push toward #FFF6EF."
+    },
+    "glass": {
+      "color": "#C6D6DC",
+      "roughness": 0.08,
+      "metallic": 0.0,
+      "normal_strength": 0.04,
+      "emissive_strength": 0.0,
+      "notes": "Visors and covers. Low energy reflections, no saturated blue emission."
+    },
+    "stone": {
+      "color": "#5C6B76",
+      "roughness": 0.9,
+      "metallic": 0.0,
+      "normal_strength": 0.45,
+      "emissive_strength": 0.0,
+      "notes": "Rare in this style. If used, keep it cool and matte."
+    },
+    "wood": {
+      "color": "#6A5E54",
+      "roughness": 0.8,
+      "metallic": 0.0,
+      "normal_strength": 0.35,
+      "emissive_strength": 0.0,
+      "notes": "Rare trim only. Desaturate so it does not become a warm accent."
+    },
+    "emissive": {
+      "color": "#44C8E2",
+      "roughness": 0.42,
+      "metallic": 0.0,
+      "normal_strength": 0.0,
+      "emissive_strength": 1.2,
+      "notes": "Normal state is cyan. Swap the emission color to #EF4237 only for alert and critical beats. Do not paint this red onto walls."
+    }
+  },
+  "shader_mode": "stylized_pbr",
+  "lighting_rules": {
+    "intent": "Separate the actor from a dim blue-gray room with one key, a small fill, and a cool rim. Ambient stays inside 0.12 to 0.25.",
+    "key": "Cool white from a high three-quarter angle. Direction stays locked for the whole scene.",
+    "fill": "Dim blue-gray, just enough to keep black cloth and eye sockets readable.",
+    "rim": "Cool #C6D6DC or a thin #44C8E2 edge. Never a second competing key.",
+    "contrast": "Faces model clearly. The room falls off. No flat ambient wash.",
+    "practicals": "Ceiling strips and small cyan panels that a viewer can find in the set. Red practicals appear only in alert states.",
+    "shadow": "Soft enough for llvmpipe, dark enough to describe the body. Contact is baked where the renderer cannot do SSAO.",
+    "preferred_presets": [
+      "cold_industrial",
+      "low_key_suspense",
+      "soft_dialogue",
+      "high_contrast_drama",
+      "red_alert",
+      "night_exterior",
+      "backlit_silhouette"
+    ]
+  },
+  "atmosphere": {
+    "fog": "Thin cool haze in long rooms so the far end drops in value. Off for close-ups.",
+    "particles": "Sparse dust in key beams only. No blizzard of sprites.",
+    "air": "The room should feel enclosed and slightly used, not wet, not smoky, not vacuum-black."
+  },
+  "camera_rules": {
+    "sensor_width_mm": 36.0,
+    "sensor_height_mm": 24.0,
+    "focal_ranges_mm": {
+      "establishing": [
+        18,
+        28
+      ],
+      "wide": [
+        24,
+        35
+      ],
+      "full": [
+        28,
+        40
+      ],
+      "medium": [
+        35,
+        55
+      ],
+      "over_the_shoulder": [
+        40,
+        65
+      ],
+      "close_up": [
+        70,
+        105
+      ],
+      "insert": [
+        85,
+        135
+      ]
+    },
+    "movement": "Slow motivated moves. A push or a short track must follow a look or a step. No orbiting for its own sake."
+  },
+  "motion_exaggeration": {
+    "scale": 0.15,
+    "description": "Weight and hesitation read through timing, not through stretched poses. Anticipation is short. Overshoot is rare."
+  },
+  "vfx_style": {
+    "approach": "Small practical effects tied to machines: a status change, a spark at a contact, a light that already exists in the set.",
+    "emissive": "Cyan for normal operation. Red replaces it on alert. One family of emission per shot.",
+    "particles": "Dust, a few sparks, and alert blinks. No magic trails and no lens-dirt overlay.",
+    "outline": {
+      "enabled": false,
+      "color": "#141D29",
+      "width_px": 0
+    }
+  },
+  "forbidden_elements": [
+    "Green walls, green screens, and green status lights.",
+    "Yellow or black hazard stripes, chevrons, and caution tape.",
+    "Clothing or hair crushed to #000000.",
+    "Overexposed skin and a hot forehead specular.",
+    "Large saturated blue screens that compete with the cyan practicals.",
+    "Red #EF4237 used as wardrobe, wall paint, or decoration. Red is only an alert or a critical beat.",
+    "Floating lights with no fixture, repeated box textures, and identical props in a row.",
+    "Pixelation, CRT scanlines, and the M6 PS2 grade."
+  ]
+}

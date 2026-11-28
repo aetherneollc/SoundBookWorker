@@ -1,0 +1,827 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "shot_plan.schema.json",
+  "title": "Shot Plan",
+  "description": "One camera setup in the M7.9 director chain. beat_id joins a story beat, scene_id joins a scene plan, and panel_id may join a storyboard panel. The lens is a prime from configs/cameras/lenses.json on the 36mm-wide 16:9 gate (sensor height 20.25mm). performance_plan holds one acting object per subject, with the same acting fields as configs/schemas/performance_plan.schema.json. Positions are meters: X right, Y up, Z toward the viewer at yaw 0. duration is seconds.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "shot_id",
+    "scene_id",
+    "beat_id",
+    "duration",
+    "narrative_purpose",
+    "emotional_intent",
+    "subject_ids",
+    "visual_focus",
+    "shot_size",
+    "camera_angle",
+    "focal_length_mm",
+    "sensor_width_mm",
+    "camera_path",
+    "focus_target",
+    "blocking_plan",
+    "performance_plan",
+    "lighting_profile",
+    "continuity_constraints",
+    "sound_plan",
+    "transition",
+    "quality_requirements"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "shot_id": {
+      "$ref": "#/$defs/id"
+    },
+    "scene_id": {
+      "$ref": "#/$defs/id"
+    },
+    "beat_id": {
+      "$ref": "#/$defs/id"
+    },
+    "panel_id": {
+      "$ref": "#/$defs/id"
+    },
+    "episode_id": {
+      "$ref": "#/$defs/id"
+    },
+    "duration": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 90
+    },
+    "narrative_purpose": {
+      "$ref": "#/$defs/prose"
+    },
+    "emotional_intent": {
+      "$ref": "#/$defs/prose"
+    },
+    "subject_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/id"
+      }
+    },
+    "visual_focus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "target_id",
+        "note"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "actor",
+            "prop",
+            "zone",
+            "architecture"
+          ]
+        },
+        "target_id": {
+          "$ref": "#/$defs/id"
+        },
+        "note": {
+          "$ref": "#/$defs/prose"
+        }
+      }
+    },
+    "shot_size": {
+      "$ref": "#/$defs/shot_size"
+    },
+    "camera_angle": {
+      "$ref": "#/$defs/camera_angle"
+    },
+    "focal_length_mm": {
+      "$ref": "#/$defs/focal_length_mm"
+    },
+    "sensor_width_mm": {
+      "description": "Horizontal full-frame gate. The 16:9 height is 20.25mm and lives in configs/cameras/lenses.json.",
+      "const": 36
+    },
+    "sensor_height_mm": {
+      "const": 20.25
+    },
+    "camera_path": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "start",
+        "end",
+        "look_at_start",
+        "look_at_end",
+        "easing"
+      ],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "static",
+            "push_in",
+            "pull_out",
+            "track",
+            "dolly",
+            "pan",
+            "tilt",
+            "crane",
+            "arc",
+            "handheld"
+          ]
+        },
+        "start": {
+          "$ref": "#/$defs/vec3_m"
+        },
+        "end": {
+          "$ref": "#/$defs/vec3_m"
+        },
+        "look_at_start": {
+          "$ref": "#/$defs/vec3_m"
+        },
+        "look_at_end": {
+          "$ref": "#/$defs/vec3_m"
+        },
+        "easing": {
+          "type": "string",
+          "enum": [
+            "linear",
+            "ease_in_out",
+            "ease_out",
+            "hold"
+          ]
+        }
+      }
+    },
+    "focus_target": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "target_id"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "actor",
+                "prop",
+                "zone"
+              ]
+            },
+            "target_id": {
+              "$ref": "#/$defs/id"
+            },
+            "depth_m": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "position"
+          ],
+          "properties": {
+            "kind": {
+              "const": "point"
+            },
+            "position": {
+              "$ref": "#/$defs/vec3_m"
+            }
+          }
+        }
+      ]
+    },
+    "blocking_plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "marks",
+        "moves",
+        "notes"
+      ],
+      "properties": {
+        "marks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "actor_id",
+              "at",
+              "position",
+              "yaw_deg"
+            ],
+            "properties": {
+              "actor_id": {
+                "$ref": "#/$defs/id"
+              },
+              "at": {
+                "type": "string",
+                "enum": [
+                  "start",
+                  "end",
+                  "hold"
+                ]
+              },
+              "position": {
+                "$ref": "#/$defs/vec3_m"
+              },
+              "yaw_deg": {
+                "$ref": "#/$defs/yaw_deg"
+              }
+            }
+          }
+        },
+        "moves": {
+          "type": "array",
+          "description": "path_id matches a walk_paths entry on the scene plan.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "actor_id",
+              "path_id",
+              "start_s",
+              "duration_s"
+            ],
+            "properties": {
+              "actor_id": {
+                "$ref": "#/$defs/id"
+              },
+              "path_id": {
+                "$ref": "#/$defs/id"
+              },
+              "start_s": {
+                "$ref": "#/$defs/time_s"
+              },
+              "duration_s": {
+                "$ref": "#/$defs/span_s"
+              }
+            }
+          }
+        },
+        "notes": {
+          "$ref": "#/$defs/prose"
+        }
+      }
+    },
+    "performance_plan": {
+      "type": "array",
+      "description": "One acting object per subject. Fields match performance_plan.schema.json aside from that document's version.",
+      "items": {
+        "$ref": "#/$defs/actor_performance"
+      }
+    },
+    "lighting_profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "preset_id",
+        "inherit_scene_key",
+        "energy_scale"
+      ],
+      "properties": {
+        "preset_id": {
+          "$ref": "#/$defs/preset_id"
+        },
+        "inherit_scene_key": {
+          "type": "boolean",
+          "description": "True when this shot keeps the lighting plan's locked key direction."
+        },
+        "energy_scale": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4
+        }
+      }
+    },
+    "continuity_constraints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "description"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "axis_180",
+              "screen_direction",
+              "eyeline",
+              "prop_state",
+              "wardrobe",
+              "screen_position",
+              "time_of_day"
+            ]
+          },
+          "description": {
+            "$ref": "#/$defs/prose"
+          },
+          "subject_ids": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        }
+      }
+    },
+    "sound_plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ambience",
+        "foley",
+        "dialogue_line_ids",
+        "music",
+        "sync"
+      ],
+      "properties": {
+        "ambience": {
+          "$ref": "#/$defs/label"
+        },
+        "foley": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/label"
+          }
+        },
+        "dialogue_line_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "music": {
+          "$ref": "#/$defs/label"
+        },
+        "sync": {
+          "type": "string",
+          "enum": [
+            "voice_locked",
+            "picture_locked",
+            "free"
+          ]
+        }
+      }
+    },
+    "transition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "in",
+        "out",
+        "duration_s"
+      ],
+      "properties": {
+        "in": {
+          "$ref": "#/$defs/transition_kind"
+        },
+        "out": {
+          "$ref": "#/$defs/transition_kind"
+        },
+        "duration_s": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2
+        }
+      },
+      "if": {
+        "properties": {
+          "in": {
+            "const": "cut"
+          },
+          "out": {
+            "const": "cut"
+          }
+        },
+        "required": [
+          "in",
+          "out"
+        ]
+      },
+      "then": {
+        "properties": {
+          "duration_s": {
+            "const": 0
+          }
+        }
+      }
+    },
+    "quality_requirements": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tier",
+        "must_pass",
+        "notes"
+      ],
+      "properties": {
+        "tier": {
+          "type": "string",
+          "enum": [
+            "PREVIEW",
+            "STANDARD",
+            "HIGH"
+          ]
+        },
+        "must_pass": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/label"
+          }
+        },
+        "notes": {
+          "$ref": "#/$defs/prose"
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "subject_ids": {
+        "type": "array",
+        "minItems": 1
+      }
+    },
+    "required": [
+      "subject_ids"
+    ]
+  },
+  "then": {
+    "properties": {
+      "performance_plan": {
+        "minItems": 1
+      },
+      "blocking_plan": {
+        "properties": {
+          "marks": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    },
+    "prose": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "unit": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "time_s": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 90
+    },
+    "span_s": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 90
+    },
+    "yaw_deg": {
+      "type": "number",
+      "minimum": -180,
+      "maximum": 180
+    },
+    "vec3_m": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "prefixItems": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "items": false
+    },
+    "shot_size": {
+      "type": "string",
+      "enum": [
+        "establishing",
+        "wide",
+        "full",
+        "medium",
+        "over_the_shoulder",
+        "close_up",
+        "insert"
+      ]
+    },
+    "camera_angle": {
+      "type": "string",
+      "enum": [
+        "eye_level",
+        "low",
+        "high",
+        "overhead",
+        "hip",
+        "ground",
+        "dutch",
+        "aerial"
+      ]
+    },
+    "focal_length_mm": {
+      "type": "number",
+      "enum": [
+        18,
+        24,
+        28,
+        35,
+        45,
+        50,
+        75,
+        85,
+        100
+      ]
+    },
+    "preset_id": {
+      "type": "string",
+      "enum": [
+        "backlit_silhouette",
+        "warm_interior",
+        "daylight_natural",
+        "high_contrast_drama",
+        "night_exterior",
+        "red_alert",
+        "low_key_suspense",
+        "soft_dialogue",
+        "cold_industrial"
+      ]
+    },
+    "transition_kind": {
+      "type": "string",
+      "enum": [
+        "cut",
+        "dissolve",
+        "fade_from_black",
+        "fade_to_black",
+        "match",
+        "j_cut",
+        "l_cut"
+      ]
+    },
+    "actor_performance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "actor_id",
+        "persona_id",
+        "intent_sequence",
+        "locomotion_mode",
+        "gaze_targets",
+        "gestures",
+        "expression_keys",
+        "interaction_phases"
+      ],
+      "properties": {
+        "shot_id": {
+          "$ref": "#/$defs/id"
+        },
+        "scene_id": {
+          "$ref": "#/$defs/id"
+        },
+        "actor_id": {
+          "$ref": "#/$defs/id"
+        },
+        "persona_id": {
+          "$ref": "#/$defs/id"
+        },
+        "intent_sequence": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "intent_id",
+              "verb",
+              "start_s",
+              "duration_s",
+              "intensity"
+            ],
+            "properties": {
+              "intent_id": {
+                "$ref": "#/$defs/id"
+              },
+              "verb": {
+                "$ref": "#/$defs/id"
+              },
+              "target_id": {
+                "$ref": "#/$defs/id"
+              },
+              "start_s": {
+                "$ref": "#/$defs/time_s"
+              },
+              "duration_s": {
+                "$ref": "#/$defs/span_s"
+              },
+              "intensity": {
+                "$ref": "#/$defs/unit"
+              }
+            }
+          }
+        },
+        "locomotion_mode": {
+          "type": "string",
+          "enum": [
+            "stand",
+            "walk",
+            "brisk_walk",
+            "heavy_walk",
+            "slow_walk",
+            "careful_walk",
+            "jog",
+            "sprint",
+            "crouch",
+            "sit",
+            "none"
+          ]
+        },
+        "gaze_targets": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "target_id",
+              "kind",
+              "start_s",
+              "duration_s"
+            ],
+            "properties": {
+              "target_id": {
+                "$ref": "#/$defs/id"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "actor",
+                  "prop",
+                  "zone",
+                  "camera",
+                  "offscreen"
+                ]
+              },
+              "start_s": {
+                "$ref": "#/$defs/time_s"
+              },
+              "duration_s": {
+                "$ref": "#/$defs/span_s"
+              }
+            }
+          }
+        },
+        "gestures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "gesture_id",
+              "hand",
+              "start_s",
+              "duration_s",
+              "amplitude"
+            ],
+            "properties": {
+              "gesture_id": {
+                "$ref": "#/$defs/id"
+              },
+              "hand": {
+                "type": "string",
+                "enum": [
+                  "left",
+                  "right",
+                  "both",
+                  "head",
+                  "body"
+                ]
+              },
+              "start_s": {
+                "$ref": "#/$defs/time_s"
+              },
+              "duration_s": {
+                "$ref": "#/$defs/span_s"
+              },
+              "amplitude": {
+                "$ref": "#/$defs/unit"
+              },
+              "source_clip_id": {
+                "$ref": "#/$defs/id"
+              }
+            }
+          }
+        },
+        "expression_keys": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key",
+              "start_s",
+              "weight"
+            ],
+            "properties": {
+              "key": {
+                "$ref": "#/$defs/id"
+              },
+              "start_s": {
+                "$ref": "#/$defs/time_s"
+              },
+              "weight": {
+                "$ref": "#/$defs/unit"
+              }
+            }
+          }
+        },
+        "interaction_phases": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "phase_id",
+              "phase",
+              "start_s",
+              "duration_s"
+            ],
+            "properties": {
+              "phase_id": {
+                "$ref": "#/$defs/id"
+              },
+              "phase": {
+                "type": "string",
+                "enum": [
+                  "approach",
+                  "address",
+                  "listen",
+                  "act",
+                  "hold",
+                  "withdraw"
+                ]
+              },
+              "partner_id": {
+                "$ref": "#/$defs/id"
+              },
+              "prop_id": {
+                "$ref": "#/$defs/id"
+              },
+              "start_s": {
+                "$ref": "#/$defs/time_s"
+              },
+              "duration_s": {
+                "$ref": "#/$defs/span_s"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

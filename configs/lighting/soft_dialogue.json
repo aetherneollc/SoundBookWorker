@@ -1,0 +1,84 @@
+{
+  "preset_id": "soft_dialogue",
+  "label": "Soft dialogue",
+  "direction_convention": "Unit vector of light travel. Negative Y points downward, matching godot3d/player/lighting_profiles.gd sun_dir.",
+  "ambient": {
+    "color": "#243240",
+    "energy": 0.22
+  },
+  "key": {
+    "color": "#F2F6F8",
+    "energy": 0.95,
+    "dir": [
+      -0.389,
+      -0.6891,
+      0.6113
+    ],
+    "shadow_blur": 2.6,
+    "shadow_opacity": 0.55
+  },
+  "fill": {
+    "color": "#A9BCC6",
+    "energy": 0.38,
+    "dir": [
+      0.9094,
+      -0.3248,
+      -0.2598
+    ]
+  },
+  "rim": {
+    "color": "#D5E4EA",
+    "energy": 0.28,
+    "dir": [
+      0.1606,
+      -0.2141,
+      -0.9635
+    ]
+  },
+  "practical_defaults": [
+    {
+      "id": "bounce_panel",
+      "color": "#C6D6DC",
+      "energy": 0.4,
+      "purpose": "Large soft source near the faces, as if from a wall or a window."
+    }
+  ],
+  "background_light": {
+    "color": "#344554",
+    "energy": 0.32,
+    "dir": [
+      0.0,
+      -0.1961,
+      -0.9806
+    ],
+    "purpose": "Keep the other person and the room readable."
+  },
+  "accent_light": {
+    "color": "#44C8E2",
+    "energy": 0.12,
+    "dir": [
+      -0.3586,
+      -0.5976,
+      0.7171
+    ],
+    "purpose": "A hint only. Faces outrank the practical."
+  },
+  "fog": {
+    "enabled": false,
+    "color": "#243240",
+    "density": 0.004,
+    "energy": 0.0
+  },
+  "tonemap": {
+    "mode": "aces",
+    "exposure": 1.0,
+    "white": 6.5
+  },
+  "grade": {
+    "contrast": 1.02,
+    "saturation": 0.84,
+    "temperature": -0.12,
+    "vignette": 0.12
+  },
+  "notes": "Both faces in a two-shot or an over-shoulder stay open. Shadow describes the cheek without hiding the eye."
+}

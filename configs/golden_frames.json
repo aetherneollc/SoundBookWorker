@@ -1,0 +1,341 @@
+{
+  "version": 1,
+  "spec": "M7.15",
+  "profile_id": "cinematic",
+  "style_id": "cinematic_scifi",
+  "quality_tier": "HIGH",
+  "resolution": {
+    "width": 1920,
+    "height": 1080
+  },
+  "sensor_width_mm": 36.0,
+  "sensor_height_mm": 24.0,
+  "time_scope": "baseline_comparison_time_s is seconds from the start of baseline_comparison_act. baseline_episode_time_s adds the frozen M6 act offsets below.",
+  "baseline_act_duration_s": {
+    "act1_corridor": 49.53,
+    "act2_medlab": 35.605,
+    "act3_command": 38.76,
+    "act4_bay": 34.998
+  },
+  "baseline_act_offsets_s": {
+    "act1_corridor": 0.0,
+    "act2_medlab": 49.53,
+    "act3_command": 85.135,
+    "act4_bay": 123.895
+  },
+  "gate": "Motion tests do not start until all 12 stills pass technical review, vision review, and a human sign-off. A failed still stops the phase.",
+  "frames": [
+    {
+      "id": "gf_01_corridor_wide",
+      "title": "科幻基地走廊大远景",
+      "title_en": "Sci-fi base corridor, wide establishing",
+      "scene_type": "corridor",
+      "lighting_preset": "cold_industrial",
+      "style_id": "cinematic_scifi",
+      "shot_size": "establishing",
+      "focal_length_mm": 24,
+      "subject_ids": [
+        "linlan",
+        "director_zhou"
+      ],
+      "camera_intent": "Show the length of the corridor, one vanishing axis, and both people small enough that the architecture is the subject.",
+      "baseline_comparison_act": "act1_corridor",
+      "baseline_comparison_time_s": 4.0,
+      "baseline_comparison_beat": "approach",
+      "baseline_episode_time_s": 4.0,
+      "acceptance_criteria": [
+        "Foreground frame, midground figures, and a far door or closure are all visible.",
+        "Walls and floor are modular architecture, not a repeated box texture.",
+        "No green walls and no yellow hazard stripes.",
+        "The palette stays on the cinematic_scifi six colors plus muted skin.",
+        "Same corridor story as baseline act1_corridor at 4.0s, with a clearer set and a darker ambient."
+      ]
+    },
+    {
+      "id": "gf_02_shadow_full_body",
+      "title": "主角处于阴影中的全身镜头",
+      "title_en": "Protagonist full-body, standing in shadow",
+      "scene_type": "corridor",
+      "lighting_preset": "backlit_silhouette",
+      "style_id": "cinematic_scifi",
+      "shot_size": "full",
+      "focal_length_mm": 35,
+      "subject_ids": [
+        "linlan"
+      ],
+      "camera_intent": "Linlan reads as a full-body silhouette against a brighter end of the corridor, with eyes and coat seams still visible.",
+      "baseline_comparison_act": "act1_corridor",
+      "baseline_comparison_time_s": 8.2,
+      "baseline_comparison_beat": "s1_01_tracking",
+      "baseline_episode_time_s": 8.2,
+      "acceptance_criteria": [
+        "The entire body, including feet, is in frame with space around it.",
+        "A rim separates hair, shoulders, and coat from the background.",
+        "The costume is not #000000 and the face is not a featureless hole.",
+        "The pose is a designed stance, not a bind-pose A-pose.",
+        "Compared with baseline act1_corridor at 8.2s, the body has a readable outline."
+      ]
+    },
+    {
+      "id": "gf_03_hero_face_closeup",
+      "title": "主角电影灯光下的面部特写",
+      "title_en": "Protagonist facial close-up under cinematic light",
+      "scene_type": "corridor",
+      "lighting_preset": "high_contrast_drama",
+      "style_id": "cinematic_scifi",
+      "shot_size": "close_up",
+      "focal_length_mm": 85,
+      "subject_ids": [
+        "linlan"
+      ],
+      "camera_intent": "A modeled close-up of Linlan. One key, a deep shadow side, and a readable eye. This is the still for the baseline problem near 19 seconds.",
+      "baseline_comparison_act": "act1_corridor",
+      "baseline_comparison_time_s": 18.3,
+      "baseline_comparison_beat": "s1_03_close_up",
+      "baseline_episode_time_s": 18.3,
+      "acceptance_criteria": [
+        "Eyes, brow, and mouth are sharp enough to read the emotion.",
+        "The lit skin is not #FFF6EF and the shadow side still has an eye highlight.",
+        "The background is soft in value and does not contain a competing blue screen.",
+        "Focal length is 85mm on a 36mm sensor, a close-up rather than a wide face distortion.",
+        "Matches the story of baseline beat s1_03_close_up. 18.3s is inside that close-up; the cited 19s sample sits 0.4s after the beat ends."
+      ]
+    },
+    {
+      "id": "gf_04_second_face_closeup",
+      "title": "第二角色的面部特写",
+      "title_en": "Second character facial close-up",
+      "scene_type": "corridor",
+      "lighting_preset": "soft_dialogue",
+      "style_id": "cinematic_scifi",
+      "shot_size": "close_up",
+      "focal_length_mm": 85,
+      "subject_ids": [
+        "director_zhou"
+      ],
+      "camera_intent": "Zhou, the other person in the corridor confrontation, in a readable close-up. His silhouette and face must not look like Linlan.",
+      "baseline_comparison_act": "act1_corridor",
+      "baseline_comparison_time_s": 47.0,
+      "baseline_comparison_beat": "s1_10_reaction",
+      "baseline_episode_time_s": 47.0,
+      "acceptance_criteria": [
+        "Zhou is identifiable against Linlan by skull, brow, and coat without a name label.",
+        "The face is evenly enough lit for dialogue, with modeled cheeks rather than a flat fill.",
+        "No overexposed forehead and no pure-black collar.",
+        "Compared with baseline act1_corridor at 47.0s, which is the male reaction inside s1_10. The cited 49s frame falls on the following wide hold."
+      ]
+    },
+    {
+      "id": "gf_05_key_item_hand",
+      "title": "手持关键物品的特写",
+      "title_en": "Close-up of the hand holding the key module",
+      "scene_type": "med_lab",
+      "lighting_preset": "cold_industrial",
+      "style_id": "cinematic_scifi",
+      "shot_size": "insert",
+      "focal_length_mm": 100,
+      "subject_ids": [
+        "dr_su",
+        "spare_sensor"
+      ],
+      "camera_intent": "The spare sensor and the hand that holds it fill the frame. The contact is clear and the prop is designed, not a placeholder box.",
+      "baseline_comparison_act": "act2_medlab",
+      "baseline_comparison_time_s": 18.9,
+      "baseline_comparison_beat": "s2_15_two_shot",
+      "baseline_episode_time_s": 68.43,
+      "acceptance_criteria": [
+        "Fingers wrap the spare_sensor with a visible contact, not a floating overlap.",
+        "The module has a readable silhouette and a small cyan status, not a yellow stripe.",
+        "Skin on the hand is modeled and not blown out.",
+        "The insert is 100mm and excludes the room except for a soft supporting shape.",
+        "Same handoff story as baseline act2_medlab at 18.9s."
+      ]
+    },
+    {
+      "id": "gf_06_medlab_wide",
+      "title": "医疗室全景",
+      "title_en": "Medical room, wide",
+      "scene_type": "med_lab",
+      "lighting_preset": "daylight_natural",
+      "style_id": "cinematic_scifi",
+      "shot_size": "wide",
+      "focal_length_mm": 24,
+      "subject_ids": [
+        "dr_su",
+        "chen",
+        "faulty_sensor",
+        "spare_sensor"
+      ],
+      "camera_intent": "The whole medical room in cool daylight: two people, a table, and the instruments, with a clear entrance and a work surface.",
+      "baseline_comparison_act": "act2_medlab",
+      "baseline_comparison_time_s": 14.5,
+      "baseline_comparison_beat": "s2_14_medium",
+      "baseline_episode_time_s": 64.03,
+      "acceptance_criteria": [
+        "The room reads as a clinic, not a corridor with a table.",
+        "Both people are fully staged and not cut at the knees by accident.",
+        "Surfaces stay in the blue-gray palette. No green wall and no hazard tape.",
+        "Ambient is at or under 0.25. The old flat clinical wash is gone.",
+        "Same scene as baseline act2_medlab at 14.5s, which is about 64 seconds into the concatenated M6 episode."
+      ]
+    },
+    {
+      "id": "gf_07_ots_dialogue",
+      "title": "两人过肩对白镜头",
+      "title_en": "Two-person over-the-shoulder dialogue",
+      "scene_type": "med_lab",
+      "lighting_preset": "soft_dialogue",
+      "style_id": "cinematic_scifi",
+      "shot_size": "over_the_shoulder",
+      "focal_length_mm": 50,
+      "subject_ids": [
+        "chen",
+        "dr_su"
+      ],
+      "camera_intent": "Chen's shoulder in the near foreground, Su sharp on the far side, eyelines matched.",
+      "baseline_comparison_act": "act2_medlab",
+      "baseline_comparison_time_s": 10.5,
+      "baseline_comparison_beat": "s2_13_over_the_shoulder",
+      "baseline_episode_time_s": 60.03,
+      "acceptance_criteria": [
+        "The near shoulder is soft and does not hide the far face.",
+        "Eyelines meet across the frame.",
+        "Both faces keep detail. The near head is not a black blob.",
+        "50mm on a 36mm sensor, not a wide-angle close view.",
+        "Same dialogue beat as baseline act2_medlab at 10.5s."
+      ]
+    },
+    {
+      "id": "gf_08_command_wide",
+      "title": "指挥中心大远景",
+      "title_en": "Command center, wide establishing",
+      "scene_type": "command_deck",
+      "lighting_preset": "cold_industrial",
+      "style_id": "cinematic_scifi",
+      "shot_size": "establishing",
+      "focal_length_mm": 24,
+      "subject_ids": [
+        "director_zhou",
+        "chen",
+        "dr_su"
+      ],
+      "camera_intent": "The command room at scale before the alert owns the frame. Consoles, a central aisle, and the people placed on a plan.",
+      "baseline_comparison_act": "act3_command",
+      "baseline_comparison_time_s": 3.4,
+      "baseline_comparison_beat": "enter",
+      "baseline_episode_time_s": 88.535,
+      "acceptance_criteria": [
+        "The room has depth: a near console, people in the middle, and a far wall.",
+        "Screens are small and cyan or neutral, not a wall of saturated blue.",
+        "Three silhouettes are distinguishable.",
+        "No red wash yet. Alert is a later still.",
+        "Same command scene as baseline act3_command at 3.4s, during the entrance."
+      ]
+    },
+    {
+      "id": "gf_09_anomaly_device",
+      "title": "异常设备特写",
+      "title_en": "Anomalous device close-up",
+      "scene_type": "observation_bay",
+      "lighting_preset": "low_key_suspense",
+      "style_id": "cinematic_scifi",
+      "shot_size": "close_up",
+      "focal_length_mm": 85,
+      "subject_ids": [
+        "console",
+        "spare_sensor"
+      ],
+      "camera_intent": "The bay console and the spare module, uneasy and specific. The audience can see what is about to be installed.",
+      "baseline_comparison_act": "act4_bay",
+      "baseline_comparison_time_s": 19.7,
+      "baseline_comparison_beat": "seat_module",
+      "baseline_episode_time_s": 143.595,
+      "acceptance_criteria": [
+        "The device is a designed object with panels and a socket, not a cube with a repeating texture.",
+        "The spare_sensor and the socket have a clear spatial relationship.",
+        "One cyan practical shows the normal state. Red is not on yet.",
+        "The surrounding bay falls into shadow so the device is the subject.",
+        "Same install beat as baseline act4_bay at 19.7s, inside the 109 to 169 second equipment stretch of the M6 episode."
+      ]
+    },
+    {
+      "id": "gf_10_red_alert",
+      "title": "红色警报状态",
+      "title_en": "Red alert state",
+      "scene_type": "command_deck",
+      "lighting_preset": "red_alert",
+      "style_id": "cinematic_scifi",
+      "shot_size": "wide",
+      "focal_length_mm": 28,
+      "subject_ids": [
+        "director_zhou",
+        "chen",
+        "dr_su"
+      ],
+      "camera_intent": "The command room after the alert. Red is the beacon and the rim. Faces and blue-gray architecture remain.",
+      "baseline_comparison_act": "act3_command",
+      "baseline_comparison_time_s": 36.9,
+      "baseline_comparison_beat": "s3_28_wide",
+      "baseline_episode_time_s": 122.035,
+      "acceptance_criteria": [
+        "#EF4237 appears on the beacon and as a rim, not as wall paint or wardrobe.",
+        "Faces stay recognizable under the cool key.",
+        "At least one normal cyan indicator remains so the alert reads as a change of state.",
+        "The wide still shows people and the room together.",
+        "Compared with baseline act3_command at 36.9s, the alert is motivated and the grade is not a flat red filter."
+      ]
+    },
+    {
+      "id": "gf_11_startled_expression",
+      "title": "人物受到惊吓的表情",
+      "title_en": "Startled expression",
+      "scene_type": "observation_bay",
+      "lighting_preset": "high_contrast_drama",
+      "style_id": "cinematic_scifi",
+      "shot_size": "close_up",
+      "focal_length_mm": 85,
+      "subject_ids": [
+        "linlan"
+      ],
+      "camera_intent": "Linlan's startle reads in the eyes and mouth. The expression is a performance, not a texture swap.",
+      "baseline_comparison_act": "act4_bay",
+      "baseline_comparison_time_s": 29.4,
+      "baseline_comparison_beat": "s4_35_close_up",
+      "baseline_episode_time_s": 153.295,
+      "acceptance_criteria": [
+        "The emotion is visible with the sound off: eyes, brow, and a pulled mouth or a held breath.",
+        "The face is lit to show that change. Red spill may touch an edge and must not flood the skin.",
+        "Teeth, eyes, and hair do not break the silhouette.",
+        "Not the same lighting setup as gf_03. The bay practical is the motivation.",
+        "Same reaction beat as baseline act4_bay at 29.4s."
+      ]
+    },
+    {
+      "id": "gf_12_layered_climax",
+      "title": "具有前景、中景和远景层次的最终构图",
+      "title_en": "Layered climax with foreground, middle, and distance",
+      "scene_type": "observation_bay",
+      "lighting_preset": "night_exterior",
+      "style_id": "cinematic_scifi",
+      "shot_size": "wide",
+      "focal_length_mm": 28,
+      "subject_ids": [
+        "linlan",
+        "chen",
+        "console"
+      ],
+      "camera_intent": "One frame that holds the people, the anomalous console, and the storm beyond the window in three separate depths.",
+      "baseline_comparison_act": "act4_bay",
+      "baseline_comparison_time_s": 32.8,
+      "baseline_comparison_beat": "s4_36_medium",
+      "baseline_episode_time_s": 156.695,
+      "acceptance_criteria": [
+        "Foreground, midground, and background are different values and different focus planes.",
+        "Linlan and Chen do not merge with the console or the window.",
+        "The storm reads through the opening without blowing out the interior.",
+        "The six-color palette still holds. Red, if present, is only the alert.",
+        "Same closing beat as baseline act4_bay at 32.8s. The baseline shot is a medium; this still must add the missing depth."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,204 @@
+{
+  "$schema": "../schemas/style_bible.schema.json",
+  "version": 1,
+  "style_id": "stylized_historical",
+  "template_id": "STYLIZED_HISTORICAL",
+  "genre": "Historical drama or fantasy with a specific place and period",
+  "era": "Set per episode: ancient, medieval, or a named fantasy century",
+  "summary": "Muted stone, wood, and cloth, with architecture and costume silhouettes that belong to one period. Fantasy may heighten the shapes, not the saturation.",
+  "shape_language": "Period silhouettes first: roof line, column, robe, armor, or hat. Forms are stylized and solid. Ornament is large and sparse.",
+  "character_proportions": {
+    "heads": 7.2,
+    "silhouette": "Period costume changes the outline more than the body does. A robe, a cloak, armor, or a bound hairstyle must be identifiable in shade.",
+    "face": "Realistic adult structure with simplified planes. Age and status read from hair, beard, and posture.",
+    "costume": "Cloth weight matches the period. Layers overlap. Metal is a few plates or a trim, not a full mirror suit."
+  },
+  "architecture_language": "One building language per episode: courtyard, hall, timber, or ruin. Repeat a module only when it is a real bay or column. Ground, wall, and sky or ceiling stay in separate values.",
+  "palette": {
+    "primary": "#3E342C",
+    "secondary": "#6E5A45",
+    "neutral_mid": "#8C8172",
+    "neutral_light": "#D9CBB6",
+    "accent_normal": "#A65D3F",
+    "accent_alert": "#8C2F2F",
+    "usage": "Stone and plaster carry the frame. Dyed cloth and oxidized metal are the accent. Crimson is banners, blood, or a warning, and it stays muted.",
+    "forbidden_colors": [
+      {
+        "hex": "#44C8E2",
+        "name": "cyan emissive",
+        "reason": "Instrument cyan belongs to the science-fiction template."
+      },
+      {
+        "hex": "#39FF14",
+        "name": "acid green",
+        "reason": "Modern neon has no place on stone or cloth."
+      },
+      {
+        "hex": "#000000",
+        "name": "pure black dye",
+        "reason": "Dark cloth is a dyed brown-black so folds remain."
+      }
+    ]
+  },
+  "material_rules": {
+    "matte_plastic": {
+      "color": "#8C8172",
+      "roughness": 0.8,
+      "metallic": 0.0,
+      "normal_strength": 0.15,
+      "emissive_strength": 0.0,
+      "notes": "Avoid. If a prop is smooth, treat it as ceramic or polished stone instead."
+    },
+    "painted_metal": {
+      "color": "#6E5A45",
+      "roughness": 0.5,
+      "metallic": 0.4,
+      "normal_strength": 0.22,
+      "emissive_strength": 0.0,
+      "notes": "Painted shields and fittings, chipped in broad patches only."
+    },
+    "bare_metal": {
+      "color": "#8E8478",
+      "roughness": 0.38,
+      "metallic": 0.75,
+      "normal_strength": 0.25,
+      "emissive_strength": 0.0,
+      "notes": "Iron and dull bronze. No chrome."
+    },
+    "fabric": {
+      "color": "#6E5346",
+      "roughness": 0.86,
+      "metallic": 0.0,
+      "normal_strength": 0.2,
+      "emissive_strength": 0.0,
+      "notes": "Wool, linen, and dyed cloth. One dye color per garment."
+    },
+    "rubber": {
+      "color": "#3E342C",
+      "roughness": 0.9,
+      "metallic": 0.0,
+      "normal_strength": 0.08,
+      "emissive_strength": 0.0,
+      "notes": "Rare. Leather uses this slot when a softer dark is needed."
+    },
+    "skin": {
+      "color": "#C49A7C",
+      "roughness": 0.58,
+      "metallic": 0.0,
+      "normal_strength": 0.2,
+      "emissive_strength": 0.0,
+      "notes": "Muted skin under sky or fire. No modern beauty specular."
+    },
+    "glass": {
+      "color": "#D9CBB6",
+      "roughness": 0.08,
+      "metallic": 0.0,
+      "normal_strength": 0.03,
+      "emissive_strength": 0.0,
+      "notes": "Small panes or vessels. Imperfect, low reflection."
+    },
+    "stone": {
+      "color": "#8C8172",
+      "roughness": 0.9,
+      "metallic": 0.0,
+      "normal_strength": 0.4,
+      "emissive_strength": 0.0,
+      "notes": "The main architecture. Large blocks, soft AO in the joints."
+    },
+    "wood": {
+      "color": "#6E5A45",
+      "roughness": 0.78,
+      "metallic": 0.0,
+      "normal_strength": 0.32,
+      "emissive_strength": 0.0,
+      "notes": "Beams, doors, and tools. Grain is broad."
+    },
+    "emissive": {
+      "color": "#E0A15A",
+      "roughness": 0.5,
+      "metallic": 0.0,
+      "normal_strength": 0.0,
+      "emissive_strength": 0.7,
+      "notes": "Flame and lamp only. No electric panels."
+    }
+  },
+  "shader_mode": "stylized_pbr",
+  "lighting_rules": {
+    "intent": "Sky or fire motivates the key. Stone goes cool in shadow and warm where the practical hits.",
+    "key": "Sun, a high window, or a flame. One direction for the scene.",
+    "fill": "Sky bounce or a soft bounce off plaster. Low indoors.",
+    "rim": "A warm rim from fire, or a cool rim from the sky, not both at full strength.",
+    "contrast": "Medium outdoors, higher in halls and ruins.",
+    "practicals": "Torches, lamps, braziers, and daylight through a real opening.",
+    "shadow": "Describes columns and folds. Contact shadows at feet and hems.",
+    "preferred_presets": [
+      "daylight_natural",
+      "warm_interior",
+      "low_key_suspense",
+      "backlit_silhouette",
+      "night_exterior"
+    ]
+  },
+  "atmosphere": {
+    "fog": "Morning mist or dust in a hall. Thin.",
+    "particles": "Ash, dust, or light snow only when the scene names it.",
+    "air": "Material and quiet. The period should be obvious with the sound off."
+  },
+  "camera_rules": {
+    "sensor_width_mm": 36.0,
+    "sensor_height_mm": 24.0,
+    "focal_ranges_mm": {
+      "establishing": [
+        22,
+        32
+      ],
+      "wide": [
+        24,
+        36
+      ],
+      "full": [
+        32,
+        45
+      ],
+      "medium": [
+        40,
+        60
+      ],
+      "over_the_shoulder": [
+        45,
+        75
+      ],
+      "close_up": [
+        70,
+        110
+      ],
+      "insert": [
+        85,
+        135
+      ]
+    },
+    "movement": "Formal and unhurried. A lateral move reveals a hall. Close-ups wait for a decision or a look."
+  },
+  "motion_exaggeration": {
+    "scale": 0.25,
+    "description": "Period weight. Robes and armor follow the body a little late. Gestures are deliberate and not modern-casual."
+  },
+  "vfx_style": {
+    "approach": "Fire, dust, cloth, and weather. Magic, if the episode has it, is a simple light and a few shapes that match the accent color.",
+    "emissive": "Flame and enchanted light stay warm or use the cloth accent. No cyan.",
+    "particles": "Dust and embers at low counts.",
+    "outline": {
+      "enabled": false,
+      "color": "#3E342C",
+      "width_px": 0
+    }
+  },
+  "forbidden_elements": [
+    "Modern plastics, neon, screens, and cyan practicals.",
+    "Chrome armor and photoreal scanned stone noise.",
+    "Costumes from mixed centuries in one episode.",
+    "Yellow-black industrial hazard markings.",
+    "Identical ruin kits placed on a grid with no damage story.",
+    "Pure black cloth and overexposed skin."
+  ]
+}

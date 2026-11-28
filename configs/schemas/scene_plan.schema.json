@@ -1,0 +1,450 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "scene_plan.schema.json",
+  "title": "Scene Plan",
+  "description": "Spatial contract for one location in the M7.9 director chain. Beats, shots, the lighting plan, and the render plan join on scene_id. Positions are meters in Godot space: X right, Y up, and Z toward the viewer when yaw is 0 (a person at yaw 0 faces -Z). lighting_preset names a file in configs/lighting/.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "scene_id",
+    "scene_type",
+    "purpose",
+    "architecture_scale",
+    "entry_exit",
+    "activity_zones",
+    "hero_props",
+    "walk_paths",
+    "camera_zones",
+    "practical_lights",
+    "depth_layers",
+    "visual_signature",
+    "lighting_preset"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "scene_id": {
+      "$ref": "#/$defs/id"
+    },
+    "scene_type": {
+      "$ref": "#/$defs/id",
+      "description": "Location kind, for example corridor, med_lab, command_deck, observation_bay, street, interior, ruins, or plaza."
+    },
+    "purpose": {
+      "$ref": "#/$defs/prose",
+      "description": "Why the story comes to this place."
+    },
+    "architecture_scale": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "class",
+        "length_m",
+        "width_m",
+        "height_m"
+      ],
+      "properties": {
+        "class": {
+          "type": "string",
+          "enum": [
+            "intimate",
+            "room",
+            "corridor",
+            "hall",
+            "bay",
+            "exterior",
+            "vast"
+          ]
+        },
+        "length_m": {
+          "$ref": "#/$defs/extent_m"
+        },
+        "width_m": {
+          "$ref": "#/$defs/extent_m"
+        },
+        "height_m": {
+          "$ref": "#/$defs/extent_m"
+        }
+      }
+    },
+    "entry_exit": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Doors and open edges. yaw_deg 0 faces -Z. Positive yaw turns toward +X.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "portal_id",
+          "kind",
+          "position",
+          "yaw_deg",
+          "connects_to"
+        ],
+        "properties": {
+          "portal_id": {
+            "$ref": "#/$defs/id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "entry",
+              "exit",
+              "both"
+            ]
+          },
+          "position": {
+            "$ref": "#/$defs/vec3_m"
+          },
+          "yaw_deg": {
+            "$ref": "#/$defs/yaw_deg"
+          },
+          "connects_to": {
+            "$ref": "#/$defs/label"
+          }
+        }
+      }
+    },
+    "activity_zones": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Places where a beat can happen.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "zone_id",
+          "purpose",
+          "center",
+          "radius_m"
+        ],
+        "properties": {
+          "zone_id": {
+            "$ref": "#/$defs/id"
+          },
+          "purpose": {
+            "$ref": "#/$defs/prose"
+          },
+          "center": {
+            "$ref": "#/$defs/vec3_m"
+          },
+          "radius_m": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 100
+          }
+        }
+      }
+    },
+    "hero_props": {
+      "type": "array",
+      "description": "Props the scene is built around. Empty when the architecture is the only subject.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "prop_id",
+          "name",
+          "position",
+          "narrative_role",
+          "interaction"
+        ],
+        "properties": {
+          "prop_id": {
+            "$ref": "#/$defs/id"
+          },
+          "name": {
+            "$ref": "#/$defs/label"
+          },
+          "position": {
+            "$ref": "#/$defs/vec3_m"
+          },
+          "narrative_role": {
+            "$ref": "#/$defs/prose"
+          },
+          "interaction": {
+            "type": "string",
+            "enum": [
+              "none",
+              "look",
+              "touch",
+              "carry",
+              "operate",
+              "open",
+              "close"
+            ]
+          }
+        }
+      }
+    },
+    "walk_paths": {
+      "type": "array",
+      "description": "Walkable polylines. points are in order and contain at least a start and an end. Empty for a scene where nobody travels.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path_id",
+          "from_id",
+          "to_id",
+          "width_m",
+          "points"
+        ],
+        "properties": {
+          "path_id": {
+            "$ref": "#/$defs/id"
+          },
+          "from_id": {
+            "$ref": "#/$defs/id"
+          },
+          "to_id": {
+            "$ref": "#/$defs/id"
+          },
+          "width_m": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 8
+          },
+          "points": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "$ref": "#/$defs/vec3_m"
+            }
+          }
+        }
+      }
+    },
+    "camera_zones": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Places a camera may stand. Focal lengths are the prime kit in configs/cameras/lenses.json.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "zone_id",
+          "shot_sizes",
+          "focal_lengths_mm",
+          "position",
+          "look_at"
+        ],
+        "properties": {
+          "zone_id": {
+            "$ref": "#/$defs/id"
+          },
+          "shot_sizes": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/shot_size"
+            }
+          },
+          "focal_lengths_mm": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/focal_length_mm"
+            }
+          },
+          "position": {
+            "$ref": "#/$defs/vec3_m"
+          },
+          "look_at": {
+            "$ref": "#/$defs/vec3_m"
+          },
+          "notes": {
+            "$ref": "#/$defs/prose"
+          }
+        }
+      }
+    },
+    "practical_lights": {
+      "type": "array",
+      "description": "Sources that exist in the set. Empty when the preset's sun or sky is the only source.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "light_id",
+          "kind",
+          "position",
+          "color",
+          "energy",
+          "motivates"
+        ],
+        "properties": {
+          "light_id": {
+            "$ref": "#/$defs/id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "practical",
+              "window",
+              "sun",
+              "bounce",
+              "monitor",
+              "alert"
+            ]
+          },
+          "position": {
+            "$ref": "#/$defs/vec3_m"
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+          },
+          "energy": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 8
+          },
+          "motivates": {
+            "$ref": "#/$defs/prose"
+          }
+        }
+      }
+    },
+    "depth_layers": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Foreground, midground, and background, each with something to see or a stated empty gap.",
+      "required": [
+        "foreground",
+        "midground",
+        "background"
+      ],
+      "properties": {
+        "foreground": {
+          "$ref": "#/$defs/depth_layer"
+        },
+        "midground": {
+          "$ref": "#/$defs/depth_layer"
+        },
+        "background": {
+          "$ref": "#/$defs/depth_layer"
+        }
+      }
+    },
+    "visual_signature": {
+      "$ref": "#/$defs/prose",
+      "description": "The one look that makes this set recognizable in a single frame."
+    },
+    "lighting_preset": {
+      "$ref": "#/$defs/preset_id"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    },
+    "prose": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "extent_m": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 500
+    },
+    "yaw_deg": {
+      "type": "number",
+      "minimum": -180,
+      "maximum": 180
+    },
+    "vec3_m": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "prefixItems": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "items": false
+    },
+    "shot_size": {
+      "type": "string",
+      "enum": [
+        "establishing",
+        "wide",
+        "full",
+        "medium",
+        "over_the_shoulder",
+        "close_up",
+        "insert"
+      ]
+    },
+    "focal_length_mm": {
+      "type": "number",
+      "enum": [
+        18,
+        24,
+        28,
+        35,
+        45,
+        50,
+        75,
+        85,
+        100
+      ]
+    },
+    "preset_id": {
+      "type": "string",
+      "enum": [
+        "backlit_silhouette",
+        "warm_interior",
+        "daylight_natural",
+        "high_contrast_drama",
+        "night_exterior",
+        "red_alert",
+        "low_key_suspense",
+        "soft_dialogue",
+        "cold_industrial"
+      ]
+    },
+    "depth_layer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "description",
+        "elements"
+      ],
+      "properties": {
+        "description": {
+          "$ref": "#/$defs/prose"
+        },
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/label"
+          }
+        }
+      }
+    }
+  }
+}

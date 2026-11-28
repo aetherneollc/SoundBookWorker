@@ -1,0 +1,203 @@
+{
+  "$schema": "../schemas/style_bible.schema.json",
+  "version": 1,
+  "style_id": "cinematic_faceted",
+  "template_id": "CINEMATIC_FACETED",
+  "genre": "Epic, suspense, and conflict told with sculptural form",
+  "era": "Stylized, not tied to one century",
+  "summary": "Sculptural faceted geometry with strong chiaroscuro. Planes of the body and the set are large enough to read as a cut stone silhouette. Inspired by that graphic discipline, not by copying a reference film frame.",
+  "shape_language": "Hard planar faces, deliberate asymmetry, and silhouettes that stay legible in one value. Subdivide only where a plane change is a design choice. No soft subdivision and no noisy surface detail.",
+  "character_proportions": {
+    "heads": 7.0,
+    "silhouette": "Heroic but human. Shoulder, skull, and coat hem are the three readable masses. Two leads in one shot must not share a profile.",
+    "face": "Brow, cheek plane, and jaw are flat cuts. The eye is a dark wedge that still catches a specular so the look direction reads.",
+    "costume": "Cloth is blocked into broad folds, armor into a few plates. Pattern is a large graphic, never a tiled texture."
+  },
+  "architecture_language": "Massive simplified structures, deep openings, and one strong light shaft. Overlap large shapes so foreground, middle, and distance separate in value even before color.",
+  "palette": {
+    "primary": "#1A1410",
+    "secondary": "#5C4636",
+    "neutral_mid": "#8A7968",
+    "neutral_light": "#E4D5C3",
+    "accent_normal": "#D7A15E",
+    "accent_alert": "#B6402C",
+    "usage": "Value does the work. Warm stone and a single brass accent. The alert red is a small signal, not a wash.",
+    "forbidden_colors": [
+      {
+        "hex": "#000000",
+        "name": "crushed black",
+        "reason": "A silhouette still needs a rim. Pure black deletes the cut planes."
+      },
+      {
+        "hex": "#39FF14",
+        "name": "neon green",
+        "reason": "Graphic neon breaks the stone-and-brass world."
+      },
+      {
+        "hex": "#4DA3FF",
+        "name": "screen blue",
+        "reason": "Cool emissive screens belong to the science-fiction template."
+      }
+    ]
+  },
+  "material_rules": {
+    "matte_plastic": {
+      "color": "#5C4636",
+      "roughness": 0.7,
+      "metallic": 0.0,
+      "normal_strength": 0.15,
+      "emissive_strength": 0.0,
+      "notes": "Rare. If a prop needs it, stain it toward the stone palette."
+    },
+    "painted_metal": {
+      "color": "#6E533C",
+      "roughness": 0.48,
+      "metallic": 0.45,
+      "normal_strength": 0.2,
+      "emissive_strength": 0.0,
+      "notes": "Painted plate with broad planes, not micro-scratches."
+    },
+    "bare_metal": {
+      "color": "#C4B09A",
+      "roughness": 0.34,
+      "metallic": 0.85,
+      "normal_strength": 0.18,
+      "emissive_strength": 0.0,
+      "notes": "Brass and iron. Facets carry the highlight, not a sharp PBR spec."
+    },
+    "fabric": {
+      "color": "#3A2C24",
+      "roughness": 0.86,
+      "metallic": 0.0,
+      "normal_strength": 0.12,
+      "emissive_strength": 0.0,
+      "notes": "Broad folds. The shadow side stays above pure black."
+    },
+    "rubber": {
+      "color": "#2A221C",
+      "roughness": 0.9,
+      "metallic": 0.0,
+      "normal_strength": 0.08,
+      "emissive_strength": 0.0,
+      "notes": "Bindings and grips only."
+    },
+    "skin": {
+      "color": "#C49274",
+      "roughness": 0.55,
+      "metallic": 0.0,
+      "normal_strength": 0.16,
+      "emissive_strength": 0.0,
+      "notes": "Skin is planar. Subsurface is a color shift, not a blur."
+    },
+    "glass": {
+      "color": "#E4D5C3",
+      "roughness": 0.06,
+      "metallic": 0.0,
+      "normal_strength": 0.02,
+      "emissive_strength": 0.0,
+      "notes": "Small jewels or windows. Keep reflections dull."
+    },
+    "stone": {
+      "color": "#8A7968",
+      "roughness": 0.92,
+      "metallic": 0.0,
+      "normal_strength": 0.22,
+      "emissive_strength": 0.0,
+      "notes": "The default environment. Large faces, almost no grain."
+    },
+    "wood": {
+      "color": "#6A4E38",
+      "roughness": 0.78,
+      "metallic": 0.0,
+      "normal_strength": 0.2,
+      "emissive_strength": 0.0,
+      "notes": "Beams and weapons as simple carved masses."
+    },
+    "emissive": {
+      "color": "#D7A15E",
+      "roughness": 0.5,
+      "metallic": 0.0,
+      "normal_strength": 0.0,
+      "emissive_strength": 0.8,
+      "notes": "Fire, braziers, and a rare signal. Alert swaps toward #B6402C."
+    }
+  },
+  "shader_mode": "faceted_surface",
+  "lighting_rules": {
+    "intent": "One hard source and a deep shadow. The silhouette must survive a threshold.",
+    "key": "A single steep or side source, warm against a cool shadow.",
+    "fill": "Just enough to show the shadow-side planes. Eyes stay visible.",
+    "rim": "A bright edge on the shadow side so the body separates from the dark.",
+    "contrast": "High. Midtones are narrow. The graphic read comes from large value shapes.",
+    "practicals": "Fire, a window, or a single opening. The source must be in frame or clearly implied.",
+    "shadow": "Harder than the science-fiction template. Penumbra is short.",
+    "preferred_presets": [
+      "high_contrast_drama",
+      "low_key_suspense",
+      "backlit_silhouette",
+      "warm_interior"
+    ]
+  },
+  "atmosphere": {
+    "fog": "A light shaft made visible, not a foggy level.",
+    "particles": "Embers or dust inside the shaft only.",
+    "air": "Clear enough that facet edges stay sharp."
+  },
+  "camera_rules": {
+    "sensor_width_mm": 36.0,
+    "sensor_height_mm": 24.0,
+    "focal_ranges_mm": {
+      "establishing": [
+        24,
+        35
+      ],
+      "wide": [
+        28,
+        40
+      ],
+      "full": [
+        35,
+        50
+      ],
+      "medium": [
+        40,
+        70
+      ],
+      "over_the_shoulder": [
+        50,
+        85
+      ],
+      "close_up": [
+        75,
+        120
+      ],
+      "insert": [
+        90,
+        135
+      ]
+    },
+    "movement": "Locked frames and slow pushes. A cut changes the graphic, the camera does not wander."
+  },
+  "motion_exaggeration": {
+    "scale": 0.35,
+    "description": "Poses hold a clear line of action. Anticipation is readable. Extremes are designed silhouettes, not smeared motion."
+  },
+  "vfx_style": {
+    "approach": "Light, dust, and impact flashes shaped as simple planes. No photoreal fluid.",
+    "emissive": "Warm practicals only, small in frame.",
+    "particles": "Embers and dust motes. Low count.",
+    "outline": {
+      "enabled": false,
+      "color": "#1A1410",
+      "width_px": 0
+    }
+  },
+  "forbidden_elements": [
+    "Soft photoreal skin and pore detail.",
+    "Noisy grunge textures that hide the facet design.",
+    "Flat ambient light that kills the chiaroscuro.",
+    "Pure black shapes with no rim.",
+    "Neon, UI chrome, and science-fiction panels.",
+    "Identical repeated modules with no change in scale or overlap."
+  ]
+}
