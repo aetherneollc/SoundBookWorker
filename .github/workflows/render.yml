@@ -375,7 +375,10 @@ jobs:
           fi
           sudo apt-get install -y libxxf86vm1 libxfixes3 libxi6 libxkbcommon0 libsm6 libice6 libegl1 libgl1 || true
           echo "BLENDER_BIN=$bin" >> "$GITHUB_ENV"
-          "$bin" --background --factory-startup --version | head -n 1
+          # Official builds print many version lines. Piping to head under
+          # pipefail makes Blender die with SIGPIPE and fails every godot3d job.
+          "$bin" --background --factory-startup --version >"$dir/blender-version.txt" 2>&1
+          head -n 1 "$dir/blender-version.txt"
           python tools/m7/blender_run.py --version
       - name: Prepare Godot stage
         if: ${{ steps.renderer.outputs.mode == 'godot2d' }}
