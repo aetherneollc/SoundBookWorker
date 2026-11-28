@@ -161,22 +161,22 @@ const PRESETS: Dictionary = {
 		"accent_fills": [],
 	},
 	"dim_corridor": {
-		"description": "Dim stained industrial hall. Overhead pools die under power loss; emergency red and a low warm rim remain.",
-		"ambient_color": "#1c2430",
-		"ambient_energy": 0.32,
-		"sun_color": "#8ea0b4",
-		"sun_energy": 0.28,
+		"description": "Dim stained industrial hall. Overhead pools stay low, but faces, floor, and door frames remain readable.",
+		"ambient_color": "#2a3648",
+		"ambient_energy": 0.56,
+		"sun_color": "#b7c6d6",
+		"sun_energy": 0.52,
 		"sun_dir": [-0.24, -0.74, 0.62],
-		"rim_color": "#c47858",
-		"rim_energy": 0.36,
+		"rim_color": "#e0a07a",
+		"rim_energy": 0.72,
 		"rim_dir": [0.22, -0.28, -0.93],
-		"lamp_color": "#c5d0dc",
-		"lamp_energy": 0.38,
-		"lamp_range": 3.4,
-		"lamp_attenuation": 1.7,
+		"lamp_color": "#e7eef6",
+		"lamp_energy": 0.95,
+		"lamp_range": 4.6,
+		"lamp_attenuation": 1.35,
 		"lamp_layout": "corridor_pools",
-		"exposure": 0.94,
-		"camera_exposure_multiplier": 0.86,
+		"exposure": 1.08,
+		"camera_exposure_multiplier": 1.05,
 		"tonemap_white": 4.0,
 		"shadow_blur": 1.8,
 		"shadow_opacity": 0.9,
@@ -186,9 +186,9 @@ const PRESETS: Dictionary = {
 		"glow_bloom": 0.03,
 		"glow_hdr_threshold": 1.45,
 		"fog_enabled": true,
-		"fog_color": "#10141a",
-		"fog_density": 0.018,
-		"fog_energy": 0.28,
+		"fog_color": "#1a2230",
+		"fog_density": 0.006,
+		"fog_energy": 0.12,
 		"pulse_mode": "none",
 		"dof_enabled": false,
 		"dof_focus_distance": 2.4,
@@ -233,21 +233,160 @@ const PRESETS: Dictionary = {
 }
 
 
+## M7 cinematic presets (mirror of configs/lighting/*.json; the JSON files override these at runtime when found).
+## Role-structured: ambient / key / fill / rim / background_light / accent_light / practical_defaults / fog / tonemap / grade.
+## Ambient energy stays inside 0.12-0.25 so shadows sculpt forms instead of washing them flat.
+const CINEMATIC_PRESETS: Dictionary = {
+	"cold_industrial": {
+		"label": "Cool industrial interior",
+		"ambient": {"color": "#1A2834", "energy": 0.18},
+		"key": {"color": "#E4EEF2", "energy": 1.15, "dir": [-0.4529, -0.785, 0.4227], "shadow_blur": 1.15, "shadow_opacity": 0.78},
+		"fill": {"color": "#3D5160", "energy": 0.22, "dir": [0.8104, -0.366, -0.4575]},
+		"rim": {"color": "#8FD0DC", "energy": 0.48, "dir": [0.2681, -0.1931, -0.9438]},
+		"practical_defaults": [{"id": "ceiling_strip", "color": "#C6D6DC", "energy": 0.55}, {"id": "console_cyan", "color": "#44C8E2", "energy": 0.62}],
+		"background_light": {"color": "#2A3A48", "energy": 0.28, "dir": [0.0, -0.1483, -0.9889]},
+		"accent_light": {"color": "#44C8E2", "energy": 0.35, "dir": [-0.2408, -0.4815, 0.8427]},
+		"fog": {"enabled": true, "color": "#141D29", "density": 0.012, "energy": 0.16},
+		"tonemap": {"mode": "aces", "exposure": 0.92, "white": 6.0},
+		"grade": {"contrast": 1.08, "saturation": 0.78},
+	},
+	"low_key_suspense": {
+		"label": "Low-key suspense",
+		"ambient": {"color": "#121820", "energy": 0.12},
+		"key": {"color": "#C9D5DC", "energy": 0.85, "dir": [-0.7722, -0.5899, 0.236], "shadow_blur": 0.45, "shadow_opacity": 0.92},
+		"fill": {"color": "#24303A", "energy": 0.12, "dir": [0.7759, -0.2821, 0.5643]},
+		"rim": {"color": "#8FB8C4", "energy": 0.62, "dir": [0.3703, -0.2328, -0.8993]},
+		"practical_defaults": [{"id": "single_practical", "color": "#44C8E2", "energy": 0.32}],
+		"background_light": {"color": "#1A2430", "energy": 0.12, "dir": [0.099, -0.099, -0.9901]},
+		"accent_light": {"color": "#44C8E2", "energy": 0.22, "dir": [0.5482, -0.4796, 0.6852]},
+		"fog": {"enabled": true, "color": "#101820", "density": 0.02, "energy": 0.12},
+		"tonemap": {"mode": "aces", "exposure": 0.84, "white": 5.5},
+		"grade": {"contrast": 1.18, "saturation": 0.7},
+	},
+	"soft_dialogue": {
+		"label": "Soft dialogue",
+		"ambient": {"color": "#243240", "energy": 0.22},
+		"key": {"color": "#F2F6F8", "energy": 0.95, "dir": [-0.389, -0.6891, 0.6113], "shadow_blur": 2.6, "shadow_opacity": 0.55},
+		"fill": {"color": "#A9BCC6", "energy": 0.38, "dir": [0.9094, -0.3248, -0.2598]},
+		"rim": {"color": "#D5E4EA", "energy": 0.28, "dir": [0.1606, -0.2141, -0.9635]},
+		"practical_defaults": [{"id": "bounce_panel", "color": "#C6D6DC", "energy": 0.4}],
+		"background_light": {"color": "#344554", "energy": 0.32, "dir": [0.0, -0.1961, -0.9806]},
+		"accent_light": {"color": "#44C8E2", "energy": 0.12, "dir": [-0.3586, -0.5976, 0.7171]},
+		"fog": {"enabled": false, "color": "#243240", "density": 0.004, "energy": 0.0},
+		"tonemap": {"mode": "aces", "exposure": 1.0, "white": 6.5},
+		"grade": {"contrast": 1.02, "saturation": 0.84},
+	},
+	"high_contrast_drama": {
+		"label": "High-contrast drama",
+		"ambient": {"color": "#161E28", "energy": 0.14},
+		"key": {"color": "#F3E6D4", "energy": 0.96, "dir": [-0.2036, -0.9366, 0.2851], "shadow_blur": 0.55, "shadow_opacity": 0.9},
+		"fill": {"color": "#1E2A36", "energy": 0.10, "dir": [0.8758, -0.2569, 0.4087]},
+		"rim": {"color": "#C9D7E0", "energy": 0.46, "dir": [0.4474, -0.1917, -0.8735]},
+		"practical_defaults": [{"id": "edge_fixture", "color": "#C6D6DC", "energy": 0.22}],
+		"background_light": {"color": "#121820", "energy": 0.18, "dir": [0.0, -0.2425, -0.9701]},
+		"accent_light": {"color": "#44C8E2", "energy": 0.18, "dir": [0.2337, -0.5258, 0.8179]},
+		"fog": {"enabled": true, "color": "#141C24", "density": 0.01, "energy": 0.1},
+		"tonemap": {"mode": "aces", "exposure": 0.78, "white": 4.8},
+		"grade": {"contrast": 1.24, "saturation": 0.8},
+	},
+	"red_alert": {
+		"label": "Red alert",
+		"ambient": {"color": "#1A1216", "energy": 0.13},
+		"key": {"color": "#D5DEE6", "energy": 1.05, "dir": [-0.4258, -0.7984, 0.4258], "shadow_blur": 0.9, "shadow_opacity": 0.84},
+		"fill": {"color": "#3A2428", "energy": 0.16, "dir": [0.8381, -0.3492, -0.4191]},
+		"rim": {"color": "#EF4237", "energy": 0.55, "dir": [0.3249, -0.2166, -0.9206]},
+		"practical_defaults": [{"id": "alert_beacon", "color": "#EF4237", "energy": 1.05}, {"id": "status_remain", "color": "#44C8E2", "energy": 0.18}],
+		"background_light": {"color": "#2A181C", "energy": 0.22, "dir": [0.0494, -0.1482, -0.9877]},
+		"accent_light": {"color": "#EF4237", "energy": 0.7, "dir": [0.1735, -0.6361, 0.7518]},
+		"fog": {"enabled": true, "color": "#2A1418", "density": 0.016, "energy": 0.18},
+		"tonemap": {"mode": "aces", "exposure": 0.88, "white": 5.2},
+		"grade": {"contrast": 1.16, "saturation": 0.9},
+	},
+	"night_exterior": {
+		"label": "Night exterior",
+		"ambient": {"color": "#101820", "energy": 0.12},
+		"key": {"color": "#C5D4E8", "energy": 0.72, "dir": [-0.2704, -0.757, 0.5948], "shadow_blur": 1.4, "shadow_opacity": 0.8},
+		"fill": {"color": "#1A2838", "energy": 0.14, "dir": [0.7093, -0.3152, -0.6305]},
+		"rim": {"color": "#E8EEF6", "energy": 0.7, "dir": [0.1043, -0.2608, -0.9597]},
+		"practical_defaults": [{"id": "distant_window", "color": "#44C8E2", "energy": 0.4}],
+		"background_light": {"color": "#141D29", "energy": 0.2, "dir": [0.0, -0.0499, -0.9988]},
+		"accent_light": {"color": "#C6D6DC", "energy": 0.25, "dir": [-0.3841, -0.5121, 0.7682]},
+		"fog": {"enabled": true, "color": "#1A2836", "density": 0.028, "energy": 0.22},
+		"tonemap": {"mode": "aces", "exposure": 0.86, "white": 6.2},
+		"grade": {"contrast": 1.1, "saturation": 0.72},
+	},
+	"daylight_natural": {
+		"label": "Natural daylight",
+		"ambient": {"color": "#C5D0D6", "energy": 0.25},
+		"key": {"color": "#F4F7F8", "energy": 1.25, "dir": [-0.3582, -0.8391, 0.4093], "shadow_blur": 1.8, "shadow_opacity": 0.62},
+		"fill": {"color": "#B7C6CE", "energy": 0.4, "dir": [0.7994, -0.3197, -0.5087]},
+		"rim": {"color": "#F7FBFC", "energy": 0.22, "dir": [0.2141, -0.1606, -0.9635]},
+		"practical_defaults": [{"id": "sky_opening", "color": "#E7EEF1", "energy": 0.35}],
+		"background_light": {"color": "#D5E0E6", "energy": 0.5, "dir": [0.0, -0.0995, -0.995]},
+		"accent_light": {"color": "#C6D6DC", "energy": 0.08, "dir": [-0.2182, -0.4364, 0.8729]},
+		"fog": {"enabled": true, "color": "#D5E0E6", "density": 0.006, "energy": 0.2},
+		"tonemap": {"mode": "aces", "exposure": 1.02, "white": 7.0},
+		"grade": {"contrast": 1.04, "saturation": 0.9},
+	},
+	"warm_interior": {
+		"label": "Warm interior",
+		"ambient": {"color": "#3A2E26", "energy": 0.24},
+		"key": {"color": "#FFD7B0", "energy": 1.05, "dir": [-0.3268, -0.8496, 0.4139], "shadow_blur": 2.2, "shadow_opacity": 0.6},
+		"fill": {"color": "#C4A48A", "energy": 0.32, "dir": [0.89, -0.3012, -0.3423]},
+		"rim": {"color": "#F3E2CC", "energy": 0.36, "dir": [0.2173, -0.1956, -0.9563]},
+		"practical_defaults": [{"id": "room_lamp", "color": "#FFC48A", "energy": 0.8}],
+		"background_light": {"color": "#4A3A30", "energy": 0.3, "dir": [0.0, -0.1961, -0.9806]},
+		"accent_light": {"color": "#E7B48A", "energy": 0.22, "dir": [0.4576, -0.523, 0.7191]},
+		"fog": {"enabled": false, "color": "#4A3A30", "density": 0.004, "energy": 0.0},
+		"tonemap": {"mode": "aces", "exposure": 0.98, "white": 5.8},
+		"grade": {"contrast": 1.06, "saturation": 0.92},
+	},
+	"backlit_silhouette": {
+		"label": "Backlit silhouette",
+		"ambient": {"color": "#141C24", "energy": 0.13},
+		"key": {"color": "#F2F6F8", "energy": 1.55, "dir": [0.0498, -0.3485, -0.936], "shadow_blur": 0.7, "shadow_opacity": 0.88},
+		"fill": {"color": "#2A3844", "energy": 0.16, "dir": [0.1013, -0.2532, 0.9621]},
+		"rim": {"color": "#F7FBFC", "energy": 1.05, "dir": [0.0, -0.1961, -0.9806]},
+		"practical_defaults": [{"id": "bright_opening", "color": "#C6D6DC", "energy": 0.9}],
+		"background_light": {"color": "#D5E2E8", "energy": 0.7, "dir": [0.0, -0.0499, -0.9988]},
+		"accent_light": {"color": "#44C8E2", "energy": 0.18, "dir": [0.3119, -0.3743, 0.8733]},
+		"fog": {"enabled": true, "color": "#1A242C", "density": 0.014, "energy": 0.14},
+		"tonemap": {"mode": "aces", "exposure": 0.9, "white": 5.0},
+		"grade": {"contrast": 1.2, "saturation": 0.75},
+	},
+}
+
+const CINEMATIC_DEFAULT_PRESET := "cold_industrial"
+const CINEMATIC_AMBIENT_MIN := 0.12
+const CINEMATIC_AMBIENT_MAX := 0.25
+const CINEMATIC_MAX_PRACTICALS := 4
+
+static var _preset_file_cache: Dictionary = {}
+
+
 static func list_profiles() -> Array[String]:
 	var names: Array[String] = []
 	for key: Variant in PRESETS.keys():
 		names.append(str(key))
+	for ckey: Variant in CINEMATIC_PRESETS.keys():
+		if not names.has(str(ckey)):
+			names.append(str(ckey))
 	names.sort()
 	return names
 
 
 static func has_profile(profile_name: String) -> bool:
-	return PRESETS.has(profile_name)
+	return PRESETS.has(profile_name) or CINEMATIC_PRESETS.has(profile_name)
 
 
 static func get_preset(profile_name: String, overrides: Dictionary = {}) -> Dictionary:
-	var key: String = profile_name if PRESETS.has(profile_name) else DEFAULT_PROFILE
-	var merged: Dictionary = (PRESETS[key] as Dictionary).duplicate(true)
+	var is_cinematic: bool = not PRESETS.has(profile_name) and CINEMATIC_PRESETS.has(profile_name)
+	var key: String = profile_name if (PRESETS.has(profile_name) or is_cinematic) else DEFAULT_PROFILE
+	var merged: Dictionary = {}
+	if is_cinematic:
+		merged = _legacy_from_cinematic(key)
+	else:
+		merged = (PRESETS[key] as Dictionary).duplicate(true)
 	merged["profile_name"] = key
 	if not overrides.is_empty():
 		# Support both canonical keys and legacy bay.gd lighting keys.
@@ -861,23 +1000,47 @@ static func update_subject_fill(rig: Node3D, cam_pos: Vector3, subject_head: Vec
 		fill.light_energy = 0.0
 		return
 	var dir_c: Vector3 = to_cam / dist
+	if bool(rig.get_meta("shot_rig", false)):
+		# Cinematic rig: small face-readability fill, scaled by shot size, off for silhouettes.
+		fill.position = subject_head + dir_c * minf(0.9, dist * 0.55) + Vector3(0.0, 0.2, 0.0)
+		var st_name: String = shot_type.to_lower()
+		# Close-up face fill used to sit at 0.34 and, with the drama key, chalked skin (mean luma ~124).
+		var amount := 0.05
+		if st_name in ["close_up", "closeup", "extreme_close_up", "reaction"]:
+			amount = 0.07
+		elif st_name == "insert":
+			amount = 0.04
+		elif st_name in ["over_the_shoulder", "over_shoulder", "medium", "two_shot", "rover_medium"]:
+			amount = 0.09
+		if prof == "backlit_silhouette":
+			amount = 0.09
+		elif prof == "high_contrast_drama":
+			# Warm camera-side fill. The cool #D7E2EA fill plus bay cyan read as green skin.
+			amount = 0.12
+		if prof == "high_contrast_drama" or prof == "backlit_silhouette":
+			fill.light_color = Color("#F4E0C4")
+		else:
+			fill.light_color = Color("#E7D7C8")
+		fill.omni_range = 2.2
+		fill.light_energy = amount
+		return
 	# Place soft key fill 0.85m in front & slightly above eye line toward camera.
 	fill.position = subject_head + dir_c * minf(0.85, dist * 0.55) + Vector3(0.0, 0.22, 0.0)
 	var is_closeup: bool = shot_type in ["close_up", "closeup", "extreme_close_up", "reaction", "over_the_shoulder", "over_shoulder"]
 	var is_dark: bool = prof in ["dim_corridor", "night_alert", "storm_exterior"]
-	# Cap close-up fill so cheeks and foreheads do not blow out to white.
-	if is_dark and is_closeup:
-		fill.light_energy = 0.32
-		fill.omni_range = 2.4
-	elif is_dark:
-		fill.light_energy = 0.28
-		fill.omni_range = 3.0
+	# Same fill on wide and close shots so a cut does not pop the exposure.
+	if is_dark:
+		fill.light_energy = 0.4
+		fill.omni_range = 3.4
 	elif is_closeup and prof != "med_lab":
-		fill.light_energy = 0.22
+		fill.light_energy = 0.08
 		fill.omni_range = 2.2
 	else:
 		fill.light_energy = 0.0
-	fill.light_energy = minf(fill.light_energy, 0.32)
+	if prof == "high_contrast_drama" or is_closeup:
+		fill.light_energy = minf(fill.light_energy, 0.05 if prof == "high_contrast_drama" else 0.12)
+	else:
+		fill.light_energy = minf(fill.light_energy, 0.32)
 	if str(rig.get_meta("art_preset", "")) == "retro_industrial_scifi":
 		fill.light_color = Color("#f2e9dc")
 	else:
@@ -1027,3 +1190,832 @@ static func _vec3(value: Variant, fallback: Vector3) -> Vector3:
 		var a: Array = value as Array
 		return Vector3(float(a[0]), float(a[1]), float(a[2]))
 	return fallback
+
+
+# ====================================================================================
+# M7 cinematic shot rig (gl_compatibility safe: no SDFGI / SSR / SSAO / volumetric fog / DoF)
+#
+# Six light roles, each one node (practicals: one node per architectural fixture):
+#   KeyLight         DirectionalLight3D, soft orthogonal shadow, direction locked per scene
+#   FillLight        DirectionalLight3D, shadowless, cool + low energy
+#   RimLight         DirectionalLight3D (default) or SpotLight3D, aimed from behind subject toward camera
+#   PracticalLights  OmniLight3D / SpotLight3D exactly at fixture positions (max 4 to respect GL limits)
+#   BackgroundLight  SpotLight3D sculpting architectural depth behind the subject
+#   AccentLight      SpotLight3D on the hero prop / anomaly device (off when no target)
+# ====================================================================================
+
+static func get_cinematic_preset(preset_name: String, overrides: Dictionary = {}) -> Dictionary:
+	var key: String = preset_name.strip_edges().to_lower()
+	if not CINEMATIC_PRESETS.has(key):
+		key = CINEMATIC_DEFAULT_PRESET
+	var cfg: Dictionary = (CINEMATIC_PRESETS[key] as Dictionary).duplicate(true)
+	var from_file: Dictionary = _load_preset_file(key)
+	if not from_file.is_empty():
+		cfg = _merge_dict(cfg, from_file)
+	if not overrides.is_empty():
+		cfg = _merge_dict(cfg, overrides)
+	cfg["preset_id"] = key
+	return cfg
+
+
+static func _load_preset_file(preset_id: String) -> Dictionary:
+	if _preset_file_cache.has(preset_id):
+		return _preset_file_cache[preset_id] as Dictionary
+	var out: Dictionary = {}
+	var project_dir: String = ProjectSettings.globalize_path("res://").simplify_path()
+	var candidates: Array[String] = [
+		project_dir.get_base_dir().path_join("configs/lighting/%s.json" % preset_id),
+		project_dir.path_join("configs/lighting/%s.json" % preset_id),
+	]
+	for path: String in candidates:
+		if not FileAccess.file_exists(path):
+			continue
+		var parser := JSON.new()
+		if parser.parse(FileAccess.get_file_as_string(path)) == OK and parser.data is Dictionary:
+			out = parser.data as Dictionary
+			break
+	_preset_file_cache[preset_id] = out
+	return out
+
+
+static func _merge_dict(base: Dictionary, over: Dictionary) -> Dictionary:
+	var out: Dictionary = base.duplicate(true)
+	for k: Variant in over.keys():
+		var v: Variant = over[k]
+		if v is Dictionary and out.get(k, null) is Dictionary:
+			out[k] = _merge_dict(out[k] as Dictionary, v as Dictionary)
+		else:
+			out[k] = v
+	return out
+
+
+static func _legacy_from_cinematic(preset_name: String) -> Dictionary:
+	var c: Dictionary = get_cinematic_preset(preset_name)
+	var amb: Dictionary = c.get("ambient", {}) as Dictionary
+	var key: Dictionary = c.get("key", {}) as Dictionary
+	var rim: Dictionary = c.get("rim", {}) as Dictionary
+	var fog: Dictionary = c.get("fog", {}) as Dictionary
+	var tm: Dictionary = c.get("tonemap", {}) as Dictionary
+	var practicals: Array = c.get("practical_defaults", []) as Array
+	var lamp: Dictionary = practicals[0] as Dictionary if not practicals.is_empty() and practicals[0] is Dictionary else {}
+	var out: Dictionary = {
+		"description": str(c.get("label", preset_name)),
+		"ambient_color": str(amb.get("color", "#1A2834")),
+		"ambient_energy": clampf(float(amb.get("energy", 0.18)), CINEMATIC_AMBIENT_MIN, CINEMATIC_AMBIENT_MAX),
+		"sun_color": str(key.get("color", "#E4EEF2")),
+		"sun_energy": float(key.get("energy", 1.0)),
+		"sun_dir": key.get("dir", [-0.4, -0.78, 0.42]),
+		"rim_color": str(rim.get("color", "#8FD0DC")),
+		"rim_energy": float(rim.get("energy", 0.4)),
+		"rim_dir": rim.get("dir", [0.27, -0.19, -0.94]),
+		"lamp_color": str(lamp.get("color", "#C6D6DC")),
+		"lamp_energy": float(lamp.get("energy", 0.5)) * 0.7,
+		"lamp_range": 5.6,
+		"lamp_attenuation": 1.7,
+		"lamp_layout": "grid",
+		"exposure": float(tm.get("exposure", 0.92)),
+		"tonemap_white": float(tm.get("white", 6.0)),
+		"shadow_blur": float(key.get("shadow_blur", 1.2)),
+		"shadow_opacity": float(key.get("shadow_opacity", 0.8)),
+		"glow_enabled": true,
+		"glow_intensity": 0.22,
+		"glow_strength": 0.55,
+		"glow_bloom": 0.0,
+		"glow_hdr_threshold": 1.15,
+		"fog_enabled": bool(fog.get("enabled", false)),
+		"fog_color": str(fog.get("color", "#141D29")),
+		"fog_density": float(fog.get("density", 0.01)),
+		"fog_energy": float(fog.get("energy", 0.15)),
+		"pulse_mode": "alert" if preset_name == "red_alert" else "none",
+		"dof_enabled": false,
+		"dof_focus_distance": 2.4,
+		"dof_blur_amount": 0.08,
+		"accent_fills": [],
+	}
+	if preset_name == "red_alert":
+		out["pulse_hz"] = 1.1
+		out["alert_primary_color"] = "#EF4237"
+		out["alert_secondary_color"] = "#EF4237"
+		out["alert_energy_min"] = 0.25
+		out["alert_energy_max"] = 1.2
+	return out
+
+
+static func _dir_basis(dir: Vector3) -> Basis:
+	var d: Vector3 = dir.normalized()
+	if d.length_squared() < 0.5:
+		d = Vector3(0.0, -1.0, -0.2).normalized()
+	var up: Vector3 = Vector3.UP if absf(d.y) < 0.98 else Vector3.FORWARD
+	return Basis.looking_at(d, up)
+
+
+static func _col(value: Variant, fallback: Color) -> Color:
+	if value is Color:
+		return value as Color
+	if value is String:
+		return Color.from_string(value as String, fallback)
+	return fallback
+
+
+static func _bible_color(bible: Dictionary, key: String, fallback: String) -> Color:
+	var pal: Variant = bible.get("palette", {})
+	if pal is Dictionary and (pal as Dictionary).get(key, null) is String:
+		return Color.from_string(str((pal as Dictionary)[key]), Color.from_string(fallback, Color.WHITE))
+	return Color.from_string(fallback, Color.WHITE)
+
+
+static func _light_state(light: Light3D) -> Dictionary:
+	var st: Dictionary = {
+		"color": light.light_color,
+		"energy": light.light_energy,
+		"q": Quaternion(light.transform.basis.orthonormalized()),
+		"pos": light.position,
+		"range": 0.0,
+		"angle": 0.0,
+	}
+	if light is OmniLight3D:
+		st["range"] = (light as OmniLight3D).omni_range
+	elif light is SpotLight3D:
+		st["range"] = (light as SpotLight3D).spot_range
+		st["angle"] = (light as SpotLight3D).spot_angle
+	return st
+
+
+static func _make_state(color: Color, energy: float, dir: Vector3, pos: Vector3, range_m: float = 0.0, angle: float = 0.0) -> Dictionary:
+	return {
+		"color": color,
+		"energy": maxf(energy, 0.0),
+		"q": Quaternion(_dir_basis(dir)),
+		"pos": pos,
+		"range": range_m,
+		"angle": angle,
+	}
+
+
+static func _blend_state(a: Dictionary, b: Dictionary, u: float) -> Dictionary:
+	var qa: Quaternion = a.get("q", Quaternion.IDENTITY)
+	var qb: Quaternion = b.get("q", Quaternion.IDENTITY)
+	return {
+		"color": (a.get("color", Color.WHITE) as Color).lerp(b.get("color", Color.WHITE) as Color, u),
+		"energy": lerpf(float(a.get("energy", 0.0)), float(b.get("energy", 0.0)), u),
+		"q": qa.slerp(qb, u),
+		"pos": (a.get("pos", Vector3.ZERO) as Vector3).lerp(b.get("pos", Vector3.ZERO) as Vector3, u),
+		"range": lerpf(float(a.get("range", 0.0)), float(b.get("range", 0.0)), u),
+		"angle": lerpf(float(a.get("angle", 0.0)), float(b.get("angle", 0.0)), u),
+	}
+
+
+static func _apply_light_state(light: Light3D, st: Dictionary, rig: Node3D) -> void:
+	if light == null or not is_instance_valid(light):
+		return
+	var q: Quaternion = st.get("q", Quaternion.IDENTITY)
+	var energy: float = float(st.get("energy", 0.0))
+	light.light_color = st.get("color", Color.WHITE) as Color
+	light.light_energy = energy
+	light.transform = Transform3D(Basis(q), st.get("pos", Vector3.ZERO) as Vector3)
+	if light is OmniLight3D:
+		var range_o: float = float(st.get("range", 0.0))
+		if range_o > 0.1:
+			(light as OmniLight3D).omni_range = range_o
+	elif light is SpotLight3D:
+		var range_s: float = float(st.get("range", 0.0))
+		if range_s > 0.1:
+			(light as SpotLight3D).spot_range = range_s
+		var angle_s: float = float(st.get("angle", 0.0))
+		if angle_s > 1.0:
+			(light as SpotLight3D).spot_angle = angle_s
+	light.visible = energy > 0.003
+	# Keep SceneEvent feedback (power stutter / flicker) multiplying the new base energy.
+	if rig.has_meta("tracked_lights"):
+		for item: Variant in rig.get_meta("tracked_lights") as Array:
+			if item is Dictionary and (item as Dictionary).get("light", null) == light:
+				(item as Dictionary)["base"] = energy
+
+
+static func _env_of(rig: Node3D) -> Environment:
+	if not rig.has_meta("world_env"):
+		return null
+	var world: WorldEnvironment = rig.get_meta("world_env") as WorldEnvironment
+	if world == null or not is_instance_valid(world):
+		return null
+	return world.environment
+
+
+static func _tonemapper(mode: String) -> Environment.ToneMapper:
+	match mode.to_lower():
+		"linear":
+			return Environment.TONE_MAPPER_LINEAR
+		"reinhard":
+			return Environment.TONE_MAPPER_REINHARDT
+		"filmic":
+			return Environment.TONE_MAPPER_FILMIC
+		_:
+			return Environment.TONE_MAPPER_ACES
+
+
+static func _make_cinematic_world(cfg: Dictionary, bible: Dictionary) -> WorldEnvironment:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = _bible_color(bible, "primary", "#141D29")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	var tm: Dictionary = cfg.get("tonemap", {}) as Dictionary
+	env.tonemap_mode = _tonemapper(str(tm.get("mode", "aces")))
+	# Restrained softlight glow: only bright emissives (>= threshold) bloom.
+	env.glow_enabled = true
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	env.glow_intensity = 0.22
+	env.glow_strength = 0.55
+	env.glow_bloom = 0.0
+	env.glow_hdr_threshold = 1.15
+	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+	env.fog_sky_affect = 0.0
+	env.adjustment_enabled = true
+	var world := WorldEnvironment.new()
+	world.name = "WorldEnvironment"
+	world.environment = env
+	world.camera_attributes = create_camera_attributes({"camera_exposure_multiplier": 1.0, "dof_enabled": false})
+	return world
+
+
+static func _env_targets(cfg: Dictionary, close_up: bool) -> Dictionary:
+	var amb: Dictionary = cfg.get("ambient", {}) as Dictionary
+	var tm: Dictionary = cfg.get("tonemap", {}) as Dictionary
+	var fog: Dictionary = cfg.get("fog", {}) as Dictionary
+	var grade: Dictionary = cfg.get("grade", {}) as Dictionary
+	var fog_on: bool = bool(fog.get("enabled", false))
+	if cfg.has("fog_enabled"):
+		fog_on = bool(cfg["fog_enabled"])
+	elif close_up and bool(cfg.get("fog_close_up_off", true)):
+		fog_on = false
+	return {
+		"amb_color": _col(amb.get("color", "#1A2834"), Color("#1A2834")),
+		"amb_energy": clampf(float(amb.get("energy", 0.18)), CINEMATIC_AMBIENT_MIN, CINEMATIC_AMBIENT_MAX),
+		"exposure": clampf(float(tm.get("exposure", 0.92)), 0.3, 2.0),
+		"white": clampf(float(tm.get("white", 6.0)), 1.0, 16.0),
+		"fog_on": fog_on,
+		"fog_color": _col(fog.get("color", "#141D29"), Color("#141D29")),
+		"fog_density": clampf(float(fog.get("density", 0.012)), 0.0, 0.08),
+		"fog_energy": clampf(float(fog.get("energy", 0.16)), 0.0, 1.0),
+		"contrast": clampf(float(grade.get("contrast", 1.05)), 0.8, 1.4),
+		"saturation": clampf(float(grade.get("saturation", 0.85)), 0.4, 1.2),
+	}
+
+
+static func _blend_env(a: Dictionary, b: Dictionary, u: float) -> Dictionary:
+	if a.is_empty():
+		return b
+	return {
+		"amb_color": (a["amb_color"] as Color).lerp(b["amb_color"] as Color, u),
+		"amb_energy": lerpf(float(a["amb_energy"]), float(b["amb_energy"]), u),
+		"exposure": lerpf(float(a["exposure"]), float(b["exposure"]), u),
+		"white": lerpf(float(a["white"]), float(b["white"]), u),
+		"fog_on": bool(b["fog_on"]) if u >= 0.5 else bool(a["fog_on"]),
+		"fog_color": (a["fog_color"] as Color).lerp(b["fog_color"] as Color, u),
+		"fog_density": lerpf(float(a["fog_density"]), float(b["fog_density"]), u),
+		"fog_energy": lerpf(float(a["fog_energy"]), float(b["fog_energy"]), u),
+		"contrast": lerpf(float(a["contrast"]), float(b["contrast"]), u),
+		"saturation": lerpf(float(a["saturation"]), float(b["saturation"]), u),
+	}
+
+
+static func _apply_env_state(rig: Node3D, st: Dictionary) -> void:
+	var env: Environment = _env_of(rig)
+	if env == null or st.is_empty():
+		return
+	env.ambient_light_color = st["amb_color"] as Color
+	env.ambient_light_energy = float(st["amb_energy"])
+	env.tonemap_exposure = float(st["exposure"])
+	env.tonemap_white = float(st["white"])
+	env.fog_enabled = bool(st["fog_on"])
+	env.fog_light_color = st["fog_color"] as Color
+	env.fog_density = float(st["fog_density"])
+	env.fog_light_energy = float(st["fog_energy"])
+	env.adjustment_contrast = float(st["contrast"])
+	env.adjustment_saturation = float(st["saturation"])
+	# apply_event_feedback() re-derives exposure/ambient/fog from these metas every frame.
+	rig.set_meta("base_exposure", float(st["exposure"]))
+	rig.set_meta("base_ambient_energy", float(st["amb_energy"]))
+	rig.set_meta("clear_bg", env.background_color)
+	rig.set_meta("clear_fog", bool(st["fog_on"]))
+	rig.set_meta("clear_fog_density", float(st["fog_density"]))
+	rig.set_meta("clear_fog_color", st["fog_color"] as Color)
+
+
+static func _fixture_defaults(cfg: Dictionary, index: int) -> Dictionary:
+	var arr: Array = cfg.get("practical_defaults", []) as Array
+	if arr.is_empty():
+		return {"color": "#C6D6DC", "energy": 0.5}
+	var item: Variant = arr[index % arr.size()]
+	return item as Dictionary if item is Dictionary else {"color": "#C6D6DC", "energy": 0.5}
+
+
+## Builds the six-role shot rig under `parent`. `rig_spec` keys:
+##   preset / profile : cinematic preset id (default cold_industrial)
+##   key / fill / rim / ambient / fog / tonemap / grade ... : per-scene overrides of the preset
+##   practicals : [{id, pos, color, energy, range, kind: omni|spot, dir, angle, shadow, role: state|normal|alert}]
+##   subject / camera / accent_target : optional world points for rim / background / accent aiming
+##   rim_mode ("directional"|"spot"), shadows (bool), max_practicals (int)
+static func apply_shot_rig(parent: Node3D, rig_spec: Dictionary, room_min: Vector3, room_max: Vector3, style_bible: Dictionary = {}) -> Node3D:
+	var preset_id: String = str(rig_spec.get("preset", rig_spec.get("profile", CINEMATIC_DEFAULT_PRESET))).strip_edges().to_lower()
+	var overrides: Dictionary = rig_spec.duplicate(true)
+	for structural: String in ["preset", "profile", "practicals", "subject", "camera", "accent_target", "rim_mode", "shadows", "max_practicals", "practical_gain"]:
+		overrides.erase(structural)
+	var cfg: Dictionary = get_cinematic_preset(preset_id, overrides)
+	preset_id = str(cfg.get("preset_id", CINEMATIC_DEFAULT_PRESET))
+
+	var rig := Node3D.new()
+	rig.name = "LightingRig"
+	parent.add_child(rig)
+	var tracked: Array = []
+	var center: Vector3 = (room_min + room_max) * 0.5
+	var size: Vector3 = room_max - room_min
+
+	var world: WorldEnvironment = _make_cinematic_world(cfg, style_bible)
+	rig.add_child(world)
+
+	# 1. Key: soft orthogonal shadow, direction locked per scene for spatial continuity.
+	var key_cfg: Dictionary = cfg.get("key", {}) as Dictionary
+	var key := DirectionalLight3D.new()
+	key.name = "KeyLight"
+	var key_dir: Vector3 = _vec3(key_cfg.get("dir", null), Vector3(-0.45, -0.78, 0.42)).normalized()
+	key.transform.basis = _dir_basis(key_dir)
+	key.light_color = _col(key_cfg.get("color", "#E4EEF2"), Color("#E4EEF2"))
+	key.light_energy = float(key_cfg.get("energy", 1.0))
+	key.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	key.shadow_enabled = bool(rig_spec.get("shadows", true))
+	key.shadow_blur = clampf(float(key_cfg.get("shadow_blur", 1.2)), 0.2, 4.0)
+	key.shadow_opacity = clampf(float(key_cfg.get("shadow_opacity", 0.8)), 0.2, 1.0)
+	key.shadow_bias = 0.04
+	key.shadow_normal_bias = 1.0
+	key.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	key.directional_shadow_blend_splits = false
+	key.directional_shadow_max_distance = clampf(size.length() * 1.15, 14.0, 42.0)
+	rig.add_child(key)
+	tracked.append({"light": key, "base": key.light_energy, "group": "key"})
+
+	# 2. Fill: cool, soft, shadowless. Keeps dark clothing readable.
+	var fill_cfg: Dictionary = cfg.get("fill", {}) as Dictionary
+	var fill := DirectionalLight3D.new()
+	fill.name = "FillLight"
+	fill.transform.basis = _dir_basis(_vec3(fill_cfg.get("dir", null), Vector3(0.8, -0.36, -0.45)))
+	fill.light_color = _col(fill_cfg.get("color", "#3D5160"), Color("#3D5160"))
+	fill.light_energy = float(fill_cfg.get("energy", 0.2))
+	fill.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	fill.shadow_enabled = false
+	rig.add_child(fill)
+
+	# 3. Rim: aimed from behind the subject toward the camera (retargeted per shot).
+	var rim_cfg: Dictionary = cfg.get("rim", {}) as Dictionary
+	var rim_spot: bool = str(rig_spec.get("rim_mode", "directional")).to_lower() == "spot"
+	var rim: Light3D
+	if rim_spot:
+		var rs := SpotLight3D.new()
+		rs.spot_range = 9.0
+		rs.spot_angle = 34.0
+		rs.spot_angle_attenuation = 0.8
+		rs.spot_attenuation = 1.1
+		rs.shadow_enabled = false
+		rim = rs
+	else:
+		var rd := DirectionalLight3D.new()
+		rd.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+		rd.shadow_enabled = false
+		rim = rd
+	rim.name = "RimLight"
+	rim.transform.basis = _dir_basis(_vec3(rim_cfg.get("dir", null), Vector3(0.27, -0.19, -0.94)))
+	rim.light_color = _col(rim_cfg.get("color", "#8FD0DC"), Color("#8FD0DC"))
+	rim.light_energy = float(rim_cfg.get("energy", 0.45)) * (3.0 if rim_spot else 1.0)
+	rig.add_child(rim)
+	tracked.append({"light": rim, "base": rim.light_energy, "group": "rim"})
+
+	# 4. Practicals: only at architectural fixture positions.
+	var practical_root := Node3D.new()
+	practical_root.name = "PracticalLights"
+	rig.add_child(practical_root)
+	var practicals: Array = []
+	var max_prac: int = clampi(int(rig_spec.get("max_practicals", CINEMATIC_MAX_PRACTICALS)), 0, 6)
+	var practical_gain: float = clampf(float(rig_spec.get("practical_gain", 3.5)), 0.5, 10.0)
+	var accent_normal: Color = _bible_color(style_bible, "accent_normal", "#44C8E2")
+	var accent_alert: Color = _bible_color(style_bible, "accent_alert", "#EF4237")
+	var fixtures: Array = rig_spec.get("practicals", []) as Array if rig_spec.get("practicals", []) is Array else []
+	var made := 0
+	for i in range(fixtures.size()):
+		if made >= max_prac:
+			break
+		if not fixtures[i] is Dictionary:
+			continue
+		var fx: Dictionary = fixtures[i] as Dictionary
+		var defaults: Dictionary = _fixture_defaults(cfg, made)
+		var fx_id: String = str(fx.get("id", "fx_%d" % i))
+		var role: String = str(fx.get("role", "normal"))
+		var fx_color: Color = _col(fx.get("color", defaults.get("color", "#C6D6DC")), Color("#C6D6DC"))
+		if role == "state":
+			fx_color = accent_normal
+		elif role == "alert":
+			fx_color = accent_alert
+		# Preset energies are relative levels; omni/spot units need a gain to read as real room fixtures.
+		var fx_energy: float = float(fx.get("energy", defaults.get("energy", 0.5))) * practical_gain
+		var fx_pos: Vector3 = _vec3(fx.get("pos", fx.get("position", null)), Vector3(center.x, room_max.y - 0.35, center.z))
+		var fx_range: float = float(fx.get("range", 5.5))
+		var spot: bool = str(fx.get("kind", "omni")).to_lower() == "spot"
+		var plight: Light3D
+		if spot:
+			var sp := SpotLight3D.new()
+			sp.spot_range = fx_range
+			sp.spot_angle = float(fx.get("angle", 52.0))
+			sp.spot_angle_attenuation = 0.7
+			sp.spot_attenuation = 1.6
+			sp.transform.basis = _dir_basis(_vec3(fx.get("dir", null), Vector3(0.0, -1.0, 0.0)))
+			plight = sp
+		else:
+			var om := OmniLight3D.new()
+			om.omni_range = fx_range
+			om.omni_attenuation = float(fx.get("attenuation", 1.5))
+			plight = om
+		plight.name = "Practical_%s" % fx_id
+		plight.position = fx_pos
+		plight.light_color = fx_color
+		plight.light_energy = fx_energy
+		plight.shadow_enabled = bool(fx.get("shadow", false))
+		practical_root.add_child(plight)
+		tracked.append({"light": plight, "base": fx_energy, "group": "overhead"})
+		practicals.append({"id": fx_id, "light": plight, "base_energy": fx_energy, "base_color": fx_color, "role": role})
+		made += 1
+
+	# 5. Background light: sculpts depth behind the subject.
+	var bg_cfg: Dictionary = cfg.get("background_light", {}) as Dictionary
+	var bg := SpotLight3D.new()
+	bg.name = "BackgroundLight"
+	bg.spot_range = 11.0
+	bg.spot_angle = 42.0
+	bg.spot_angle_attenuation = 0.75
+	bg.spot_attenuation = 1.15
+	bg.shadow_enabled = false
+	bg.light_color = _col(bg_cfg.get("color", "#2A3A48"), Color("#2A3A48"))
+	bg.light_energy = float(bg_cfg.get("energy", 0.25)) * 3.0
+	rig.add_child(bg)
+
+	# 6. Accent: highlights the hero prop / anomaly device / story beat.
+	var ac_cfg: Dictionary = cfg.get("accent_light", {}) as Dictionary
+	var accent := SpotLight3D.new()
+	accent.name = "AccentLight"
+	accent.spot_range = 7.0
+	accent.spot_angle = 24.0
+	accent.spot_angle_attenuation = 0.6
+	accent.spot_attenuation = 1.3
+	accent.shadow_enabled = bool(ac_cfg.get("shadow", false))
+	accent.light_color = _col(ac_cfg.get("color", "#44C8E2"), Color("#44C8E2"))
+	accent.light_energy = 0.0
+	accent.visible = false
+	rig.add_child(accent)
+
+	# Soft face-exposure fill driven by update_subject_fill(); starts dark and never becomes a wash.
+	var face_fill := OmniLight3D.new()
+	face_fill.name = "CharacterFaceFill"
+	face_fill.position = Vector3(center.x, 1.75, center.z)
+	face_fill.omni_range = 2.6
+	face_fill.omni_attenuation = 1.5
+	face_fill.light_color = Color("#D5E0E6")
+	face_fill.light_energy = 0.0
+	face_fill.shadow_enabled = false
+	rig.add_child(face_fill)
+	rig.set_meta("char_face_fill", face_fill)
+
+	rig.set_meta("shot_rig", true)
+	rig.set_meta("profile_name", preset_id)
+	rig.set_meta("preset_id", preset_id)
+	rig.set_meta("world_env", world)
+	rig.set_meta("tracked_lights", tracked)
+	rig.set_meta("dynamic_lights", [])
+	rig.set_meta("practicals", practicals)
+	rig.set_meta("rig_overrides", overrides)
+	rig.set_meta("key_dir", key_dir)
+	rig.set_meta("room_min", room_min)
+	rig.set_meta("room_max", room_max)
+	rig.set_meta("accent_normal", accent_normal)
+	rig.set_meta("accent_alert", accent_alert)
+	rig.set_meta("alert_active", false)
+	rig.set_meta("array_lock_held", false)
+	if rig_spec.get("accent_target", null) is Array:
+		rig.set_meta("accent_target", rig_spec["accent_target"])
+	rig.set_meta("rim_spot", rim_spot)
+
+	var targets: Dictionary = _compute_shot_targets(rig, cfg, rig_spec)
+	_commit_targets(rig, targets)
+	return rig
+
+
+## Resolves the per-light target state for the given cfg + context (subject / camera / accent target).
+static func _compute_shot_targets(rig: Node3D, cfg: Dictionary, ctx: Dictionary) -> Dictionary:
+	var room_min: Vector3 = rig.get_meta("room_min", Vector3(-7.0, 0.0, -5.0)) as Vector3
+	var room_max: Vector3 = rig.get_meta("room_max", Vector3(7.0, 3.4, 5.0)) as Vector3
+	var center: Vector3 = (room_min + room_max) * 0.5
+	var key_cfg: Dictionary = cfg.get("key", {}) as Dictionary
+	var fill_cfg: Dictionary = cfg.get("fill", {}) as Dictionary
+	var rim_cfg: Dictionary = cfg.get("rim", {}) as Dictionary
+	var preset_id: String = str(cfg.get("preset_id", rig.get_meta("preset_id", ""))).to_lower()
+	var shot_kind: String = str(ctx.get("shot_type", "")).to_lower()
+	var drama_close: bool = preset_id == "high_contrast_drama" and shot_kind in ["close_up", "closeup", "extreme_close_up", "reaction"]
+	if drama_close:
+		# JSON presets still carry the old 1.45 key. Keep the face sculpted, but do not
+		# crush fill / ambient / background below the cinematic shadow floor. Those three
+		# stay inside [0.16, 0.25] so corridor walls hold blue-slate instead of #000000.
+		cfg = cfg.duplicate(true)
+		key_cfg = (cfg.get("key", {}) as Dictionary).duplicate(true)
+		key_cfg["energy"] = minf(float(key_cfg.get("energy", 1.0)), 0.98)
+		cfg["key"] = key_cfg
+		rim_cfg = (cfg.get("rim", {}) as Dictionary).duplicate(true)
+		rim_cfg["energy"] = minf(float(rim_cfg.get("energy", 0.45)), 0.55)
+		cfg["rim"] = rim_cfg
+		fill_cfg = (cfg.get("fill", {}) as Dictionary).duplicate(true)
+		fill_cfg["energy"] = clampf(float(fill_cfg.get("energy", 0.20)), 0.16, 0.25)
+		cfg["fill"] = fill_cfg
+		var amb_cfg: Dictionary = (cfg.get("ambient", {}) as Dictionary).duplicate(true)
+		amb_cfg["energy"] = clampf(float(amb_cfg.get("energy", 0.20)), 0.16, 0.25)
+		cfg["ambient"] = amb_cfg
+		var bg_close: Dictionary = (cfg.get("background_light", {}) as Dictionary).duplicate(true)
+		bg_close["energy"] = clampf(float(bg_close.get("energy", 0.22)), 0.16, 0.25)
+		cfg["background_light"] = bg_close
+		var tone: Dictionary = (cfg.get("tonemap", {}) as Dictionary).duplicate(true)
+		tone["exposure"] = clampf(float(tone.get("exposure", 0.90)), 0.84, 1.25)
+		cfg["tonemap"] = tone
+	var bg_cfg: Dictionary = cfg.get("background_light", {}) as Dictionary
+	var ac_cfg: Dictionary = cfg.get("accent_light", {}) as Dictionary
+
+	var has_subject: bool = ctx.get("subject", null) is Array or ctx.get("subject_pos", null) is Array
+	var subject: Vector3 = _vec3(ctx.get("subject", ctx.get("subject_pos", null)), Vector3(center.x, 1.3, center.z))
+	var has_cam: bool = ctx.get("camera", null) is Array or ctx.get("camera_pos", null) is Array
+	var cam: Vector3 = _vec3(ctx.get("camera", ctx.get("camera_pos", null)), subject + Vector3(0.0, 0.2, 4.0))
+	var to_cam_h: Vector3 = Vector3(cam.x - subject.x, 0.0, cam.z - subject.z)
+	var cam_dir_ok: bool = has_subject and has_cam and to_cam_h.length() > 0.2
+	var view_h: Vector3 = (-to_cam_h).normalized() if cam_dir_ok else Vector3(0.0, 0.0, -1.0)
+
+	var lights: Dictionary = {}
+
+	# Key: locked direction unless the scene explicitly unlocks it.
+	var key_dir: Vector3 = rig.get_meta("key_dir", Vector3(-0.45, -0.78, 0.42)) as Vector3
+	if bool(ctx.get("key_unlock", false)) and key_cfg.get("dir", null) is Array:
+		key_dir = _vec3(key_cfg.get("dir", null), key_dir).normalized()
+		rig.set_meta("key_dir", key_dir)
+	lights["KeyLight"] = _make_state(
+		_col(key_cfg.get("color", "#E4EEF2"), Color("#E4EEF2")),
+		float(key_cfg.get("energy", 1.0)), key_dir, Vector3.ZERO
+	)
+
+	var fill_dir: Vector3 = _vec3(fill_cfg.get("dir", null), Vector3(0.8, -0.36, -0.45)).normalized()
+	if cam_dir_ok:
+		# Fill leans toward the camera axis so the lens always sees some form on the shadow side.
+		var cam_fill: Vector3 = Vector3(view_h.x, -0.25, view_h.z).normalized()
+		fill_dir = fill_dir.lerp(cam_fill, clampf(float(ctx.get("fill_follow", 0.55)), 0.0, 1.0)).normalized()
+	lights["FillLight"] = _make_state(
+		_col(fill_cfg.get("color", "#3D5160"), Color("#3D5160")),
+		float(fill_cfg.get("energy", 0.2)), fill_dir, Vector3.ZERO
+	)
+
+	# Rim: from behind the subject toward the camera, tilted slightly downward.
+	var rim_dir: Vector3 = _vec3(rim_cfg.get("dir", null), Vector3(0.27, -0.19, -0.94)).normalized()
+	if cam_dir_ok:
+		var toward_cam: Vector3 = Vector3(to_cam_h.x, 0.0, to_cam_h.z).normalized()
+		var cam_rim: Vector3 = Vector3(toward_cam.x, -0.2, toward_cam.z).normalized()
+		rim_dir = rim_dir.lerp(cam_rim, clampf(float(ctx.get("rim_follow", 0.78)), 0.0, 1.0)).normalized()
+	var rim_energy: float = float(rim_cfg.get("energy", 0.45))
+	var rim_pos: Vector3 = Vector3.ZERO
+	var rim_range: float = 0.0
+	var rim_angle: float = 0.0
+	if bool(rig.get_meta("rim_spot", false)):
+		rim_pos = subject - Vector3(rim_dir.x, 0.0, rim_dir.z).normalized() * 2.6 + Vector3(0.0, 1.5, 0.0)
+		rim_dir = ((subject + Vector3(0.0, 0.2, 0.0)) - rim_pos).normalized()
+		rim_energy *= 3.0
+		rim_range = 9.0
+		rim_angle = 34.0
+	lights["RimLight"] = _make_state(_col(rim_cfg.get("color", "#8FD0DC"), Color("#8FD0DC")), rim_energy, rim_dir, rim_pos, rim_range, rim_angle)
+
+	# Background: spot behind the subject along the view axis, aimed with the preset direction.
+	var bg_dir: Vector3 = _vec3(bg_cfg.get("dir", null), Vector3(0.0, -0.15, -0.99)).normalized()
+	var bg_target: Vector3 = subject + view_h * 3.2
+	bg_target.y = 1.5
+	bg_target = Vector3(
+		clampf(bg_target.x, room_min.x + 0.4, room_max.x - 0.4),
+		bg_target.y,
+		clampf(bg_target.z, room_min.z + 0.4, room_max.z - 0.4)
+	)
+	var bg_pos: Vector3 = bg_target - bg_dir * 4.4
+	bg_pos = Vector3(
+		clampf(bg_pos.x, room_min.x + 0.3, room_max.x - 0.3),
+		clampf(bg_pos.y, room_min.y + 0.6, room_max.y - 0.25),
+		clampf(bg_pos.z, room_min.z + 0.3, room_max.z - 0.3)
+	)
+	lights["BackgroundLight"] = _make_state(
+		_col(bg_cfg.get("color", "#2A3A48"), Color("#2A3A48")),
+		float(bg_cfg.get("energy", 0.25)) * 3.0, (bg_target - bg_pos).normalized(), bg_pos, 11.0, 42.0
+	)
+
+	# Accent: only when a hero prop / anomaly target is known.
+	var accent_v: Variant = ctx.get("accent_target", null)
+	if accent_v == null and rig.has_meta("accent_target"):
+		accent_v = rig.get_meta("accent_target")
+	var ac_dir: Vector3 = _vec3(ac_cfg.get("dir", null), Vector3(-0.24, -0.48, 0.84)).normalized()
+	var ac_energy: float = 0.0
+	var ac_pos: Vector3 = Vector3(center.x, room_max.y - 0.5, center.z)
+	if accent_v is Array and (accent_v as Array).size() >= 3:
+		var ac_target: Vector3 = _vec3(accent_v, center)
+		ac_pos = ac_target - ac_dir * 2.6
+		ac_pos = Vector3(
+			clampf(ac_pos.x, room_min.x + 0.3, room_max.x - 0.3),
+			clampf(ac_pos.y, room_min.y + 0.5, room_max.y - 0.25),
+			clampf(ac_pos.z, room_min.z + 0.3, room_max.z - 0.3)
+		)
+		ac_dir = (ac_target - ac_pos).normalized()
+		ac_energy = float(ac_cfg.get("energy", 0.3)) * 4.5
+	lights["AccentLight"] = _make_state(_col(ac_cfg.get("color", "#44C8E2"), Color("#44C8E2")), ac_energy, ac_dir, ac_pos, 7.0, 24.0)
+
+	# Practicals keep their architectural position; only energy / color follow the shot.
+	var scale_all: float = float(ctx.get("practical_scale", 1.0))
+	var per_id: Dictionary = {}
+	var per_v: Variant = ctx.get("practicals", null)
+	if per_v is Dictionary:
+		per_id = per_v as Dictionary
+	elif per_v is Array:
+		for item: Variant in per_v as Array:
+			if item is Dictionary and (item as Dictionary).has("id"):
+				per_id[str((item as Dictionary)["id"])] = item
+	var alert: bool = bool(rig.get_meta("alert_active", false))
+	var a_norm: Color = rig.get_meta("accent_normal", Color("#44C8E2")) as Color
+	var a_alert: Color = rig.get_meta("accent_alert", Color("#EF4237")) as Color
+	for entry_v: Variant in rig.get_meta("practicals", []) as Array:
+		var entry: Dictionary = entry_v as Dictionary
+		var plight: Light3D = entry.get("light", null) as Light3D
+		if plight == null or not is_instance_valid(plight):
+			continue
+		var pid: String = str(entry.get("id", ""))
+		var scale_v: float = scale_all
+		var color_v: Color = entry.get("base_color", Color.WHITE) as Color
+		var p_on := true
+		if per_id.has(pid):
+			var spec_v: Variant = per_id[pid]
+			if spec_v is Dictionary:
+				scale_v *= float((spec_v as Dictionary).get("scale", 1.0))
+				p_on = bool((spec_v as Dictionary).get("enabled", true))
+				if (spec_v as Dictionary).has("color"):
+					color_v = _col((spec_v as Dictionary)["color"], color_v)
+			else:
+				scale_v *= float(spec_v)
+		if str(entry.get("role", "")) == "state":
+			color_v = a_alert if alert else a_norm
+		entry["scale"] = scale_v if p_on else 0.0
+		var p_state: Dictionary = _light_state(plight)
+		p_state["color"] = color_v
+		p_state["energy"] = float(entry.get("base_energy", 0.5)) * scale_v * (1.0 if p_on else 0.0)
+		lights[plight.name] = p_state
+
+	var close_up: bool = str(ctx.get("shot_type", "")).to_lower() in ["close_up", "closeup", "extreme_close_up", "insert"]
+	return {"lights": lights, "env": _env_targets(cfg, close_up)}
+
+
+static func _commit_targets(rig: Node3D, targets: Dictionary) -> void:
+	var lights: Dictionary = targets.get("lights", {}) as Dictionary
+	for name_v: Variant in lights.keys():
+		var node: Node = rig.find_child(str(name_v), true, false)
+		if node is Light3D:
+			_apply_light_state(node as Light3D, lights[name_v] as Dictionary, rig)
+	_apply_env_state(rig, targets.get("env", {}) as Dictionary)
+	rig.set_meta("shot_targets", targets)
+
+
+static func _capture_current(rig: Node3D, target_names: Array) -> Dictionary:
+	var lights: Dictionary = {}
+	for name_v: Variant in target_names:
+		var node: Node = rig.find_child(str(name_v), true, false)
+		if node is Light3D:
+			lights[str(name_v)] = _light_state(node as Light3D)
+	var env_state: Dictionary = {}
+	var env: Environment = _env_of(rig)
+	if env != null:
+		env_state = {
+			"amb_color": env.ambient_light_color,
+			"amb_energy": float(rig.get_meta("base_ambient_energy", env.ambient_light_energy)),
+			"exposure": float(rig.get_meta("base_exposure", env.tonemap_exposure)),
+			"white": env.tonemap_white,
+			"fog_on": bool(rig.get_meta("clear_fog", env.fog_enabled)),
+			"fog_color": env.fog_light_color,
+			"fog_density": env.fog_density,
+			"fog_energy": env.fog_light_energy,
+			"contrast": env.adjustment_contrast,
+			"saturation": env.adjustment_saturation,
+		}
+	return {"lights": lights, "env": env_state}
+
+
+## Applies a per-shot lighting dictionary. `shot_lighting` keys:
+##   preset            : cinematic preset id (default: the rig's scene preset)
+##   key/fill/rim/...  : role overrides (key direction stays locked unless key_unlock = true)
+##   subject, camera   : world points used to aim rim / background behind the subject
+##   accent_target     : world point for the AccentLight (omitted -> accent off)
+##   shot_type         : closeup-like types disable fog unless fog_enabled is explicit
+##   fog_enabled       : explicit fog override; practical_scale / practicals : practical energy scaling
+##   transition_s      : > 0 to blend smoothly (advance with tick_shot_rig); 0 / omitted = cut-synchronized
+static func update_shot_rig(rig: Node3D, shot_lighting: Dictionary) -> void:
+	if rig == null or not is_instance_valid(rig) or not bool(rig.get_meta("shot_rig", false)):
+		return
+	var scene_preset: String = str(rig.get_meta("preset_id", CINEMATIC_DEFAULT_PRESET))
+	var preset_id: String = str(shot_lighting.get("preset", shot_lighting.get("profile", scene_preset))).strip_edges().to_lower()
+	var base_over: Dictionary = {}
+	if preset_id == scene_preset:
+		base_over = rig.get_meta("rig_overrides", {}) as Dictionary
+	var shot_over: Dictionary = shot_lighting.duplicate(true)
+	for ctx_key: String in ["preset", "profile", "subject", "subject_pos", "camera", "camera_pos", "accent_target", "shot_type", "transition_s", "practical_scale", "practicals", "key_unlock", "rim_follow", "fill_follow"]:
+		shot_over.erase(ctx_key)
+	var cfg: Dictionary = get_cinematic_preset(preset_id, _merge_dict(base_over, shot_over))
+	var targets: Dictionary = _compute_shot_targets(rig, cfg, shot_lighting)
+	var duration: float = maxf(float(shot_lighting.get("transition_s", 0.0)), 0.0)
+	var had_prev: bool = rig.has_meta("shot_targets")
+	if duration <= 0.001 or not had_prev:
+		rig.set_meta("shot_blend", null)
+		_commit_targets(rig, targets)
+		return
+	var names: Array = (targets["lights"] as Dictionary).keys()
+	var from_state: Dictionary = _capture_current(rig, names)
+	# Fixed (non-blended) properties switch immediately on the key light.
+	var key_cfg: Dictionary = cfg.get("key", {}) as Dictionary
+	var key_node: Node = rig.find_child("KeyLight", true, false)
+	if key_node is DirectionalLight3D:
+		(key_node as DirectionalLight3D).shadow_blur = clampf(float(key_cfg.get("shadow_blur", 1.2)), 0.2, 4.0)
+		(key_node as DirectionalLight3D).shadow_opacity = clampf(float(key_cfg.get("shadow_opacity", 0.8)), 0.2, 1.0)
+	rig.set_meta("shot_blend", {"from": from_state, "to": targets, "t": 0.0, "dur": duration})
+	rig.set_meta("shot_targets", targets)
+
+
+## Advances a smooth shot-lighting transition started by update_shot_rig(transition_s > 0).
+static func tick_shot_rig(rig: Node3D, delta: float) -> void:
+	if rig == null or not is_instance_valid(rig) or not rig.has_meta("shot_blend"):
+		return
+	var blend_v: Variant = rig.get_meta("shot_blend")
+	if not blend_v is Dictionary:
+		return
+	var blend: Dictionary = blend_v as Dictionary
+	var t: float = float(blend.get("t", 0.0)) + maxf(delta, 0.0)
+	var dur: float = maxf(float(blend.get("dur", 0.5)), 0.001)
+	var raw: float = clampf(t / dur, 0.0, 1.0)
+	var u: float = raw * raw * (3.0 - 2.0 * raw)
+	blend["t"] = t
+	var from_state: Dictionary = blend.get("from", {}) as Dictionary
+	var to_state: Dictionary = blend.get("to", {}) as Dictionary
+	var from_lights: Dictionary = from_state.get("lights", {}) as Dictionary
+	var to_lights: Dictionary = to_state.get("lights", {}) as Dictionary
+	for name_v: Variant in to_lights.keys():
+		var node: Node = rig.find_child(str(name_v), true, false)
+		if not node is Light3D:
+			continue
+		var b_state: Dictionary = to_lights[name_v] as Dictionary
+		var a_state: Dictionary = from_lights.get(name_v, b_state) as Dictionary
+		_apply_light_state(node as Light3D, _blend_state(a_state, b_state, u), rig)
+	_apply_env_state(rig, _blend_env(from_state.get("env", {}) as Dictionary, to_state.get("env", {}) as Dictionary, u))
+	if raw >= 1.0:
+		rig.set_meta("shot_blend", null)
+		_commit_targets(rig, to_state)
+
+
+## Swaps state-driven practicals between accent_normal (#44C8E2) and accent_alert (#EF4237).
+static func set_practical_alert(rig: Node3D, active: bool, pulse: float = 0.0) -> void:
+	if rig == null or not is_instance_valid(rig) or not rig.has_meta("practicals"):
+		return
+	var was_active: bool = bool(rig.get_meta("alert_active", false))
+	rig.set_meta("alert_active", active)
+	if not active and not was_active:
+		return
+	var a_norm: Color = rig.get_meta("accent_normal", Color("#44C8E2")) as Color
+	var a_alert: Color = rig.get_meta("accent_alert", Color("#EF4237")) as Color
+	for entry_v: Variant in rig.get_meta("practicals", []) as Array:
+		var entry: Dictionary = entry_v as Dictionary
+		var light: Light3D = entry.get("light", null) as Light3D
+		if light == null or not is_instance_valid(light):
+			continue
+		if str(entry.get("role", "")) != "state":
+			continue
+		light.light_color = a_alert if active else a_norm
+		var base_e: float = float(entry.get("base_energy", 0.5)) * float(entry.get("scale", 1.0))
+		var energy: float = base_e * (1.0 + 0.9 * clampf(pulse, 0.0, 1.0)) if active else base_e
+		light.light_energy = energy
+		if rig.has_meta("tracked_lights"):
+			for item: Variant in rig.get_meta("tracked_lights") as Array:
+				if item is Dictionary and (item as Dictionary).get("light", null) == light:
+					(item as Dictionary)["base"] = energy
+
+
+## QC helper: names of the six roles actually present and the practical count.
+static func describe_shot_rig(rig: Node3D) -> Dictionary:
+	if rig == null or not rig.has_meta("shot_rig"):
+		return {}
+	var roles: Array[String] = []
+	for role_name: String in ["KeyLight", "FillLight", "RimLight", "PracticalLights", "BackgroundLight", "AccentLight"]:
+		if rig.get_node_or_null(role_name) != null:
+			roles.append(role_name)
+	var env: Environment = _env_of(rig)
+	return {
+		"preset": str(rig.get_meta("preset_id", "")),
+		"roles": roles,
+		"practical_count": (rig.get_meta("practicals", []) as Array).size(),
+		"ambient_energy": env.ambient_light_energy if env != null else 0.0,
+		"fog": env.fog_enabled if env != null else false,
+		"tonemap": "aces" if env != null and env.tonemap_mode == Environment.TONE_MAPPER_ACES else "other",
+	}

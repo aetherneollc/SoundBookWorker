@@ -1,0 +1,90 @@
+{
+  "preset_id": "red_alert",
+  "label": "Red alert",
+  "direction_convention": "Unit vector of light travel. Negative Y points downward, matching godot3d/player/lighting_profiles.gd sun_dir.",
+  "ambient": {
+    "color": "#1A1216",
+    "energy": 0.13
+  },
+  "key": {
+    "color": "#D5DEE6",
+    "energy": 1.05,
+    "dir": [
+      -0.4258,
+      -0.7984,
+      0.4258
+    ],
+    "shadow_blur": 0.9,
+    "shadow_opacity": 0.84
+  },
+  "fill": {
+    "color": "#3A2428",
+    "energy": 0.16,
+    "dir": [
+      0.8381,
+      -0.3492,
+      -0.4191
+    ]
+  },
+  "rim": {
+    "color": "#EF4237",
+    "energy": 0.55,
+    "dir": [
+      0.3249,
+      -0.2166,
+      -0.9206
+    ]
+  },
+  "practical_defaults": [
+    {
+      "id": "alert_beacon",
+      "color": "#EF4237",
+      "energy": 1.05,
+      "purpose": "The red source. It rims and blinks. It does not repaint the walls."
+    },
+    {
+      "id": "status_remain",
+      "color": "#44C8E2",
+      "energy": 0.18,
+      "purpose": "One remaining normal indicator so the alert reads as a change."
+    }
+  ],
+  "background_light": {
+    "color": "#2A181C",
+    "energy": 0.22,
+    "dir": [
+      0.0494,
+      -0.1482,
+      -0.9877
+    ],
+    "purpose": "Far architecture stays blue-black with a red spill, not a red fill."
+  },
+  "accent_light": {
+    "color": "#EF4237",
+    "energy": 0.7,
+    "dir": [
+      0.1735,
+      -0.6361,
+      0.7518
+    ],
+    "purpose": "Hits the alarm, the module, or the face edge. Not the whole costume."
+  },
+  "fog": {
+    "enabled": true,
+    "color": "#2A1418",
+    "density": 0.016,
+    "energy": 0.18
+  },
+  "tonemap": {
+    "mode": "aces",
+    "exposure": 0.88,
+    "white": 5.2
+  },
+  "grade": {
+    "contrast": 1.16,
+    "saturation": 0.9,
+    "temperature": 0.12,
+    "vignette": 0.24
+  },
+  "notes": "Red is the practical and the rim. The key stays cool so the face remains a person. Do not grade the whole frame to #EF4237."
+}

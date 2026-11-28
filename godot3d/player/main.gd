@@ -84,14 +84,35 @@ var _empty_dwell_shot := ""
 var _array_online_latched := false
 var _last_framing: Dictionary = {}
 
+# --- M7 production profile. "baseline" (default) keeps the frozen M6 path: Bay + RetroArtProfile + 1280x720.
+var _production_profile := "baseline"
+var _cinematic := false
+var _style_bible: Dictionary = {}
+var _material_factory: RefCounted
+var _view_size := VIEW_SIZE
+var _lighting_key := ""
+var _still_mode := false
+var _still_last_frame := -1
+var _still_file := ""
+var _vfx_library: Node3D
+var _vfx_plan_stamp := ""
+var _cinematic_face_pending: Dictionary = {}
+var _interaction_reactions: Dictionary = {}
+var _interaction_approaches: Dictionary = {}
+
 var _frame := 0
-var _presented_frame := -1
+var _pending_sample := -1
 var _start_usec := 0
 var _finishing := false
 
 
 func _ready() -> void:
 	set_process(false)
+	# Godot 4.7 still enters the main scene for `--check-only` without `--script`.
+	# Parsing already succeeded; skip the stage boot so a missing STAGE_JSON is not a failure.
+	if _cmdline_has("--check-only"):
+		get_tree().quit(0)
+		return
 	Engine.max_fps = 0
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	if not _read_configuration():
@@ -112,27 +133,38 @@ func _ready() -> void:
 	])
 
 
+func _cmdline_has(flag: String) -> bool:
+	for arg: String in OS.get_cmdline_args():
+		if arg == flag:
+			return true
+	for arg: String in OS.get_cmdline_user_args():
+		if arg == flag:
+			return true
+	return false
+
+
 func _process(_delta: float) -> void:
+	# One timeline frame per engine tick. Do not wait on frame_post_draw:
+	# a single missed signal used to leave the viewport unchanged while
+	# --quit-after kept writing that frame for the rest of the movie.
 	if _finishing:
 		return
-	if _frame >= _total_frames and _presented_frame < 0:
+	if _frame >= _total_frames or (_still_mode and _frame > _still_last_frame and _pending_sample < 0):
 		_finishing = true
 		_finish()
 		return
-	if _presented_frame >= 0:
-		return
 	_apply_frame(_frame)
-	_presented_frame = _frame
+	if _sample_frame_set.has(_frame):
+		_pending_sample = _frame
 	_frame += 1
 
 
 func _on_frame_post_draw() -> void:
-	if _presented_frame < 0 or _finishing:
+	if _pending_sample < 0 or _finishing:
 		return
-	var completed_frame: int = _presented_frame
-	_presented_frame = -1
-	if _sample_frame_set.has(completed_frame):
-		_capture_sample(completed_frame)
+	var completed_frame: int = _pending_sample
+	_pending_sample = -1
+	_capture_sample(completed_frame)
 
 
 # -------------------------------------------------------- configuration
@@ -169,9 +201,20 @@ func _read_configuration() -> bool:
 	if int(_stage_data.get("version", 0)) != 1 or str(_stage_data.get("renderer", "")) != "godot3d":
 		push_error("Stage3D: expected a version 1 godot3d stage")
 		return false
-	if int(_stage_data.get("width", 0)) != 1280 or int(_stage_data.get("height", 0)) != 720:
-		push_error("Stage3D: stage size must be 1280x720")
-		return false
+	_production_profile = str(_stage_data.get("production_profile", "baseline")).strip_edges().to_lower()
+	_cinematic = _production_profile == "cinematic"
+	if not _cinematic:
+		_production_profile = "baseline"
+		if int(_stage_data.get("width", 0)) != 1280 or int(_stage_data.get("height", 0)) != 720:
+			push_error("Stage3D: stage size must be 1280x720")
+			return false
+	else:
+		var sw: int = int(_stage_data.get("width", 1280))
+		var sh: int = int(_stage_data.get("height", 720))
+		if not ((sw == 640 and sh == 360) or (sw == 1280 and sh == 720) or (sw == 1920 and sh == 1080)):
+			push_error("Stage3D: cinematic stage size must be 640x360, 1280x720 or 1920x1080 (got %dx%d)" % [sw, sh])
+			return false
+		_view_size = Vector2(float(sw), float(sh))
 	_fps = clampi(int(_stage_data.get("fps", 24)), 1, 240)
 	_total_frames = int(_stage_data.get("total_frames", 0))
 	if _total_frames <= 0:
@@ -181,6 +224,11 @@ func _read_configuration() -> bool:
 	_captions = _dict_array(_stage_data.get("captions", []))
 	_speech = _dict_array(_stage_data.get("speech", []))
 	_base_dir = _stage_json_path.get_base_dir()
+	if _cinematic:
+		if not _setup_still_output():
+			return false
+		_style_bible = _load_style_bible()
+		_apply_stage_resolution()
 	return true
 
 
@@ -189,13 +237,20 @@ func _read_configuration() -> bool:
 
 func _build_runtime() -> bool:
 	_character_script = load("res://player/character3d.gd") as Script
-	var bay_script := load("res://player/bay.gd") as Script
+	var bay_script: Script = null
+	if _cinematic:
+		bay_script = _prepare_cinematic_set_script()
+	else:
+		bay_script = load("res://player/bay.gd") as Script
 	if _character_script == null or bay_script == null:
 		push_error("Stage3D: player scripts could not be loaded")
 		return false
 
 	_bay = bay_script.new() as Node3D
 	_bay.name = "SceneSet"
+	if _cinematic:
+		# CinematicSetAssembler takes the style bible + shared CinematicMaterialFactory before build().
+		_bay.call("configure", _style_bible, _material_factory)
 	add_child(_bay)
 	var set_cfg: Dictionary = _stage_data.get("set", {}) as Dictionary if _stage_data.get("set", {}) is Dictionary else {}
 	var resolved_set: Dictionary = _resolve_paths(set_cfg) as Dictionary
@@ -203,9 +258,16 @@ func _build_runtime() -> bool:
 		resolved_set["lighting_profile"] = _stage_data["lighting_profile"]
 	if _stage_data.has("scene_type") and not resolved_set.has("scene_type"):
 		resolved_set["scene_type"] = _stage_data["scene_type"]
-	_art_profile = _stage_art_profile()
-	if bool(_art_profile.get("enabled", false)) or _stage_data.has("art_profile"):
-		resolved_set["art_profile"] = _stage_data.get("art_profile", _art_profile)
+	if _cinematic:
+		# M7: RetroArtProfile is never resolved, attached or applied.
+		_art_profile = {}
+		if not resolved_set.has("modules") and _stage_data.has("set_modules"):
+			resolved_set["modules"] = _resolve_paths(_stage_data["set_modules"])
+		resolved_set["style_bible"] = _style_bible
+	else:
+		_art_profile = _stage_art_profile()
+		if bool(_art_profile.get("enabled", false)) or _stage_data.has("art_profile"):
+			resolved_set["art_profile"] = _stage_data.get("art_profile", _art_profile)
 	_bay.call("build", resolved_set, _character_script)
 	_perf_controller = PerformanceControllerScript.new()
 	_event_controller = SceneEventControllerScript.new()
@@ -242,17 +304,482 @@ func _build_runtime() -> bool:
 				actor.call("set_dramatic_actions", spec["dramatic_actions"])
 			if bool(_art_profile.get("enabled", false)):
 				actor.call("apply_retro_material_finish", _art_profile)
+			if _cinematic and _material_factory != null:
+				# Soft pass: lift crushed darks, cap skin specular, keep skinning / BlendShapes untouched.
+				_material_factory.call("normalize_root", actor, "fabric", {"soft": true})
 			_actors[actor_id] = actor
 			_actor_specs[actor_id] = spec
 			_actor_state[actor_id] = {"yaw": NAN}
 
 	_build_props()
 	_build_rover()
+	if _cinematic and _material_factory != null:
+		# Imported prop / rover GLBs: scripts keep emissive material references, so those are recolored in place.
+		var env_opts := {"inplace_emissive": true, "tint_strength": 0.3}
+		_material_factory.call("normalize_root", _prop_system, "painted_metal", env_opts)
+		if _rover != null:
+			_material_factory.call("normalize_root", _rover, "painted_metal", {"inplace_emissive": true, "soft": true})
 	_load_font()
 	_build_captions()
-	if bool(_art_profile.get("enabled", false)):
+	if not _cinematic and bool(_art_profile.get("enabled", false)):
 		RetroArtScript.attach_post_fx(self, _art_profile)
+	if _cinematic:
+		_attach_cinematic_vfx()
 	return true
+
+
+# ------------------------------------------------- M7 cinematic profile helpers
+# Everything below is only reached when production_profile == "cinematic".
+
+
+func _prepare_cinematic_set_script() -> Script:
+	var factory_script := load("res://player/cinematic/material_factory.gd") as GDScript
+	var assembler_script := load("res://player/cinematic/set_assembler.gd") as Script
+	if factory_script == null or assembler_script == null:
+		return null
+	_material_factory = factory_script.new(_style_bible) as RefCounted
+	return assembler_script
+
+
+func _load_style_bible() -> Dictionary:
+	var raw: Variant = _stage_data.get("style_bible", null)
+	if raw is Dictionary and not (raw as Dictionary).is_empty():
+		return (raw as Dictionary).duplicate(true)
+	var candidates: Array[String] = []
+	if raw is String and str(raw) != "":
+		var named: String = str(raw)
+		candidates.append(named if named.ends_with(".json") else "configs/styles/%s.json" % named)
+	candidates.append("configs/styles/cinematic_scifi.json")
+	for rel: String in candidates:
+		var path: String = _resolve_input_path(rel)
+		if path != "" and FileAccess.file_exists(path):
+			var parser := JSON.new()
+			if parser.parse(FileAccess.get_file_as_string(path)) == OK and parser.data is Dictionary:
+				return parser.data as Dictionary
+	return {}
+
+
+func _apply_stage_resolution() -> void:
+	var size_i := Vector2i(int(_view_size.x), int(_view_size.y))
+	if size_i == Vector2i(1280, 720) or size_i.x <= 0:
+		return
+	var window: Window = get_window()
+	if window != null:
+		window.size = size_i
+	DisplayServer.window_set_size(size_i)
+
+
+## STAGE_STILL_OUT (dir, or a single .png path) or `sample_frames` on a 1-3 frame stage renders lossless PNG
+## stills straight from the viewport (no AVI compression) and exits right after the last requested frame.
+func _setup_still_output() -> bool:
+	var still_env: String = OS.get_environment("STAGE_STILL_OUT").strip_edges()
+	var stage_frames: Array[int] = []
+	var sf_v: Variant = _stage_data.get("sample_frames", null)
+	if sf_v is Array:
+		for item: Variant in sf_v as Array:
+			stage_frames.append(int(item))
+	var stage_still: bool = not stage_frames.is_empty() and _total_frames_hint() <= 3
+	if still_env == "" and not stage_still:
+		return true
+	_still_mode = true
+	if _sample_frames.is_empty():
+		var frames: Array[int] = []
+		if not stage_frames.is_empty():
+			frames = stage_frames
+		elif _total_frames_hint() <= 3:
+			for i in range(maxi(_total_frames_hint(), 1)):
+				frames.append(i)
+		else:
+			frames.append(0)
+		_sample_frames.clear()
+		_sample_frame_set.clear()
+		for f: int in frames:
+			if f >= 0 and not _sample_frame_set.has(f):
+				_sample_frames.append(f)
+				_sample_frame_set[f] = true
+		_sample_frames.sort()
+	if _sample_frames.is_empty():
+		_sample_frames.append(0)
+		_sample_frame_set[0] = true
+	_still_last_frame = _sample_frames[_sample_frames.size() - 1]
+	var target: String = _resolve_output_path(still_env) if still_env != "" else _sample_dir
+	if target == "":
+		target = ProjectSettings.globalize_path("user://stage_samples")
+	if target.to_lower().ends_with(".png"):
+		if _sample_frames.size() == 1:
+			_still_file = target
+		target = target.get_base_dir()
+	_sample_dir = target
+	if not _ensure_directory(_sample_dir):
+		push_error("Stage3D: still output directory could not be created: %s" % _sample_dir)
+		return false
+	return true
+
+
+func _total_frames_hint() -> int:
+	return int(_stage_data.get("total_frames", 0))
+
+
+## Physical lens: vertical FOV = 2 * atan(sensor_h / (2 * focal)). Falls back to `fallback` when focal_length_mm <= 0.
+func _lens_fov(src: Dictionary, fallback: float, shot: Dictionary) -> float:
+	var focal: float = float(src.get("focal_length_mm", shot.get("focal_length_mm", 0.0)))
+	if focal <= 0.0:
+		return fallback
+	var camera_rules: Dictionary = _style_bible.get("camera_rules", {}) as Dictionary if _style_bible.get("camera_rules", {}) is Dictionary else {}
+	var stage_sensor_w: float = float(_stage_data.get("camera_sensor_width_mm", camera_rules.get("sensor_width_mm", 36.0)))
+	var sensor_w: float = float(src.get("sensor_width_mm", shot.get("sensor_width_mm", stage_sensor_w)))
+	var sensor_h: float = float(src.get("sensor_height_mm", shot.get("sensor_height_mm", _stage_data.get("camera_sensor_height_mm", 0.0))))
+	if sensor_h <= 0.0:
+		sensor_h = sensor_w * _view_size.y / _view_size.x
+	return 2.0 * rad_to_deg(atan(sensor_h / (2.0 * focal)))
+
+
+func _cut_fov_to(cut: Dictionary, fov: float, shot: Dictionary) -> float:
+	var fov_to: float = float(cut.get("fov_to", fov))
+	if _cinematic and float(cut.get("focal_length_to_mm", 0.0)) > 0.0:
+		var probe: Dictionary = {"focal_length_mm": float(cut["focal_length_to_mm"])}
+		if cut.has("sensor_width_mm"):
+			probe["sensor_width_mm"] = cut["sensor_width_mm"]
+		if cut.has("sensor_height_mm"):
+			probe["sensor_height_mm"] = cut["sensor_height_mm"]
+		fov_to = _lens_fov(probe, fov_to, shot)
+	return fov_to
+
+
+func _resolve_shot_lighting(shot: Dictionary) -> Dictionary:
+	var spec: Dictionary = {}
+	var direct: Variant = shot.get("shot_lighting", shot.get("lighting", null))
+	if direct is Dictionary:
+		spec = (direct as Dictionary).duplicate(true)
+	elif direct is String and str(direct) != "":
+		spec = {"preset": str(direct)}
+	if spec.is_empty():
+		var sid: String = str(shot.get("id", shot.get("beat_id", "")))
+		var table: Variant = _stage_data.get("shot_lighting", null)
+		var found: Variant = null
+		if table is Dictionary:
+			var tdict: Dictionary = table as Dictionary
+			if tdict.has(sid):
+				found = tdict[sid]
+			elif tdict.get("shots", null) is Dictionary and (tdict["shots"] as Dictionary).has(sid):
+				found = (tdict["shots"] as Dictionary)[sid]
+			elif tdict.has("default"):
+				found = tdict["default"]
+		elif table is Array:
+			for item: Variant in table as Array:
+				if item is Dictionary and str((item as Dictionary).get("shot_id", (item as Dictionary).get("id", ""))) == sid:
+					found = item
+					break
+		if found is Dictionary:
+			spec = (found as Dictionary).duplicate(true)
+		elif found is String:
+			spec = {"preset": str(found)}
+	if shot.has("lighting_preset") and not spec.has("preset"):
+		spec["preset"] = str(shot["lighting_preset"])
+	return spec
+
+
+func _update_cinematic_lighting(shot: Dictionary, dt: float) -> void:
+	var rig: Node3D = _bay.get("_lighting_rig") as Node3D if _bay != null else null
+	if rig == null:
+		return
+	# Cut-synchronized: re-aim the rig whenever the shot or its camera cut changes.
+	var key: String = _active_cut_key if _active_cut_key != "" else str(shot.get("id", ""))
+	if key != _lighting_key:
+		_lighting_key = key
+		var spec: Dictionary = _resolve_shot_lighting(shot)
+		var cam_pos: Vector3 = _camera_state.get("pos", _camera.global_position) as Vector3
+		var look: Vector3 = _camera_state.get("look", Vector3.ZERO) as Vector3
+		var subject: Vector3 = look
+		var subj_id: String = str(shot.get("primary_subject", shot.get("subject", shot.get("speaker", ""))))
+		if subj_id != "" and _actors.has(subj_id):
+			var act: Node3D = _actors[subj_id]
+			var h: float = float(act.get("height_m")) if act.get("height_m") != null else 1.7
+			subject = act.position + Vector3(0.0, h * 0.85, 0.0)
+		if not spec.has("subject"):
+			spec["subject"] = [subject.x, subject.y, subject.z]
+		if not spec.has("camera"):
+			spec["camera"] = [cam_pos.x, cam_pos.y, cam_pos.z]
+		if not spec.has("shot_type"):
+			spec["shot_type"] = str(shot.get("type", shot.get("shot_type", "")))
+		var ev_subject: Variant = shot.get("event_subject", null)
+		if not spec.has("accent_target") and ev_subject is Dictionary and (ev_subject as Dictionary).get("position", null) is Array:
+			spec["accent_target"] = (ev_subject as Dictionary)["position"]
+		LightingProfileScript.update_shot_rig(rig, spec)
+		if _bay.has_method("set_shot_alert"):
+			var preset_id: String = str(spec.get("preset", rig.get_meta("preset_id", ""))).to_lower()
+			_bay.call("set_shot_alert", preset_id == "red_alert" or bool(spec.get("alert", false)))
+	LightingProfileScript.tick_shot_rig(rig, dt)
+
+
+## Present only when the stage carries vfx_events or set.vfx. Baseline never calls this.
+func _attach_cinematic_vfx() -> void:
+	if not _cinematic or not _cinematic_vfx_requested():
+		return
+	var script := load("res://player/cinematic/vfx_library.gd") as Script
+	if script == null:
+		push_error("Stage3D: cinematic VFX library could not be loaded")
+		return
+	var lib := script.new() as Node3D
+	if lib == null:
+		push_error("Stage3D: cinematic VFX library could not be created")
+		return
+	lib.name = "CinematicVfxLibrary"
+	add_child(lib)
+	# The timeline clock calls advance(). Leaving _process on would step flicker twice.
+	lib.set_process(false)
+	_vfx_library = lib
+	_place_cinematic_vfx({})
+
+
+func _cinematic_vfx_requested() -> bool:
+	if not _vfx_event_items().is_empty():
+		return true
+	return not _set_vfx_payload().is_empty()
+
+
+func _vfx_event_items() -> Array:
+	var raw: Variant = _stage_data.get("vfx_events", null)
+	if raw is Array:
+		return raw as Array
+	if raw is Dictionary and not (raw as Dictionary).is_empty():
+		return [raw]
+	return []
+
+
+func _set_vfx_payload() -> Dictionary:
+	var set_v: Variant = _stage_data.get("set", {})
+	if not (set_v is Dictionary):
+		return {}
+	var vfx: Variant = (set_v as Dictionary).get("vfx", null)
+	if vfx is Dictionary and not (vfx as Dictionary).is_empty():
+		return vfx as Dictionary
+	if vfx is Array and not (vfx as Array).is_empty():
+		return {"events": vfx}
+	if vfx is String and str(vfx).strip_edges() != "":
+		return {"equipment_state": str(vfx).strip_edges().to_lower()}
+	return {}
+
+
+func _update_cinematic_vfx(frame_index: int, dt: float) -> void:
+	if _vfx_library == null:
+		return
+	var plan: Dictionary = _vfx_plan_for_frame(frame_index)
+	_place_cinematic_vfx(plan)
+	var stamp := _vfx_plan_stamp_for(plan)
+	if stamp != _vfx_plan_stamp:
+		_vfx_plan_stamp = stamp
+		_vfx_library.call("apply_plan", plan)
+	_apply_cinematic_vfx_fog(plan)
+	_vfx_library.call("advance", dt)
+
+
+func _vfx_plan_for_frame(frame_index: int) -> Dictionary:
+	var event: Dictionary = _active_vfx_event(frame_index)
+	if not event.is_empty():
+		return _coerce_vfx_plan(event, frame_index)
+	var set_vfx: Dictionary = _set_vfx_payload()
+	if not set_vfx.is_empty():
+		return _coerce_vfx_plan(set_vfx, frame_index)
+	return {"equipment_state": "normal", "frame": frame_index, "effects": {}}
+
+
+func _active_vfx_event(frame_index: int) -> Dictionary:
+	var best: Dictionary = {}
+	var best_from := -999999
+	for item: Variant in _vfx_event_items():
+		if not (item is Dictionary):
+			continue
+		var ev: Dictionary = item as Dictionary
+		var start_f: int = int(ev.get("from", ev.get("start_frame", ev.get("frame", 0))))
+		var has_end: bool = ev.has("to") or ev.has("end_frame")
+		var end_f: int = int(ev.get("to", ev.get("end_frame", start_f + 1)))
+		if frame_index < start_f:
+			continue
+		if has_end and frame_index >= end_f:
+			continue
+		if start_f >= best_from:
+			best = ev
+			best_from = start_f
+	return best
+
+
+func _coerce_vfx_plan(raw: Dictionary, frame_index: int) -> Dictionary:
+	var source: Dictionary = raw.duplicate(true)
+	if raw.get("plan", null) is Dictionary:
+		source = (raw["plan"] as Dictionary).duplicate(true)
+	elif raw.get("vfx", null) is Dictionary and not raw.has("effects") and not raw.has("equipment_state") and not raw.has("cue"):
+		source = (raw["vfx"] as Dictionary).duplicate(true)
+	if source.has("effects") or source.has("cue") or source.has("equipment_state"):
+		if not source.has("frame"):
+			source["frame"] = frame_index
+		if not source.has("equipment_state"):
+			var named := str(source.get("state", raw.get("equipment_state", raw.get("state", "normal")))).strip_edges().to_lower()
+			source["equipment_state"] = named if named != "" else "normal"
+		if not (source.get("effects", null) is Dictionary):
+			source["effects"] = {}
+		return source
+	var effects: Dictionary = {}
+	var effect_keys: Array[String] = ["air_dust", "low_fog", "contact_sparks", "smoke_steam", "rain_snow", "energy_arc", "light_flicker", "dynamic_screen", "mechanical_motion"]
+	for key: String in effect_keys:
+		if source.get(key, null) is Dictionary:
+			effects[key] = source[key]
+	if not effects.is_empty():
+		var bag_state := str(source.get("equipment_state", source.get("state", raw.get("state", "normal")))).strip_edges().to_lower()
+		return {
+			"equipment_state": bag_state if bag_state != "" else "normal",
+			"frame": frame_index,
+			"effects": effects,
+		}
+	var state_only := str(source.get("equipment_state", source.get("state", "normal"))).strip_edges().to_lower()
+	return {
+		"equipment_state": state_only if state_only != "" else "normal",
+		"frame": frame_index,
+		"effects": {},
+	}
+
+
+func _vfx_plan_stamp_for(plan: Dictionary) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	parts.append(str(plan.get("equipment_state", "")))
+	parts.append(str(plan.get("shot_id", plan.get("frame", 0))))
+	var effects: Dictionary = {}
+	if plan.get("effects", null) is Dictionary:
+		effects = plan["effects"] as Dictionary
+	var keys: Array = effects.keys()
+	keys.sort()
+	for key_v: Variant in keys:
+		var spec: Variant = effects[key_v]
+		if spec is Dictionary:
+			var row: Dictionary = spec as Dictionary
+			parts.append("%s:%s:%s" % [str(key_v), str(row.get("enabled", false)), str(row.get("amount", 0))])
+		else:
+			parts.append("%s:%s" % [str(key_v), str(spec)])
+	return "|".join(parts)
+
+
+func _place_cinematic_vfx(plan: Dictionary) -> void:
+	if _vfx_library == null:
+		return
+	var hinted: Variant = plan.get("position", plan.get("pos", null))
+	if hinted is Array:
+		_vfx_library.position = _vec3(hinted, _vfx_library.position)
+		return
+	if _vfx_library.position != Vector3.ZERO:
+		return
+	var set_v: Variant = _stage_data.get("set", {})
+	if not (set_v is Dictionary):
+		return
+	var anchors: Variant = (set_v as Dictionary).get("anchors", {})
+	if not (anchors is Dictionary):
+		return
+	for anchor_id: String in ["hero_activity", "dialogue_mark", "workstation_operator"]:
+		var anchor: Variant = (anchors as Dictionary).get(anchor_id, null)
+		if anchor is Dictionary and (anchor as Dictionary).get("pos", null) is Array:
+			var pos: Vector3 = _vec3((anchor as Dictionary)["pos"], Vector3.ZERO)
+			if pos != Vector3.ZERO:
+				_vfx_library.position = pos
+				return
+
+
+func _apply_cinematic_vfx_fog(plan: Dictionary) -> void:
+	if _vfx_library == null or _bay == null:
+		return
+	var effects: Dictionary = {}
+	if plan.get("effects", null) is Dictionary:
+		effects = plan["effects"] as Dictionary
+	var fog: Dictionary = {}
+	if effects.get("low_fog", null) is Dictionary:
+		fog = effects["low_fog"] as Dictionary
+	if not bool(fog.get("enabled", false)):
+		return
+	var rig: Node = _bay.get("_lighting_rig") as Node
+	if rig == null or not rig.has_meta("world_env"):
+		return
+	var world: WorldEnvironment = rig.get_meta("world_env") as WorldEnvironment
+	if world == null or world.environment == null:
+		return
+	_vfx_library.call("apply_environment_fog", world.environment)
+
+
+## Reads the 11-stage requests after the static emotion / path pose, then samples the face once.
+func _apply_cinematic_interaction_hooks(frame_index: int, dt: float) -> void:
+	_interaction_reactions = {}
+	_interaction_approaches = {}
+	if _prop_system != null and _prop_system.has_method("get_actor_reaction_requests"):
+		var reactions: Variant = _prop_system.call("get_actor_reaction_requests")
+		var approaches: Variant = _prop_system.call("get_actor_approach_requests")
+		if reactions is Dictionary:
+			_interaction_reactions = reactions as Dictionary
+		if approaches is Dictionary:
+			_interaction_approaches = approaches as Dictionary
+	_apply_cinematic_approaches()
+	_apply_cinematic_reactions()
+	_flush_cinematic_faces(frame_index, dt)
+
+
+func _apply_cinematic_approaches() -> void:
+	for actor_id_v: Variant in _interaction_approaches.keys():
+		var actor_id := str(actor_id_v)
+		if not _actors.has(actor_id) or not (_interaction_approaches[actor_id_v] is Dictionary):
+			continue
+		var ask: Dictionary = _interaction_approaches[actor_id_v] as Dictionary
+		var phase := str(ask.get("phase", ""))
+		if phase != "approach" and phase != "stance":
+			continue
+		var actor: Node3D = _actors[actor_id]
+		var state: Dictionary = _actor_state[actor_id] as Dictionary
+		var path_yaw: float = float(state.get("path_yaw", actor.rotation.y))
+		var yaw_unchanged := absf(wrapf(actor.rotation.y - path_yaw, -PI, PI)) < 0.02
+		if yaw_unchanged and ask.has("yaw_deg"):
+			var progress: float = clampf(float(ask.get("progress", 1.0)), 0.0, 1.0)
+			var want: float = deg_to_rad(float(ask["yaw_deg"]))
+			var blended: float = lerp_angle(path_yaw, want, clampf(0.2 + 0.8 * progress, 0.0, 1.0))
+			actor.rotation = Vector3(actor.rotation.x, blended, actor.rotation.z)
+			state["yaw"] = blended
+		if phase != "approach" or not (ask.get("target", null) is Vector3):
+			continue
+		var path_pos: Vector3 = state.get("path_pos", actor.global_position) as Vector3
+		if actor.global_position.distance_to(path_pos) > 0.03:
+			continue
+		var target: Vector3 = ask["target"] as Vector3
+		var step: float = clampf(float(ask.get("progress", 1.0)), 0.0, 1.0)
+		var delta := Vector3(target.x - actor.global_position.x, 0.0, target.z - actor.global_position.z)
+		if delta.length() < 0.02:
+			continue
+		actor.global_position += delta * step
+
+
+func _apply_cinematic_reactions() -> void:
+	for actor_id_v: Variant in _interaction_reactions.keys():
+		var actor_id := str(actor_id_v)
+		if not _actors.has(actor_id) or not (_interaction_reactions[actor_id_v] is Dictionary):
+			continue
+		var ask: Dictionary = _interaction_reactions[actor_id_v] as Dictionary
+		var emotion := str(ask.get("emotion", "")).strip_edges()
+		if emotion == "":
+			continue
+		var actor: Node3D = _actors[actor_id]
+		actor.call("set_emotion", emotion, clampf(float(ask.get("intensity", 0.7)), 0.0, 1.5), 0.16)
+
+
+func _flush_cinematic_faces(frame_index: int, dt: float) -> void:
+	for actor_id_v: Variant in _cinematic_face_pending.keys():
+		var actor_id := str(actor_id_v)
+		if not _actors.has(actor_id) or not (_cinematic_face_pending[actor_id_v] is Dictionary):
+			continue
+		var face: Dictionary = _cinematic_face_pending[actor_id_v] as Dictionary
+		var actor: Node3D = _actors[actor_id]
+		actor.call(
+			"update_face",
+			frame_index,
+			_fps,
+			bool(face.get("speaking", false)),
+			float(face.get("energy", -1.0)),
+			str(face.get("viseme", "")),
+			dt
+		)
+	_cinematic_face_pending.clear()
 
 
 func _resolve_paths(value: Variant) -> Variant:
@@ -261,7 +788,7 @@ func _resolve_paths(value: Variant) -> Variant:
 		for key: Variant in (value as Dictionary).keys():
 			var k: String = str(key)
 			var item: Variant = (value as Dictionary)[key]
-			if item is String and (k == "model" or k == "image" or k == "meta" or k.ends_with("library") or k.ends_with("_texture") or k.ends_with("_model")):
+			if item is String and (k == "model" or k == "image" or k == "meta" or k.ends_with("library") or k.ends_with("_texture") or k.ends_with("_model") or (_cinematic and (k == "glb" or k == "module_glb"))):
 				out[k] = _resolve_asset_path(item as String) if (item as String) != "" else ""
 			else:
 				out[k] = _resolve_paths(item)
@@ -365,14 +892,24 @@ func _apply_frame(frame_index: int) -> void:
 		var lrig: Node = _bay.get("_lighting_rig") as Node if _bay != null else null
 		_last_event_state = _event_controller.call("update", frame_index, _fps, _bay, lrig, _rover)
 		if lrig is Node3D:
-			LightingProfileScript.apply_event_feedback(
-				lrig as Node3D,
-				float(_last_event_state.get("alert_pulse", 0.0)),
-				float(_last_event_state.get("storm_intensity", 0.0)),
-				bool(_last_event_state.get("signal_lost", false)),
-				time_sec,
-				_last_event_state
-			)
+			if _cinematic and _bay.has_method("apply_event_lighting"):
+				_bay.call(
+					"apply_event_lighting",
+					float(_last_event_state.get("alert_pulse", 0.0)),
+					float(_last_event_state.get("storm_intensity", 0.0)),
+					bool(_last_event_state.get("signal_lost", false)),
+					time_sec,
+					_last_event_state
+				)
+			else:
+				LightingProfileScript.apply_event_feedback(
+					lrig as Node3D,
+					float(_last_event_state.get("alert_pulse", 0.0)),
+					float(_last_event_state.get("storm_intensity", 0.0)),
+					bool(_last_event_state.get("signal_lost", false)),
+					time_sec,
+					_last_event_state
+				)
 
 	# 1. Identify active speaker on this frame (for listener micro-reactions & rover gaze).
 	var active_speaker: Dictionary = _active_speaker_at(frame_index)
@@ -396,6 +933,11 @@ func _apply_frame(frame_index: int) -> void:
 		prop_reach_requests = _prop_system.call("get_actor_reach_requests")
 		prop_gaze_requests = _prop_system.call("get_actor_gaze_requests")
 
+	# 4b. Cinematic only: 11-stage approach / reaction requests, then one face sample.
+	# Baseline still samples the face inside _apply_actor_base.
+	if _cinematic:
+		_apply_cinematic_interaction_hooks(frame_index, dt)
+
 	# 5. Second pass on actors: performance controller + gaze + IK/grip/grounding overlays.
 	for actor_id_v: Variant in _actors.keys():
 		var actor_id: String = str(actor_id_v)
@@ -417,6 +959,9 @@ func _apply_frame(frame_index: int) -> void:
 
 	# 6. Camera & DoF & Automatic Close-Up / Dark-Scene Face Fill (BUG-005 / BUG-013) & Captions.
 	_apply_camera(shot, shot_frame, frame_index)
+	if _cinematic:
+		_update_cinematic_lighting(shot, dt)
+		_update_cinematic_vfx(frame_index, dt)
 	_update_face_exposure_fill(shot)
 	_update_captions(frame_index)
 	_record_interaction_framing(frame_index, shot)
@@ -437,6 +982,11 @@ func _apply_actor_base(actor_id: String, frame_index: int, dt: float, active_spe
 	var desired: float = _desired_yaw(spec, path, frame_index, actor.position)
 	state["yaw"] = _turn_toward(float(state.get("yaw", NAN)), desired, dt)
 	actor.rotation = Vector3(0.0, float(state["yaw"]), 0.0)
+	if _cinematic:
+		# Mark left by the static path, so an interaction request can win afterwards
+		# without stacking on a move the prop system already applied.
+		state["path_pos"] = actor.global_position
+		state["path_yaw"] = float(state["yaw"])
 
 	# Resolve per-beat gait profile override (falls back to actor's default_gait).
 	var gait: String = str(spec.get("gait", spec.get("gait_profile", "casual")))
@@ -527,7 +1077,15 @@ func _apply_actor_base(actor_id: String, frame_index: int, dt: float, active_spe
 		else:
 			actor.call("set_listening", false)
 
-	actor.call("update_face", frame_index, _fps, is_speaking, energy, viseme, dt)
+	if _cinematic:
+		# Sampled once, after interaction reactions replace the static emotion target.
+		_cinematic_face_pending[actor_id] = {
+			"speaking": is_speaking,
+			"energy": energy,
+			"viseme": viseme,
+		}
+	else:
+		actor.call("update_face", frame_index, _fps, is_speaking, energy, viseme, dt)
 	return path
 
 
@@ -578,6 +1136,10 @@ func _apply_actor_overlays(
 			active_evs
 		)
 		actor.call("set_idle_style", str(perf.get("idle_style", "professional_idle")))
+		if _cinematic and _interaction_reactions.get(actor_id, null) is Dictionary:
+			var react_pose: Dictionary = _interaction_reactions[actor_id]
+			if react_pose.has("torso_lean_deg"):
+				perf["torso_lean_deg"] = float(react_pose["torso_lean_deg"])
 		actor.call("set_performance_overlay", perf)
 
 	# Gaze: prop interaction gaze takes priority, then active device operation, then partner/path gaze.
@@ -606,6 +1168,13 @@ func _apply_actor_overlays(
 			var u: float = float(frame_index - a) / float(maxi(b - a, 1))
 			nod_weight = maxf(nod_weight, sin(u * PI))
 			nod_phase = float(frame_index - a) / float(_fps) * float(nod.get("rate", 1.7))
+	if _cinematic and _interaction_reactions.get(actor_id, null) is Dictionary:
+		var react_nod: Dictionary = _interaction_reactions[actor_id]
+		if bool(react_nod.get("nod", false)):
+			var nod_env: float = clampf(absf(float(react_nod.get("intensity", 0.0))) / 0.7, 0.0, 1.0)
+			nod_weight = maxf(nod_weight, 0.85 * nod_env)
+			if nod_env > 0.05:
+				nod_phase = float(frame_index) / float(_fps) * 1.7
 
 	# Reach IK: merge PropInteractionSystem requests with legacy actor reaches[].
 	var reach_target := Vector3.ZERO
@@ -867,6 +1436,8 @@ func _apply_camera(shot: Dictionary, shot_frame: int, frame_index: int) -> void:
 	var pos: Vector3 = _vec3(cut.get("pos", null), Vector3(0.0, 1.6, 4.0))
 	var look: Vector3 = _vec3(cut.get("look_at", null), Vector3(0.0, 1.2, 0.0))
 	var fov: float = float(cut.get("fov", shot.get("fov", 50.0)))
+	if _cinematic:
+		fov = _lens_fov(cut, fov, shot)
 	var dof_enabled: bool = bool(cut.get("dof_enabled", shot.get("dof_enabled", false)))
 	var dof_dist: float = float(cut.get("dof_focus_distance", shot.get("dof_focus_distance", 0.0)))
 	var first_person := ""
@@ -885,19 +1456,23 @@ func _apply_camera(shot: Dictionary, shot_frame: int, frame_index: int) -> void:
 			pos = _vec3(k0.get("pos", null), pos).lerp(_vec3(k1.get("pos", null), pos), ke)
 			look = _vec3(k0.get("look_at", null), look).lerp(_vec3(k1.get("look_at", null), look), ke)
 			fov = lerpf(float(k0.get("fov", fov)), float(k1.get("fov", fov)), ke)
+			if _cinematic:
+				fov = lerpf(_lens_fov(k0, float(k0.get("fov", fov)), shot), _lens_fov(k1, float(k1.get("fov", fov)), shot), ke)
 			dof_dist = lerpf(float(k0.get("dof_focus_distance", dof_dist)), float(k1.get("dof_focus_distance", dof_dist)), ke)
 			mode = "static"
 		elif kfs.size() == 1:
 			pos = _vec3(kfs[0].get("pos", null), pos)
 			look = _vec3(kfs[0].get("look_at", null), look)
 			fov = float(kfs[0].get("fov", fov))
+			if _cinematic:
+				fov = _lens_fov(kfs[0], fov, shot)
 			mode = "static"
 
 	match mode:
 		"dolly", "tracking":
 			pos = pos.lerp(_vec3(cut.get("pos_to", null), pos), eased)
 			look = look.lerp(_vec3(cut.get("look_to", null), look), eased)
-			fov = lerpf(fov, float(cut.get("fov_to", fov)), eased)
+			fov = lerpf(fov, _cut_fov_to(cut, fov, shot), eased)
 		"follow":
 			var actor_id: String = str(cut.get("actor", ""))
 			if _actors.has(actor_id):
@@ -1699,6 +2274,9 @@ func _build_captions() -> void:
 	_caption_root.size = VIEW_SIZE
 	_caption_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_caption_layer.add_child(_caption_root)
+	if _cinematic and _view_size.x != VIEW_SIZE.x:
+		# Caption layout is authored in 1280x720 space; scale it for 640x360 / 1920x1080 stages.
+		_caption_root.scale = Vector2.ONE * (_view_size.x / VIEW_SIZE.x)
 	var bar := ColorRect.new()
 	bar.color = Color(0.015, 0.02, 0.035, 0.62)
 	bar.position = Vector2(0.0, 634.0)
@@ -1743,6 +2321,8 @@ func _capture_sample(frame_index: int) -> void:
 		push_error("Stage3D: viewport capture failed at frame %d" % frame_index)
 		return
 	var file_path: String = _sample_dir.path_join("frame_%06d.png" % frame_index)
+	if _still_file != "":
+		file_path = _still_file
 	var save_error: Error = image.save_png(file_path)
 	if save_error != OK:
 		push_error("Stage3D: save_png failed for %s: %s" % [file_path, error_string(save_error)])
@@ -1771,8 +2351,14 @@ func _finish() -> void:
 			"clips": actor.get("clip_report"),
 			"natural_walk_speed": snappedf(float(actor.get("natural_walk_speed")), 0.001),
 		}
-	var handoffs: Array[Dictionary] = _prop_system.call("get_handoff_log") if _prop_system != null else []
+	var handoffs: Array[Dictionary] = []
+	if _prop_system != null:
+		var logged: Variant = _prop_system.call("get_handoff_log")
+		if logged is Array:
+			handoffs.assign(logged)
 	var result := {
+		"completed": true,
+		"presented_frames": _total_frames,
 		"total_frames": _total_frames,
 		"elapsed_sec": elapsed_sec,
 		"fps": _fps,
@@ -1789,6 +2375,16 @@ func _finish() -> void:
 		"sample_files": _sample_files,
 		"telemetry_file": _telemetry_json_path,
 	}
+	if _cinematic:
+		result["production_profile"] = "cinematic"
+		result["view_size"] = [int(_view_size.x), int(_view_size.y)]
+		result["shot_rig"] = LightingProfileScript.describe_shot_rig(_bay.get("_lighting_rig") as Node3D)
+		result["still_mode"] = _still_mode
+	if _cinematic:
+		result["production_profile"] = "cinematic"
+		result["view_size"] = [int(_view_size.x), int(_view_size.y)]
+		result["shot_rig"] = LightingProfileScript.describe_shot_rig(_bay.get("_lighting_rig") as Node3D)
+		result["still_mode"] = _still_mode
 	if _telemetry_json_path != "":
 		_write_json(_telemetry_json_path, {
 			"version": 1,
