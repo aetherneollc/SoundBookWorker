@@ -1528,10 +1528,19 @@ func _calm_arm_rotation(bone: int, local_q: Quaternion) -> Quaternion:
 
 ## The sprint swing stays. Roll around the arm bone is what makes the forearm
 ## look like it is spinning, so that part is removed on every character.
-func _pose_safe_arms(_reach_side: String, _reach_weight: float) -> void:
-	_limit_elbow("r")
-	_limit_elbow("l")
+func _pose_safe_arms(reach_side: String, reach_weight: float) -> void:
+	# A precision reach has to straighten. Clamping that elbow back to 75 degrees
+	# pulls the hand off the prop after the IK solve.
+	var reaching := ""
+	if reach_weight > 0.4:
+		reaching = "l" if reach_side == "left" else "r"
 	for side in ["r", "l"]:
+		if side == reaching:
+			continue
+		_limit_elbow(side)
+	for side in ["r", "l"]:
+		if side == reaching:
+			continue
 		for part in ["upper_arm", "lower_arm", "hand"]:
 			var bone: int = int(_target.human.get("%s_%s" % [side, part], -1))
 			if bone >= 0:
@@ -3147,6 +3156,8 @@ func _ground_feet() -> void:
 	# centimetres up for one frame when a locomotion clip changes.
 	_ground_offset = wanted
 	_model_root.position.y = _model_base_y + _ground_offset
+	if _rig != null and not _raw_playback:
+		_rig.settle_grounded_feet()
 
 
 func _capture_foot_rest() -> void:

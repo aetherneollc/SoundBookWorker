@@ -851,6 +851,7 @@ class MotionTestCompiler:
                 start_frame=62,
                 duration_frames=112,
             )
+            # 0.90 m apart, inside the 0.85–0.95 m band, facing each other.
             actors["chen"] = {
                 "start": [0.4, 1.0],
                 "yaw_deg": 90.0,
@@ -859,7 +860,7 @@ class MotionTestCompiler:
                 "prop_id": "spare_sensor",
             }
             actors["dr_su"] = {
-                "start": [0.4 + 0.88, 1.0],
+                "start": [0.4 + 0.90, 1.0],
                 "yaw_deg": -90.0,
                 "intent": "handoff_module",
                 "partner": "chen",

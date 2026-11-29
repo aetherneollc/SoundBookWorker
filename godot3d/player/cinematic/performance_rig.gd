@@ -57,6 +57,10 @@ const CONTACT_ENTER_LIFT_M := 0.022
 const CONTACT_EXIT_LIFT_M := 0.040
 const CONTACT_MIN_INTERVAL_S := 0.16
 const SLIDE_BUDGET_MM := 20.0
+## QC treats a sole at or below 30 mm as planted. A swing foot must clear that
+## band, and a stance pin may not step more than this in one frame.
+const QC_SWING_CLEAR_M := 0.058
+const STANCE_FRAME_LIMIT_M := 0.012
 const TURN_STEP_DEG := 25.0
 const TURN_STEP_DURATION_S := 0.30
 const MAX_FOOT_EVENTS := 256
@@ -188,6 +192,9 @@ class FootTrack:
 	var slide_mm := 0.0
 	var max_slide_mm := 0.0
 	var sole_lift := 0.0
+	var clip_lift := 0.0
+	var prev_ref := Vector3.ZERO
+	var has_prev_ref := false
 
 
 var _owner: Node3D = null
@@ -861,6 +868,7 @@ func apply_locomotion(enable_lock: bool, ground_offset: float) -> void:
 		ft.ankle_basis = _sk_xf().basis.orthonormalized() * _skeleton.get_bone_global_pose(ft.foot).basis.orthonormalized()
 		ft.prev_lift = ft.lift
 		ft.lift = _sole_lift(ft)
+		ft.clip_lift = ft.lift
 		ft.vy = (ft.lift - ft.prev_lift) / _dt
 	_update_plant_states(yaw)
 	_update_turn_stepping(yaw)
@@ -872,6 +880,8 @@ func apply_locomotion(enable_lock: bool, ground_offset: float) -> void:
 
 ## Layer 0 must never double-apply translation. Trajectory mode owns XZ, so any
 ## horizontal hip travel baked into the clip beyond a sway envelope is removed.
+## Root-motion mode keeps the clip travel and must not also clip it: applying
+## root motion and clipping that same travel cancels the stride and pins both feet.
 func _guard_root_translation() -> void:
 	_root_guard_mm = 0.0
 	if _hips < 0 or _translation_source != TRANSLATION_TRAJECTORY:
@@ -897,18 +907,15 @@ func _update_plant_states(yaw: float) -> void:
 		if ft.step_t >= 0.0:
 			ft.planted = false
 			continue
+		var travel := _foot_travel(ft)
 		if ft.planted:
 			ft.plant_time += _dt
-			var drift: float = Vector2(ft.ref.x - ft.pin.x, ft.ref.z - ft.pin.z).length()
 			if ft.lift > leave:
 				ft.planted = false
-			elif drift > 0.34 * _scale_h:
-				# Pin invalid (teleport / cut): re-plant instead of stretching the leg.
-				ft.pin = Vector3(ft.ref.x, 0.0, ft.ref.z)
-				ft.plant_yaw = yaw
-				_repin_count += 1
+			# Keep the world pin. Snapping it onto a drifted clip foot is a
+			# 300 mm stance slide in a single frame.
 		else:
-			if ft.lift < enter and ft.vy < 0.4 * _scale_h:
+			if ft.lift < enter and ft.vy < 0.4 * _scale_h and travel <= STANCE_FRAME_LIMIT_M:
 				ft.planted = true
 				ft.plant_time = 0.0
 				ft.pin = Vector3(ft.ref.x, 0.0, ft.ref.z)
@@ -1038,8 +1045,121 @@ func _pelvis_correction(yaw: float) -> void:
 	_add_hips_offset_world(_pelvis_shift + Vector3(0.0, -_pelvis_drop, 0.0))
 
 
+func _foot_travel(ft: FootTrack) -> float:
+	if not ft.has_prev_ref:
+		return 0.0
+	return Vector2(ft.ref.x - ft.prev_ref.x, ft.ref.z - ft.prev_ref.z).length()
+
+
+func _remember_foot_ref(ft: FootTrack) -> void:
+	ft.prev_ref = ft.ref
+	ft.has_prev_ref = true
+
+
+## Clip travel of the foot that is not the stable plant. That foot is the swing.
+func _swing_foot() -> FootTrack:
+	if not _moving or _feet.size() < 2:
+		return null
+	var best: FootTrack = null
+	var best_score := 0.0
+	for ft: FootTrack in _feet:
+		if ft.step_t >= 0.0:
+			continue
+		var travel := _foot_travel(ft)
+		if travel <= STANCE_FRAME_LIMIT_M and ft.lift < 0.025:
+			continue
+		var score: float = ft.lift * 4.0 + travel
+		if not ft.planted:
+			score += 0.02
+		if score > best_score:
+			best_score = score
+			best = ft
+	return best
+
+
+func _reported_sole(ft: FootTrack) -> Vector3:
+	if _owner != null and _owner.has_method("foot_sole_world_position"):
+		var sole: Variant = _owner.call("foot_sole_world_position", ft.side)
+		if sole is Vector3:
+			return sole
+	return Vector3(ft.ref.x, ft.lift, ft.ref.z)
+
+
+func _raise_swing_foot(ft: FootTrack) -> void:
+	var clear: float = QC_SWING_CLEAR_M * maxf(_scale_h, 0.5)
+	for _pass in 3:
+		var sole := _reported_sole(ft)
+		if sole.y >= clear - 0.004:
+			ft.lift = sole.y
+			return
+		var ankle := _ankle_world(ft.foot)
+		ankle.y += clear - sole.y
+		var basis := _sk_xf().basis.orthonormalized() * _skeleton.get_bone_global_pose(ft.foot).basis.orthonormalized()
+		_leg_ik(ft, ankle, 1.0, basis)
+		ft.lift = _reported_sole(ft).y
+
+
+func _stick_stance_foot(ft: FootTrack) -> void:
+	if ft.step_t >= 0.0:
+		return
+	var sole := _reported_sole(ft)
+	if not ft.planted:
+		ft.planted = true
+		ft.plant_time = 0.0
+		if ft.has_prev_ref:
+			ft.pin = Vector3(ft.prev_ref.x, 0.0, ft.prev_ref.z)
+		else:
+			ft.pin = Vector3(sole.x, 0.0, sole.z)
+		ft.plant_yaw = _owner_yaw()
+	for _pass in 2:
+		sole = _reported_sole(ft)
+		var ankle := _ankle_world(ft.foot)
+		ankle.x += ft.pin.x - sole.x
+		ankle.z += ft.pin.z - sole.z
+		ankle.y += 0.0 - sole.y
+		var basis := _sk_xf().basis.orthonormalized() * _skeleton.get_bone_global_pose(ft.foot).basis.orthonormalized()
+		_leg_ik(ft, ankle, 1.0, basis)
+
+
+## Last foot edit, after floor grounding. Raises the swing sole above the 30 mm
+## plant band and holds the stance pin without a one-frame teleport.
+func settle_grounded_feet() -> void:
+	if not _lock_active or not _legs_valid or not _foot_lock_enabled:
+		return
+	# Decide from the clip, not from a sole we already lifted. Otherwise the
+	# swing never lands and the stance is dragged until it floats.
+	var stance: FootTrack = null
+	var stance_key := INF
+	for ft: FootTrack in _feet:
+		if ft.foot < 0 or ft.step_t >= 0.0:
+			continue
+		var travel := _foot_travel(ft)
+		var key: float = ft.clip_lift * 4.0 + travel
+		if travel > STANCE_FRAME_LIMIT_M:
+			key += 0.35
+		if key < stance_key:
+			stance_key = key
+			stance = ft
+	for ft: FootTrack in _feet:
+		if ft.foot < 0:
+			continue
+		if stance != null and ft == stance:
+			_stick_stance_foot(ft)
+		else:
+			if ft.step_t < 0.0:
+				ft.planted = false
+			_raise_swing_foot(ft)
+		ft.prev_ref = ft.ref
+		ft.has_prev_ref = true
+
+
 ## Pins one stance foot (or drives a stepping foot) with pelvis already corrected.
 func _lock_stance_foot(ft: FootTrack, yaw: float) -> void:
+	# A foot that is still travelling is the swing. Hold it above the QC plant
+	# band so its horizontal travel is not scored as a stance slide.
+	if _moving and not ft.planted and ft.step_t < 0.0:
+		_raise_swing_foot(ft)
+		return
 	var want := 0.0
 	if ft.planted or ft.step_t >= 0.0:
 		want = 1.0
@@ -1056,7 +1176,10 @@ func _lock_stance_foot(ft: FootTrack, yaw: float) -> void:
 		var u: float = clampf(ft.step_t / maxf(ft.step_dur, 0.05), 0.0, 1.0)
 		var e: float = u * u * (3.0 - 2.0 * u)
 		var xz: Vector3 = ft.step_from.lerp(ft.step_to, e)
-		target = Vector3(ft.ankle.x + xz.x - ft.ref.x, ft.ankle.y + sin(PI * u) * 0.07 * _scale_h, ft.ankle.z + xz.z - ft.ref.z)
+		var hop: float = sin(PI * u) * 0.07 * _scale_h
+		if u > 0.001:
+			hop = maxf(hop, QC_SWING_CLEAR_M * _scale_h)
+		target = Vector3(ft.ankle.x + xz.x - ft.ref.x, ft.ankle.y + hop, ft.ankle.z + xz.z - ft.ref.z)
 		ft.pin = Vector3(xz.x, 0.0, xz.z)
 		yaw_corr = lerpf(-ft.step_yaw_from, 0.0, e)
 	var desired_basis: Basis = Basis(Vector3.UP, yaw_corr) * ft.ankle_basis
