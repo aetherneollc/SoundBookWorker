@@ -61,6 +61,11 @@ const SLIDE_BUDGET_MM := 20.0
 ## band, and a stance pin may not step more than this in one frame.
 const QC_SWING_CLEAR_M := 0.058
 const STANCE_FRAME_LIMIT_M := 0.012
+## QC scores a sole at or below this height. Idle weight shift may move the
+## pelvis; a sole already in this band keeps the same world pin.
+const QC_PLANTED_Y_M := 0.030
+## A teleport is a new plant. An idle weight shift is not.
+const IDLE_PIN_REACQUIRE_M := 0.35
 const TURN_STEP_DEG := 25.0
 const TURN_STEP_DURATION_S := 0.30
 const MAX_FOOT_EVENTS := 256
@@ -177,6 +182,7 @@ class FootTrack:
 	var planted := false
 	var plant_time := 0.0
 	var pin := Vector3.ZERO            # world XZ pin (y ignored)
+	var pin_valid := false
 	var plant_yaw := 0.0
 	var ik_w := 0.0
 	var step_t := -1.0
@@ -855,6 +861,7 @@ func apply_locomotion(enable_lock: bool, ground_offset: float) -> void:
 	if not _legs_valid or not _foot_lock_enabled or not enable_lock:
 		for ft: FootTrack in _feet:
 			ft.planted = false
+			ft.pin_valid = false
 			ft.step_t = -1.0
 			ft.ik_w = 0.0
 			ft.slide_mm = 0.0
@@ -903,23 +910,41 @@ func _guard_root_translation() -> void:
 func _update_plant_states(yaw: float) -> void:
 	var enter: float = PLANT_ENTER_LIFT_M * _scale_h
 	var leave: float = PLANT_EXIT_LIFT_M * _scale_h
+	var hold_lift: float = QC_SWING_CLEAR_M * maxf(_scale_h, 0.5)
 	for ft: FootTrack in _feet:
 		if ft.step_t >= 0.0:
 			ft.planted = false
+			continue
+		# Standing idle keeps both low feet planted. Clip travel and the
+		# weight-shift wave must not release the pin: that is the 4–11 cm
+		# slide while the sole is still inside the QC plant band.
+		if not _moving:
+			if ft.lift <= leave or (ft.pin_valid and ft.lift <= hold_lift):
+				_hold_plant(ft, yaw)
+			else:
+				ft.planted = false
 			continue
 		var travel := _foot_travel(ft)
 		if ft.planted:
 			ft.plant_time += _dt
 			if ft.lift > leave:
 				ft.planted = false
+				ft.pin_valid = false
 			# Keep the world pin. Snapping it onto a drifted clip foot is a
 			# 300 mm stance slide in a single frame.
-		else:
-			if ft.lift < enter and ft.vy < 0.4 * _scale_h and travel <= STANCE_FRAME_LIMIT_M:
-				ft.planted = true
-				ft.plant_time = 0.0
-				ft.pin = Vector3(ft.ref.x, 0.0, ft.ref.z)
-				ft.plant_yaw = yaw
+		elif ft.lift < enter and ft.vy < 0.4 * _scale_h and travel <= STANCE_FRAME_LIMIT_M:
+			_hold_plant(ft, yaw)
+
+
+func _hold_plant(ft: FootTrack, yaw: float) -> void:
+	if not ft.pin_valid:
+		ft.pin = Vector3(ft.ref.x, 0.0, ft.ref.z)
+		ft.pin_valid = true
+		ft.plant_time = 0.0
+		ft.plant_yaw = yaw
+	else:
+		ft.plant_time += _dt
+	ft.planted = true
 
 
 func _update_turn_stepping(yaw: float) -> void:
@@ -965,6 +990,7 @@ func _update_turn_stepping(yaw: float) -> void:
 		stepping.planted = true
 		stepping.plant_time = 0.0
 		stepping.pin = Vector3(stepping.step_to.x, 0.0, stepping.step_to.z)
+		stepping.pin_valid = true
 		stepping.plant_yaw = yaw
 		if _turn_state == "lead":
 			var trail: FootTrack = _other_foot(stepping)
@@ -999,6 +1025,7 @@ func _begin_step(ft: FootTrack, yaw: float, dev: float) -> void:
 	ft.step_t = 0.0
 	ft.step_dur = TURN_STEP_DURATION_S * clampf(absf(dev) / deg_to_rad(60.0), 0.8, 1.4)
 	ft.planted = false
+	ft.pin_valid = false
 
 
 func _pelvis_correction(yaw: float) -> void:
@@ -1010,13 +1037,25 @@ func _pelvis_correction(yaw: float) -> void:
 			planted_count += 1
 			if primary == null or ft.plant_time > primary.plant_time:
 				primary = ft
-	if primary != null:
-		shift_target = Vector3(primary.pin.x - primary.ref.x, 0.0, primary.pin.z - primary.ref.z)
-	# Weight shift: in double support the pelvis drifts over one foot, then the other.
 	if planted_count == 2 and not _moving:
+		# Drift the pelvis between the two pins. Chasing one clip foot by the
+		# full stance error drags the other sole with the hips.
+		var mid_pin := Vector3.ZERO
+		var mid_ref := Vector3.ZERO
+		for ft: FootTrack in _feet:
+			if not ft.planted:
+				continue
+			var pin_xz: Vector3 = ft.pin if ft.pin_valid else ft.ref
+			mid_pin += Vector3(pin_xz.x, 0.0, pin_xz.z)
+			mid_ref += Vector3(ft.ref.x, 0.0, ft.ref.z)
+		mid_pin /= 2.0
+		mid_ref /= 2.0
+		shift_target = Vector3(mid_pin.x - mid_ref.x, 0.0, mid_pin.z - mid_ref.z)
 		var right: Vector3 = _owner_xf().basis * Vector3(-1.0, 0.0, 0.0)
 		var wave: float = sin(TAU * float(_persona["weight_shift_hz"]) * _time + _seed_phase * TAU)
 		shift_target += right * wave * float(_persona["weight_shift_m"]) * _scale_h
+	elif primary != null:
+		shift_target = Vector3(primary.pin.x - primary.ref.x, 0.0, primary.pin.z - primary.ref.z)
 	var max_shift: float = 0.06 * _scale_h
 	if shift_target.length() > max_shift:
 		shift_target = shift_target.normalized() * max_shift
@@ -1099,19 +1138,21 @@ func _raise_swing_foot(ft: FootTrack) -> void:
 		ft.lift = _reported_sole(ft).y
 
 
-func _stick_stance_foot(ft: FootTrack) -> void:
+func _stick_stance_foot(ft: FootTrack, passes: int = 2) -> void:
 	if ft.step_t >= 0.0:
 		return
 	var sole := _reported_sole(ft)
 	if not ft.planted:
 		ft.planted = true
 		ft.plant_time = 0.0
-		if ft.has_prev_ref:
-			ft.pin = Vector3(ft.prev_ref.x, 0.0, ft.prev_ref.z)
-		else:
-			ft.pin = Vector3(sole.x, 0.0, sole.z)
-		ft.plant_yaw = _owner_yaw()
-	for _pass in 2:
+		if not ft.pin_valid:
+			if _moving and ft.has_prev_ref:
+				ft.pin = Vector3(ft.prev_ref.x, 0.0, ft.prev_ref.z)
+			else:
+				ft.pin = Vector3(sole.x, 0.0, sole.z)
+			ft.pin_valid = true
+			ft.plant_yaw = _owner_yaw()
+	for _pass in maxi(passes, 1):
 		sole = _reported_sole(ft)
 		var ankle := _ankle_world(ft.foot)
 		ankle.x += ft.pin.x - sole.x
@@ -1125,6 +1166,9 @@ func _stick_stance_foot(ft: FootTrack) -> void:
 ## plant band and holds the stance pin without a one-frame teleport.
 func settle_grounded_feet() -> void:
 	if not _lock_active or not _legs_valid or not _foot_lock_enabled:
+		return
+	if not _moving:
+		_settle_idle_feet()
 		return
 	# Decide from the clip, not from a sole we already lifted. Otherwise the
 	# swing never lands and the stance is dragged until it floats.
@@ -1148,9 +1192,78 @@ func settle_grounded_feet() -> void:
 		else:
 			if ft.step_t < 0.0:
 				ft.planted = false
+				ft.pin_valid = false
 			_raise_swing_foot(ft)
 		ft.prev_ref = ft.ref
 		ft.has_prev_ref = true
+
+
+## Both idle soles stay on their pins. Weight shift moves the pelvis only.
+func _settle_idle_feet() -> void:
+	var band: float = QC_PLANTED_Y_M + 0.001
+	var yaw: float = _owner_yaw()
+	var lowest: FootTrack = null
+	var lowest_y := INF
+	for ft: FootTrack in _feet:
+		if ft.foot < 0 or ft.step_t >= 0.0:
+			continue
+		var probe := _reported_sole(ft)
+		if probe.y < lowest_y:
+			lowest_y = probe.y
+			lowest = ft
+	for ft: FootTrack in _feet:
+		if ft.foot < 0:
+			continue
+		if ft.step_t >= 0.0:
+			ft.planted = false
+			_raise_swing_foot(ft)
+			_remember_foot_ref(ft)
+			continue
+		var sole := _reported_sole(ft)
+		var err := 0.0
+		if ft.pin_valid:
+			err = Vector2(sole.x - ft.pin.x, sole.z - ft.pin.z).length()
+		# The lowest sole is the stance even when a recoil lifts it a few
+		# centimetres. Raising that foot too leaves the body floating.
+		var support := ft == lowest or sole.y <= band
+		if ft.pin_valid and err <= IDLE_PIN_REACQUIRE_M and sole.y <= QC_SWING_CLEAR_M:
+			support = true
+		if not support:
+			ft.planted = false
+			ft.pin_valid = false
+			_raise_swing_foot(ft)
+		else:
+			if not ft.pin_valid or err > IDLE_PIN_REACQUIRE_M:
+				if err > IDLE_PIN_REACQUIRE_M:
+					_repin_count += 1
+				ft.pin = Vector3(sole.x, 0.0, sole.z)
+				ft.pin_valid = true
+				ft.plant_time = 0.0
+				ft.plant_yaw = yaw
+			ft.planted = true
+			ft.ik_w = 1.0
+			_stick_stance_foot(ft, 4)
+		_remember_foot_ref(ft)
+	# If a straight leg could not reach the pin, move the hips toward the miss
+	# and solve again. The sole, not the pelvis, is what QC measures.
+	var missed := Vector3.ZERO
+	var missed_n := 0
+	for ft: FootTrack in _feet:
+		if ft.foot < 0 or not ft.planted or ft.step_t >= 0.0 or not ft.pin_valid:
+			continue
+		var sole_now := _reported_sole(ft)
+		var dx: float = ft.pin.x - sole_now.x
+		var dz: float = ft.pin.z - sole_now.z
+		if Vector2(dx, dz).length() > 0.004:
+			missed += Vector3(dx, 0.0, dz)
+			missed_n += 1
+	if missed_n > 0:
+		_add_hips_offset_world(missed / float(missed_n))
+		for ft: FootTrack in _feet:
+			if ft.foot < 0 or not ft.planted or ft.step_t >= 0.0:
+				continue
+			ft.ik_w = 1.0
+			_stick_stance_foot(ft, 4)
 
 
 ## Pins one stance foot (or drives a stepping foot) with pelvis already corrected.
@@ -1166,6 +1279,10 @@ func _lock_stance_foot(ft: FootTrack, yaw: float) -> void:
 	var ramp_in: float = _dt / 0.06
 	var ramp_out: float = _dt / 0.09
 	ft.ik_w = clampf(ft.ik_w + (ramp_in if want > 0.5 else -ramp_out), 0.0, 1.0)
+	# A partial idle blend leaves the weight shift on the sole. QC scores that
+	# as a stance slide even when the pin itself did not move.
+	if not _moving and ft.planted and ft.step_t < 0.0:
+		ft.ik_w = 1.0
 	if ft.ik_w <= 0.001:
 		ft.slide_mm = 0.0
 		return
