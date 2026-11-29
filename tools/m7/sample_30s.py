@@ -29,8 +29,10 @@ DEFAULT_WORK = ROOT / "outputs" / "cinematic_demo" / "sample_30s"
 # ramped path equals this when duration = distance / speed + ramp.
 NATURAL_WALK_MPS = 1.01
 WALK_RAMP_S = 0.40
-HANDOFF_GAP_M = 0.88
-SOCKET_STANDOFF_M = 0.56
+# Handoff pair stands inside 0.85–0.95 m, facing each other.
+# The inserting actor stands inside 0.55–0.65 m of the chest socket.
+HANDOFF_GAP_M = 0.90
+SOCKET_STANDOFF_M = 0.55
 SOCKET_HEIGHT_M = 1.20
 
 
@@ -65,7 +67,7 @@ def _shot(**fields: Any) -> dict[str, Any]:
 def build_script(*, render_tier: str = "STANDARD") -> dict[str, Any]:
     """Return the silent nine-shot anomaly-bay script.  Durations sum to 30 seconds."""
     # Lin Lan walks from the entry to a mark beside the bay, last step facing +X
-    # so she is already looking at Chen. Chen stops 0.88 m due east of her.
+    # so she is already looking at Chen. Chen stops 0.90 m due east, facing her.
     linlan_xz = (1.20, 2.70)
     chen_xz = (linlan_xz[0] + HANDOFF_GAP_M, linlan_xz[1])
     linlan_path = ((0.0, 4.65), (0.70, 2.70), linlan_xz)
@@ -244,7 +246,7 @@ def build_script(*, render_tier: str = "STANDARD") -> dict[str, Any]:
             lighting_preset="cold_industrial", alert=False,
             ambience="containment bay hum", foley=["module handoff"], music="low suspense bed",
             quality_notes="Dual-actor handoff with mutual contact and a visible ownership change.",
-            blocking_notes="Chen and Lin Lan face each other 0.88 m apart. Chen arrives at a natural walk before the hands meet.",
+            blocking_notes="Chen and Lin Lan face each other 0.90 m apart. Chen arrives at a natural walk before the hands meet.",
             continuity=[{
                 "kind": "prop_state",
                 "description": "The key module passes from Chen to Lin Lan during mutual contact.",
@@ -282,7 +284,7 @@ def build_script(*, render_tier: str = "STANDARD") -> dict[str, Any]:
             lighting_preset="cold_industrial", alert=False,
             ambience="core whine", foley=["socket contact"], music="low suspense bed",
             quality_notes="Insert contact and the beginning of the core state change.",
-            blocking_notes="Lin Lan stands 0.56 m in front of the chest-height module socket, facing it, and seats the module.",
+            blocking_notes="Lin Lan stands 0.55 m in front of the chest-height module socket, facing it, and seats the module.",
             continuity=[{"kind": "prop_state", "description": "The module leaves Lin Lan's hand and locks in the core.", "subject_ids": ["linlan", "key_module", "anomaly_core"]}],
         ),
         _shot(
@@ -389,7 +391,7 @@ def build_script(*, render_tier: str = "STANDARD") -> dict[str, Any]:
     if 0.16 + chen_walk_s > 5.0 + 1e-6:
         raise RuntimeError(f"shot 05 walk {chen_walk_s}s does not fit the 5s shot")
     if abs(_xz_len(linlan_xz, chen_xz) - HANDOFF_GAP_M) > 1e-6:
-        raise RuntimeError("handoff pair is not 0.88 m apart")
+        raise RuntimeError("handoff pair is not 0.90 m apart")
     total = sum(float(shot["duration"]) for shot in shots)
     if len(shots) != 9 or abs(total - 30.0) > 1e-6:
         raise RuntimeError(f"sample_30s must be 9 shots and 30 seconds, got {len(shots)} shots and {total}s")

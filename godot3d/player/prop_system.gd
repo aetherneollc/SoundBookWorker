@@ -800,13 +800,19 @@ func finalize_frame(frame_index: int, actors: Dictionary) -> void:
 			_set_world_basis_keep_origin(entry["root"] as Node3D, entry["desired_basis"] as Basis)
 		if phase in ["align_socket", "insert_socket"] and not bool(entry.get("lock_pending", false)):
 			_reach_module_target(entry, actors, entry["module_target"] as Vector3, entry["desired_basis"] as Basis)
+		elif _prop_follows_hand(entry):
+			_follow_owner_hand(entry, actors)
 		_finalize_mutual_contact(entry, frame_index, actors)
-		if bool(entry.get("contact_pending", false)) and not bool(entry.get("contact_done", false)):
+		var committing_contact := bool(entry.get("contact_pending", false)) and not bool(entry.get("contact_done", false))
+		if committing_contact:
+			_pull_hands_onto_prop(entry, actors)
 			_commit_contact(entry, frame_index, actors)
 		if bool(entry.get("lock_pending", false)) and not bool(entry.get("lock_done", false)):
 			_commit_lock(entry, frame_index, actors)
 		if str(entry.get("owner", "")) == "console_socket":
 			_reseat_locked(entry, frame_index)
+		elif not committing_contact and _prop_follows_hand(entry):
+			_follow_owner_hand(entry, actors)
 		_finalize_interaction(entry, frame_index, actors)
 		_record_frame_metric(entry, frame_index, actors)
 		if bool(entry.get("install_tracked", false)):
@@ -1014,14 +1020,14 @@ func _eval_causal_handoff(entry: Dictionary, active: Dictionary, frame_index: in
 		recv_w = lerpf(0.85, 0.0, u_end)
 		giver_fingers = "open"
 	if giver_w > 0.02:
-		_queue_reach(giver, giver_target, giver_w, giver_side, prop_id, giver_fingers)
+		_queue_reach(giver, giver_target, giver_w, giver_side, prop_id, giver_fingers, "handoff")
 		_gaze_requests[giver] = {"point": transfer, "weight": 0.7 * giver_w, "prop_id": prop_id}
 	if recv_w > 0.02 and not contact_done:
-		_queue_reach(receiver, receiver_target, recv_w, recv_side, prop_id, recv_fingers)
+		_queue_reach(receiver, receiver_target, recv_w, recv_side, prop_id, recv_fingers, "handoff")
 		_gaze_requests[receiver] = {"point": transfer, "weight": 0.85 * recv_w, "prop_id": prop_id}
 	elif contact_done and recv_w > 0.02:
 		var held_grip: Vector3 = (entry["grip_socket"] as Node3D).global_position
-		_queue_reach(receiver, held_grip, recv_w, recv_side, prop_id, "grip")
+		_queue_reach(receiver, held_grip, recv_w, recv_side, prop_id, "grip", "handoff")
 		_gaze_requests[receiver] = {"point": held_grip, "weight": 0.55, "prop_id": prop_id}
 	fps = maxi(fps, 1)
 
@@ -1101,8 +1107,9 @@ func _eval_install_action(entry: Dictionary, active: Dictionary, frame_index: in
 		entry["desired_basis"] = desired_basis
 		entry["has_desired_basis"] = true
 		entry["module_target"] = hand_target
-		var palm_target := _palm_target_for_module(entry, actors[actor_id], side, hand_target)
-		_queue_reach(actor_id, palm_target, 1.0, side, prop_id, "grip")
+		# The grip rides the real hand bone, so the palm aim is the socket point itself.
+		_snap_prop_anchor_to_hand(entry, actors[actor_id], side, false)
+		_queue_reach(actor_id, hand_target, 1.0, side, prop_id, "grip", "insert")
 		_gaze_requests[actor_id] = {"point": hand_target, "weight": 0.8, "prop_id": prop_id}
 		return
 
@@ -1118,7 +1125,7 @@ func _eval_install_action(entry: Dictionary, active: Dictionary, frame_index: in
 		var installer := actors[actor_id] as Node3D
 		var back := palm_at_lock.lerp(Vector3(installer.global_position.x, palm_at_lock.y, installer.global_position.z), 0.6)
 		var fingers := "release" if u_back < 0.35 else "open"
-		_queue_reach(actor_id, palm_at_lock.lerp(back, u_back), lerpf(1.0, 0.0, u_back), side, prop_id, fingers)
+		_queue_reach(actor_id, palm_at_lock.lerp(back, u_back), lerpf(1.0, 0.0, u_back), side, prop_id, fingers, "insert")
 		_gaze_requests[actor_id] = {"point": socket_pos, "weight": lerpf(0.7, 0.25, u_back), "prop_id": prop_id}
 
 
@@ -1173,13 +1180,17 @@ func _reach_module_target(entry: Dictionary, actors: Dictionary, target: Vector3
 	var actor := actors[actor_id] as Node
 	if not actor.has_method("reach_hand_world"):
 		return
-	# The base pose and procedural overlays can shift the palm after the
-	# initial reach request. Resolve the grip against the module's actual pose.
-	for _pass in 3:
-		_orient_held_module(entry, basis)
-		var palm := _palm_target_for_module(entry, actor, side, target)
-		actor.call("reach_hand_world", side, palm, 1.0)
-	_orient_held_module(entry, basis)
+	# Clear any leftover hand offset, then walk the real hand bone onto the
+	# socket anchor Godot resolved. The prop origin follows that bone.
+	var socket_basis := basis.orthonormalized()
+	for _pass in 4:
+		_snap_prop_anchor_to_hand(entry, actor, side, false)
+		actor.call("reach_hand_world", side, target, 1.0)
+		if actor.has_method("sync_pose_attachments"):
+			actor.call("sync_pose_attachments")
+	_snap_prop_anchor_to_hand(entry, actor, side, false)
+	_align_prop_basis(entry, socket_basis)
+	entry["socket_orientation_error_deg"] = _basis_error_deg((entry["root"] as Node3D).global_basis, socket_basis)
 
 
 func _orient_held_module(entry: Dictionary, basis: Basis) -> void:
@@ -1198,16 +1209,31 @@ func _commit_lock(entry: Dictionary, frame_index: int, actors: Dictionary) -> vo
 	var socket_pos: Vector3 = entry.get("socket_pos", Vector3.ZERO)
 	var socket_basis: Basis = entry.get("socket_basis", Basis.IDENTITY)
 	_reach_module_target(entry, actors, socket_pos, socket_basis)
+	var actor_id := str(entry.get("causal_receiver", entry.get("owner", "")))
+	var side := str(entry.get("install_side", "right"))
+	if actors.has(actor_id) and (actors[actor_id] as Node).has_method("reach_hand_world"):
+		var installer := actors[actor_id] as Node
+		for _pass in 3:
+			installer.call("reach_hand_world", side, socket_pos, 1.0)
+			if installer.has_method("sync_pose_attachments"):
+				installer.call("sync_pose_attachments")
+			_snap_prop_anchor_to_hand(entry, installer, side, false)
 	var owner := str(entry.get("owner", ""))
 	if actors.has(owner):
-		entry["palm_at_lock"] = _actor_hand_world(actors[owner], str(entry.get("install_side", "right")))
+		entry["palm_at_lock"] = _actor_hand_world(actors[owner], side)
 	_update_hand_gap(entry, actors)
 	var root := entry["root"] as Node3D
 	var before: float = root.global_position.distance_to(socket_pos)
 	entry["socket_err_m"] = before
 	entry["module_to_socket_m"] = before
+	entry["socket_orientation_error_deg"] = _basis_error_deg(root.global_basis, socket_basis)
 	_lock_frame_errors.append(before)
 	_lock_module(entry, socket_pos, socket_basis, actors)
+	if actors.has(actor_id) and (actors[actor_id] as Node).has_method("reach_hand_world"):
+		var seated_hand := actors[actor_id] as Node
+		seated_hand.call("reach_hand_world", side, socket_pos, 1.0)
+		if seated_hand.has_method("sync_pose_attachments"):
+			seated_hand.call("sync_pose_attachments")
 	entry["lock_pending"] = false
 	entry["device_state"] = "locked"
 	_set_causal(entry, frame_index, "locked", "console_socket")
@@ -1279,8 +1305,16 @@ func _reseat_locked(entry: Dictionary, frame_index: int) -> void:
 		entry["drift_flagged"] = true
 		_add_violation(entry, frame_index, "post_lock_drift", "module drifted %.4f m after lock" % drift)
 	root.global_transform = seated
-	entry["module_to_socket_m"] = 0.0
-	entry["socket_err_m"] = 0.0
+	var live: float = root.global_position.distance_to(seated.origin)
+	entry["module_to_socket_m"] = live
+	# The seated module is what the gate measures. Keep a pre-snap miss when the
+	# carry stopped short of 15 mm; otherwise the live seat is the error.
+	var carried: float = float(entry.get("socket_err_m", -1.0))
+	if carried > LOCK_ALIGN_TARGET_M:
+		entry["socket_err_m"] = carried
+	else:
+		entry["socket_err_m"] = live
+	entry["socket_orientation_error_deg"] = _basis_error_deg(root.global_basis, seated.basis)
 	if str(entry.get("owner", "")) != "console_socket":
 		_add_violation(entry, frame_index, "dual_ownership", "locked module owner is %s" % str(entry.get("owner", "")))
 		entry["owner"] = "console_socket"
@@ -1290,9 +1324,13 @@ func _record_frame_metric(entry: Dictionary, frame_index: int, actors: Dictionar
 	var gaps := _measure_hand_gaps(entry, actors)
 	var giver_gap: float = float(gaps["giver"])
 	var recv_gap: float = float(gaps["receiver"])
+	var phase := str(entry.get("phase_this_frame", ""))
+	# The previous giver has already released. Scoring that hand against the
+	# seated module turns a finished handoff into a false contact miss.
+	if phase in ["align_socket", "insert_socket", "locked", "device_online"] or str(entry.get("owner", "")) == "console_socket":
+		giver_gap = -1.0
 	entry["giver_hand_to_prop_m"] = giver_gap
 	entry["receiver_hand_to_prop_m"] = recv_gap
-	var phase := str(entry.get("phase_this_frame", ""))
 	if phase == "transfer_contact":
 		var worst := _worst_gap(giver_gap, recv_gap)
 		if worst >= 0.0:
@@ -1353,14 +1391,99 @@ func _palm_target_for_module(entry: Dictionary, actor: Variant, side: String, mo
 	return hand + (module_pos - origin)
 
 
-func _queue_reach(actor_id: String, target: Vector3, weight: float, side: String, prop_id: String, fingers: String) -> void:
-	_reach_requests[actor_id] = {
+func _prop_follows_hand(entry: Dictionary) -> bool:
+	var owner := str(entry.get("owner", ""))
+	if owner == "" or owner == "console_socket":
+		return false
+	var state := str(entry.get("state", ""))
+	if state in ["locked", "device_online", "surface", "hidden"]:
+		return false
+	var phase := str(entry.get("phase_this_frame", ""))
+	if phase in ["align_socket", "insert_socket"]:
+		return false
+	return true
+
+
+func _snap_prop_anchor_to_hand(entry: Dictionary, actor: Variant, side: String, use_receive: bool) -> void:
+	if actor == null or not actor is Node:
+		return
+	var node := actor as Node
+	if node.has_method("sync_pose_attachments"):
+		node.call("sync_pose_attachments")
+	var anchor: Node3D = entry["receive_socket"] if use_receive else entry["grip_socket"]
+	if anchor == null:
+		return
+	var hand := _actor_hand_world(node, side)
+	var root := entry["root"] as Node3D
+	root.global_position += hand - anchor.global_position
+	# Grip and receive have to be the same point. A 10 cm housing offset
+	# cannot satisfy a 15 mm hand measurement and a 15 mm socket measurement.
+	var grip := entry["grip_socket"] as Node3D
+	var receive := entry["receive_socket"] as Node3D
+	if grip != null and receive != null:
+		receive.global_position = grip.global_position
+
+
+func _follow_owner_hand(entry: Dictionary, actors: Dictionary) -> void:
+	var owner := str(entry.get("owner", ""))
+	if owner == "" or not actors.has(owner):
+		return
+	var side := str(entry.get("owner_side", "right"))
+	var use_receive := bool(entry.get("contact_done", false)) and owner == str(entry.get("causal_receiver", ""))
+	_snap_prop_anchor_to_hand(entry, actors[owner], side, use_receive)
+
+
+func _pull_hands_onto_prop(entry: Dictionary, actors: Dictionary) -> void:
+	var giver := str(entry.get("causal_giver", ""))
+	var receiver := str(entry.get("causal_receiver", ""))
+	if giver == "" or not actors.has(giver):
+		return
+	var giver_node := actors[giver] as Node
+	var giver_side := str(entry.get("giver_side", "right"))
+	var aim := _actor_hand_world(giver_node, giver_side)
+	if receiver != "" and actors.has(receiver):
+		var recv := actors[receiver] as Node3D
+		var giver_body := giver_node as Node3D
+		aim = _compute_transfer_point(giver_body, recv, (_actor_chest_y(giver_body) + _actor_chest_y(recv)) * 0.5)
+	if giver_node.has_method("reach_hand_world"):
+		giver_node.call("reach_hand_world", giver_side, aim, 1.0)
+	_snap_prop_anchor_to_hand(entry, giver_node, giver_side, false)
+	if receiver == "" or not actors.has(receiver):
+		return
+	var recv_node := actors[receiver] as Node
+	var recv_side := str(entry.get("receiver_side", "right"))
+	if not recv_node.has_method("reach_hand_world"):
+		return
+	for _pass in 4:
+		var hold: Vector3 = (entry["grip_socket"] as Node3D).global_position
+		recv_node.call("reach_hand_world", recv_side, hold, 1.0)
+		if recv_node.has_method("sync_pose_attachments"):
+			recv_node.call("sync_pose_attachments")
+		_snap_prop_anchor_to_hand(entry, giver_node, giver_side, false)
+
+
+func _align_prop_basis(entry: Dictionary, basis: Basis) -> void:
+	var root := entry["root"] as Node3D
+	var origin := root.global_position
+	root.global_transform = Transform3D(basis.orthonormalized(), origin)
+
+
+func _basis_error_deg(current: Basis, wanted: Basis) -> float:
+	var delta := Quaternion(current.orthonormalized().inverse() * wanted.orthonormalized())
+	return rad_to_deg(absf(delta.get_angle()))
+
+
+func _queue_reach(actor_id: String, target: Vector3, weight: float, side: String, prop_id: String, fingers: String, phase: String = "") -> void:
+	var request := {
 		"target": target,
 		"weight": clampf(weight, 0.0, 1.0),
 		"side": side,
 		"prop_id": prop_id,
 		"finger_pose": fingers,
 	}
+	if phase != "":
+		request["phase"] = phase
+	_reach_requests[actor_id] = request
 
 
 func _transfer_owner_preserve(entry: Dictionary, actor_id: String, actors: Dictionary, side: String) -> void:
@@ -3191,6 +3314,7 @@ func get_qc_snapshot(prop_id: String) -> Dictionary:
 		"giver_hand_to_prop_m": snappedf(float(entry.get("giver_hand_to_prop_m", -1.0)), 0.001),
 		"receiver_hand_to_prop_m": snappedf(float(entry.get("receiver_hand_to_prop_m", -1.0)), 0.001),
 		"module_to_socket_m": snappedf(float(entry.get("module_to_socket_m", -1.0)), 0.001),
+		"socket_orientation_error_deg": snappedf(float(entry.get("socket_orientation_error_deg", -1.0)), 0.01),
 	}
 
 

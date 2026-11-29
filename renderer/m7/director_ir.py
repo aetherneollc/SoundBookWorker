@@ -41,7 +41,9 @@ SCHEMA_DIR = ROOT / "configs" / "schemas"
 PROFILE_DIR = ROOT / "configs" / "render_profiles"
 # Chest-height socket in front of insert_stand. The core's roof ModuleSlot sits
 # at y=3.65, which a standing hand cannot reach (the 2.32 m insertion miss).
-SOCKET_STANDOFF_M = 0.56
+# Actor-to-socket distance. Must stay inside 0.55–0.65 m, matching sample_30s.
+# 0.55 m is the near end of that band so a standing arm can seat the module.
+SOCKET_STANDOFF_M = 0.55
 SOCKET_HEIGHT_M = 1.20
 
 PRIME_FOCALS_MM: tuple[int, ...] = (18, 24, 28, 35, 45, 50, 75, 85, 100)

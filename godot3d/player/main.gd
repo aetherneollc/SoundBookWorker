@@ -1205,6 +1205,14 @@ func _apply_actor_overlays(
 	if reach_weight > 0.001 and prop_reach.has("finger_pose"):
 		actor.call("set_hand_finger_pose", reach_side, str(prop_reach.get("finger_pose", "")))
 	actor.call("apply_overlays", nod_phase, nod_weight, reach_target, reach_weight, reach_side)
+	# Overlays clamp elbows after the first solve. Grasp, handoff, and insert
+	# run the reach again so the palm stays on the prop.
+	if _cinematic and reach_weight > 0.2:
+		var reach_phase := str(prop_reach.get("phase", ""))
+		if reach_phase in ["grasp", "grasp_or_operate", "handoff", "transfer_contact", "insert", "insert_socket", "align_socket"]:
+			actor.call("reach_hand_world", reach_side, reach_target, reach_weight)
+			if actor.has_method("sync_pose_attachments"):
+				actor.call("sync_pose_attachments")
 
 
 func _active_speaker_at(frame_index: int) -> Dictionary:
@@ -1737,6 +1745,9 @@ func _capture_telemetry_frame(frame_index: int, shot: Dictionary) -> Dictionary:
 				"receiver_hand_to_prop_m": float(s.get("receiver_hand_to_prop_m", -1.0)),
 				"module_to_socket_m": float(s.get("module_to_socket_m", -1.0)),
 			}
+			var orientation := float(s.get("socket_orientation_error_deg", -1.0))
+			if orientation >= 0.0:
+				props_row[pid]["socket_orientation_error_deg"] = snappedf(orientation, 0.01)
 
 	var rover_row: Variant = null
 	if _rover != null and _rover.visible:
