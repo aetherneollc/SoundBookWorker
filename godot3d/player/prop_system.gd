@@ -984,11 +984,17 @@ func _eval_causal_handoff(entry: Dictionary, active: Dictionary, frame_index: in
 		_set_causal(entry, frame_index, "transfer_contact", giver)
 		entry["phase_this_frame"] = "transfer_contact"
 		var transfer_ready: bool = frame_index >= contact_f
-		# Dual-actor shared timeline: both hands must sit on their anchors for the
-		# whole mutual window before ownership moves. Past the deadline the
-		# transfer is forced (and flagged) so the prop is never stranded.
+		# The authored mutual window has to finish before ownership moves. The
+		# streak latches at the end of that window, inside finalize_frame, so
+		# this earlier pass only waits. Forcing on the last window frame would
+		# record the miss before the last sample exists.
+		var defer_through := -1
+		if entry.has("mutual_window"):
+			var mutual_end := int((entry["mutual_window"] as Array)[1])
+			if mutual_end >= contact_f:
+				defer_through = mutual_end
 		if transfer_ready and bool(entry.get("enforce_mutual", false)) and not bool(entry.get("mutual_ok", false)):
-			if frame_index < release_f - 1:
+			if frame_index <= defer_through or frame_index < release_f - 1:
 				transfer_ready = false
 			elif not bool(entry.get("mutual_violation_flagged", false)):
 				entry["mutual_violation_flagged"] = true
@@ -1005,7 +1011,20 @@ func _eval_causal_handoff(entry: Dictionary, active: Dictionary, frame_index: in
 	var recv_w := 1.0
 	var giver_fingers := "grip"
 	var recv_fingers := "grip"
-	if frame_index < contact_f:
+	var mutual_from := contact_f
+	var mutual_to := contact_f - 1
+	if entry.has("mutual_window"):
+		mutual_from = int((entry["mutual_window"] as Array)[0])
+		mutual_to = int((entry["mutual_window"] as Array)[1])
+	# Hold both palms on the prop for the whole mutual window. Fading the giver
+	# during that window walks the module back to the hip, and the receiver
+	# cannot follow it inside 15 mm.
+	if mutual_to >= contact_f and frame_index >= mutual_from and frame_index <= mutual_to:
+		giver_w = 1.0
+		recv_w = 1.0
+		giver_fingers = "grip"
+		recv_fingers = "grip"
+	elif frame_index < contact_f:
 		var u := _frame_u(frame_index, start_f, contact_f)
 		giver_w = u
 		recv_w = u
@@ -1947,14 +1966,13 @@ func _finalize_mutual_contact(entry: Dictionary, frame_index: int, actors: Dicti
 		for _gp in 2:
 			(actors[giver] as Node).call("reach_hand_world", str(entry.get("giver_side", "right")), (giver_req as Dictionary)["target"], float((giver_req as Dictionary)["weight"]))
 	var win: Array = entry["mutual_window"]
-	if frame_index < int(win[0]):
+	if frame_index < int(win[0]) or frame_index > int(win[1]):
 		return
 	if enforce:
-		var recv_node := actors[receiver] as Node
-		if recv_node != null and recv_node.has_method("reach_hand_world"):
-			for _pass in 3:
-				var receive_pos: Vector3 = (entry["receive_socket"] as Node3D).global_position
-				recv_node.call("reach_hand_world", str(entry.get("receiver_side", "right")), receive_pos, 1.0)
+		# Seat the giver on the shared point and the receiver on that same grip
+		# before the gap is recorded. The overlay pass has already run, and a
+		# fading reach would otherwise leave the receiver tens of centimetres short.
+		_pull_hands_onto_prop(entry, actors)
 	var gaps := _measure_hand_gaps(entry, actors)
 	var tol: float = float(entry.get("mutual_tol_m", MUTUAL_CONTACT_TOL_M))
 	var giver_gap: float = float(gaps["giver"])
@@ -1971,6 +1989,12 @@ func _finalize_mutual_contact(entry: Dictionary, frame_index: int, actors: Dicti
 		"receiver_mm": snappedf(recv_gap * 1000.0, 0.01) if recv_gap >= 0.0 else -1.0,
 		"ok": both_ok,
 	})
+	# The eval pass ran before this sample. Once the window's last frame completes
+	# the streak, hand ownership over on this same frame.
+	if enforce and bool(entry.get("mutual_ok", false)) and frame_index >= int(win[1]):
+		var contact_at := int(entry.get("resolved_contact_frame", int(win[1])))
+		if int(win[1]) >= contact_at:
+			entry["contact_pending"] = true
 	if enforce:
 		_check_handoff_integrity(entry, frame_index, actors)
 
