@@ -1848,6 +1848,234 @@ def _position_allowed(position: Iterable[float], allowed: list[list[float]]) -> 
     return any(_same(position, point) for point in allowed)
 
 
+_DECLARED_INTERACTIONS = frozenset(
+    {"pickup", "handoff", "install_into_socket", "install_module", "use"}
+)
+_ACTION_FRAME_KEYS = (
+    "from",
+    "to",
+    "start_frame",
+    "end_frame",
+    "contact_frame",
+    "release_frame",
+    "transfer_frame",
+    "align_frame",
+    "insert_frame",
+    "lock_frame",
+    "online_frame",
+    "withdraw_end_frame",
+)
+
+
+def _action_name(item: Mapping[str, Any]) -> str:
+    return str(item.get("action") or item.get("state") or "").strip().lower()
+
+
+def _action_window(item: Mapping[str, Any]) -> tuple[int, int]:
+    start = int(item.get("from", item.get("start_frame", 0)))
+    if "to" in item:
+        end = int(item["to"])
+    elif "withdraw_end_frame" in item:
+        end = int(item["withdraw_end_frame"]) + 1
+    elif "end_frame" in item:
+        end = int(item["end_frame"]) + 1
+    elif "release_frame" in item:
+        end = int(item["release_frame"]) + 1
+    else:
+        end = start + 1
+    return start, max(end, start)
+
+
+def _shift_action(item: Mapping[str, Any], delta: int) -> dict[str, Any]:
+    shifted = copy.deepcopy(dict(item))
+    for key in _ACTION_FRAME_KEYS:
+        value = shifted.get(key)
+        if isinstance(value, int) and not isinstance(value, bool):
+            shifted[key] = value + delta
+    window = shifted.get("mutual_contact_window")
+    if isinstance(window, list) and len(window) >= 2:
+        shifted["mutual_contact_window"] = [int(window[0]) + delta, int(window[1]) + delta]
+    stages = shifted.get("stages")
+    if isinstance(stages, list):
+        for stage in stages:
+            if not isinstance(stage, dict):
+                continue
+            for key in ("from", "to"):
+                if isinstance(stage.get(key), int) and not isinstance(stage.get(key), bool):
+                    stage[key] = int(stage[key]) + delta
+    nested = shifted.get("prop_timeline")
+    if isinstance(nested, dict):
+        shifted["prop_timeline"] = _shift_action(nested, delta)
+    return shifted
+
+
+def _belongs_on_shot(item: Mapping[str, Any], shot_id: str, start: int, end: int) -> bool:
+    action_start, action_end = _action_window(item)
+    if action_end <= start or action_start >= end:
+        return False
+    if _action_name(item) not in _DECLARED_INTERACTIONS:
+        return True
+    owner = str(item.get("shot_id") or "")
+    if owner:
+        return owner == shot_id
+    return True
+
+
+def _held_prelude(action: Mapping[str, Any], until: int) -> dict[str, Any]:
+    name = _action_name(action)
+    if name == "handoff":
+        actor = str(action.get("from_actor") or action.get("giver") or "")
+        side = str(action.get("giver_side") or action.get("side") or "right")
+    else:
+        actor = str(action.get("actor") or action.get("owner") or action.get("from_actor") or "")
+        side = str(action.get("side") or "right")
+    return {
+        "action": "held",
+        "actor": actor,
+        "side": side,
+        "from": 0,
+        "to": until,
+    }
+
+
+def _slice_prop_timeline(
+    timeline: list[Any],
+    shot_id: str,
+    start: int,
+    end: int,
+) -> list[dict[str, Any]]:
+    """Keep actions this shot actually plays, on the shot's local clock.
+
+    A copied episode timeline still names the handoff and the insert on every
+    slice. QC then treats a shot that never reaches that frame as a declared
+    interaction with no contact. Shots that do contain the action keep it,
+    shifted so the local render includes the transfer or the lock.
+    """
+    kept: list[dict[str, Any]] = []
+    for item in timeline:
+        if not isinstance(item, dict) or not _belongs_on_shot(item, shot_id, start, end):
+            continue
+        action = _action_name(item)
+        if action in _DECLARED_INTERACTIONS:
+            kept.append(_shift_action(item, -start))
+            continue
+        action_start, action_end = _action_window(item)
+        local = copy.deepcopy(item)
+        local["from"] = max(action_start, start) - start
+        local["to"] = min(action_end, end) - start
+        if int(local["to"]) > int(local["from"]):
+            kept.append(local)
+    if kept:
+        first_from = int(kept[0].get("from", 0))
+        if first_from > 0 and _action_name(kept[0]) in _DECLARED_INTERACTIONS:
+            prelude = _held_prelude(kept[0], first_from)
+            if prelude["actor"]:
+                kept.insert(0, prelude)
+    return kept
+
+
+def _xz_at_frame(actor: Mapping[str, Any], frame: int) -> list[float]:
+    start = actor.get("start") or {}
+    pos = start.get("pos") or [0.0, 0.0]
+    point = [float(pos[0]), float(pos[1])]
+    for move in actor.get("moves") or []:
+        if not isinstance(move, dict) or int(move.get("to", 0)) > frame:
+            continue
+        points = move.get("points") or []
+        if points:
+            point = [float(points[-1][0]), float(points[-1][1])]
+    return point
+
+
+def _yaw_at_frame(actor: Mapping[str, Any], frame: int) -> float:
+    start = actor.get("start") or {}
+    yaw = float(start.get("yaw_deg", 0.0))
+    for entry in actor.get("facing") or []:
+        if isinstance(entry, dict) and int(entry.get("from", 0)) <= frame and "yaw_deg" in entry:
+            yaw = float(entry["yaw_deg"])
+    return yaw
+
+
+def _isolate_shot_clock(stage: dict[str, Any], shot_id: str, start: int, end: int) -> None:
+    """Rebase one shot onto frame 0 and drop interactions it does not contain."""
+    frames = max(1, end - start)
+    props = stage.get("props")
+    if isinstance(props, dict):
+        for spec in props.values():
+            if not isinstance(spec, dict):
+                continue
+            timeline = spec.get("timeline", spec.get("actions"))
+            if isinstance(timeline, list):
+                spec["timeline"] = _slice_prop_timeline(timeline, shot_id, start, end)
+    interactions = stage.get("interactions")
+    if isinstance(interactions, dict):
+        current = interactions.get(shot_id)
+        stage["interactions"] = (
+            {shot_id: _shift_action(current, -start)} if isinstance(current, dict) else {}
+        )
+    for shot in stage.get("shots") or []:
+        if not isinstance(shot, dict):
+            continue
+        interaction = shot.get("interaction")
+        if isinstance(interaction, dict) and str(shot.get("id")) == shot_id:
+            shot["interaction"] = _shift_action(interaction, -start)
+        elif "interaction" in shot and str(shot.get("id")) == shot_id:
+            shot.pop("interaction", None)
+    actors = stage.get("actors")
+    if not isinstance(actors, dict):
+        return
+    for actor in actors.values():
+        if not isinstance(actor, dict):
+            continue
+        origin = actor.get("start")
+        if isinstance(origin, dict):
+            point = _xz_at_frame(actor, start)
+            actor["start"] = {
+                "pos": [round(point[0], 3), round(point[1], 3)],
+                "yaw_deg": round(_yaw_at_frame(actor, start), 2),
+            }
+        moves = []
+        for move in actor.get("moves") or []:
+            if not isinstance(move, dict):
+                continue
+            move_from = int(move.get("from", 0))
+            move_to = int(move.get("to", 0))
+            if move_to <= start or move_from >= end:
+                continue
+            local = copy.deepcopy(move)
+            local["from"] = max(move_from, start) - start
+            local["to"] = min(move_to, end) - start
+            if int(local["to"]) > int(local["from"]):
+                moves.append(local)
+        actor["moves"] = moves
+        facing = []
+        for entry in actor.get("facing") or []:
+            if not isinstance(entry, dict):
+                continue
+            face_from = int(entry.get("from", 0))
+            if start < face_from < end:
+                local_face = copy.deepcopy(entry)
+                local_face["from"] = face_from - start
+                facing.append(local_face)
+        if "facing" in actor:
+            actor["facing"] = facing
+        plans = [plan for plan in actor.get("performance_plans") or [] if isinstance(plan, dict)]
+        match = next((plan for plan in plans if plan.get("shot_id") == shot_id), None)
+        if match is not None:
+            actor["performance_plan"] = copy.deepcopy(match)
+            actor["performance_plans"] = [actor["performance_plan"]]
+        clips = []
+        for clip in actor.get("clips") or []:
+            if not isinstance(clip, dict):
+                continue
+            local_clip = copy.deepcopy(clip)
+            local_clip["from"] = 0
+            local_clip["to"] = frames
+            clips.append(local_clip)
+        if clips:
+            actor["clips"] = clips
+
+
 class EpisodeIR:
     """One compiled episode and the single-shot repair operations on it."""
 
@@ -1928,7 +2156,9 @@ class EpisodeIR:
     def single_shot_stage(self, shot_id: str) -> dict[str, Any]:
         stage = copy.deepcopy(self.primary_stage())
         shot = next(item for item in stage["shots"] if item["id"] == shot_id)
+        start = int(shot["from"])
         frames = int(shot["frames"])
+        _isolate_shot_clock(stage, shot_id, start, start + frames)
         shot["from"] = 0
         stage["shots"] = [shot]
         stage["total_frames"] = frames
