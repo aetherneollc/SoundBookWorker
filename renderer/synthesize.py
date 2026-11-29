@@ -382,7 +382,7 @@ def synthesize_edge(manifest_path: Path, doc: dict) -> None:
     default_voice = DEFAULT_VOICE.get(language, "Weiguo")
     output_dir = Path("media/tts")
     output_dir.mkdir(parents=True, exist_ok=True)
-    rate = edge_rate(language)
+    rate = str(doc.get("tts_rate") or "").strip() or edge_rate(language)
 
     def edge_voice(requested: str, speaker: str) -> str:
         return resolve_edge_voice(requested or default_voice, language, speaker)

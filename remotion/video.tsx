@@ -23,7 +23,7 @@ type Shot = {src: string; from: number; duration: number; index: number; camera?
 type Track = {src: string; from: number; volume: number; loop: boolean; fade_in?: number; fade_out?: number};
 type Caption = {from: number; to: number; text: string};
 type Speech = {from: number; to: number; value: string; speaker: string; scene_number: number};
-type Card = {name: string; tagline?: string; url?: string; qr?: string};
+type Card = {name: string; tagline?: string; url?: string; qr?: string; detail?: string; footnote?: string};
 export type SoundBookProps = {width: number; height: number; fps: number; durationInFrames: number;
   introFrames: number; shots: Shot[]; audio: Track[]; captions: Caption[]; speech: Speech[];
   episodeNumber: number; title: string; language: string; cta: Card | null;
@@ -405,9 +405,29 @@ const CaptionLayer = ({captions, shots, width, height, variant}: {captions: Capt
     display: 'flex', justifyContent: 'center', alignItems: 'center'}}>{cue.text}</div>;
 };
 
-const EndCard = ({card, frames}: {card: Card; frames: number}) => {
+const EndCard = ({card, frames, variant}: {card: Card; frames: number; variant?: string}) => {
   const frame = useCurrentFrame(), {fps, width, height} = useVideoConfig();
   const appear = spring({fps, frame, config: {damping: 17, stiffness: 110}});
+  if (variant === 'life') {
+    return <AbsoluteFill style={{overflow: 'hidden', fontFamily: font, background: '#f3eadf', color: '#3a271c'}}>
+      <div style={{position: 'absolute', inset: 0, background: 'radial-gradient(circle at 50% 18%, #fffaf3 0%, #f3eadf 46%, #e7d7c4 100%)'}} />
+      <div style={{position: 'absolute', left: width * .08, right: width * .08, top: height * .1, bottom: height * .1,
+        border: '1px solid #c9b39a', borderRadius: 28, display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+        padding: `0 ${width * .05}px`, gap: 36, transform: `translateY(${(1 - appear) * 28}px)`, opacity: appear}}>
+        <div style={{flex: 1, minWidth: 0}}>
+          <div style={{fontSize: height * .028, letterSpacing: 4, color: '#8a623c', fontWeight: 800}}>SURRENDER</div>
+          <div style={{fontSize: height * .078, fontWeight: 800, lineHeight: 1.05, marginTop: 10}}>{card.name}</div>
+          {card.tagline && <div style={{fontSize: height * .04, color: '#6d4b32', marginTop: 12}}>{card.tagline}</div>}
+          {card.detail && <div style={{fontSize: height * .032, lineHeight: 1.45, marginTop: 18, maxWidth: width * .52}}>{card.detail}</div>}
+          <div style={{fontSize: height * .026, color: '#8a623c', marginTop: 22}}>{card.footnote || 'surrender.aetherneo.com'}</div>
+        </div>
+        {card.qr && <div style={{textAlign: 'center'}}>
+          <Img src={staticFile(card.qr)} style={{width: height * .28, height: height * .28, borderRadius: 12, background: '#fff'}} />
+          {card.url && <div style={{fontSize: height * .02, color: '#8a623c', marginTop: 8, maxWidth: height * .32, wordBreak: 'break-all'}}>{card.url.replace(/^https:\/\//, '')}</div>}
+        </div>}
+      </div>
+    </AbsoluteFill>;
+  }
   return <AbsoluteFill style={{overflow: 'hidden', fontFamily: font, color: 'white'}}>
     <Ambient frame={frame} width={width} height={height} />
     <div style={{position: 'absolute', width: width*.7, height: width*.7, border: '2px solid #8dd8eb77',
@@ -450,7 +470,7 @@ export const SoundBook = (props: SoundBookProps) => {
       </Sequence>;
     })}
     {props.cta && props.ctaFrames > 0 && <Sequence from={props.ctaFrom} durationInFrames={props.ctaFrames}>
-      <EndCard card={props.cta} frames={props.ctaFrames} />
+      <EndCard card={props.cta} frames={props.ctaFrames} variant={props.variant} />
     </Sequence>}
     <CaptionLayer captions={props.captions} shots={props.shots} width={props.width} height={props.height} variant={props.variant} />
     {props.audio.map((track, i) => {
