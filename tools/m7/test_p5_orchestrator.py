@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -338,6 +340,189 @@ class OrchestratorTests(unittest.TestCase):
         paid = Orchestrator(paid_requested=True).run(self.episode, evaluate=evaluate)
         self.assertEqual(paid["status"], "FAILED")
         self.assertFalse(paid["passed"])
+
+    def test_rendered_frames_are_sent_to_artistic_review(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            frame = root / "frames" / "shot_03.jpg"
+            frame.parent.mkdir(parents=True)
+            frame.write_bytes(b"rendered-frame")
+            seen: dict[str, list[Path]] = {}
+
+            def fake_artistic(frames, **_kwargs):
+                seen["frames"] = [Path(item) for item in frames]
+                return {"status": "PASS", "passed": True, "defect_tags": []}
+
+            truth = narrative_ground_truth(self.episode.beat("beat_03"))
+            orch = Orchestrator(
+                technical_reports={"shot_03": _technical_pass()},
+                narrative_observations={"shot_03": truth},
+            )
+            with (
+                patch("tools.m7.vision_qc.artistic_frame_review", side_effect=fake_artistic),
+                patch("tools.m7.orchestrator.subprocess.run", side_effect=AssertionError("ffmpeg should stay unused")),
+            ):
+                result = orch.evaluate_tiers(
+                    self.episode,
+                    "shot_03",
+                    video_path=root / "sample_30s.mp4",
+                    review_dir=root / "review",
+                )
+            self.assertEqual([path.resolve() for path in seen["frames"]], [frame.resolve()])
+            self.assertTrue(result["passed"])
+            self.assertEqual(result["tiers"]["technical"]["status"], "PASS")
+            self.assertFalse(result["tiers"]["technical"]["hard_block"])
+            self.assertEqual(result["tiers"]["artistic"]["status"], "PASS")
+
+    def test_shot_mp4_frames_are_extracted_with_imageio_ffmpeg(self) -> None:
+        import imageio_ffmpeg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            video = root / "shot_03.mp4"
+            video.write_bytes(b"shot-video")
+            binary = imageio_ffmpeg.get_ffmpeg_exe()
+            commands: list[list[str]] = []
+
+            def fake_run(command, **_kwargs):
+                commands.append([str(part) for part in command])
+                destination = Path(command[-1])
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(b"extracted-frame")
+                return subprocess.CompletedProcess(command, 0)
+
+            seen: dict[str, list[Path]] = {}
+
+            def fake_artistic(frames, **_kwargs):
+                seen["frames"] = [Path(item) for item in frames]
+                return {"status": "PASS", "passed": True, "defect_tags": []}
+
+            truth = narrative_ground_truth(self.episode.beat("beat_03"))
+            orch = Orchestrator(
+                technical_reports={"shot_03": _technical_pass()},
+                narrative_observations={"shot_03": truth},
+            )
+            with (
+                patch("tools.m7.vision_qc.artistic_frame_review", side_effect=fake_artistic),
+                patch("tools.m7.orchestrator.subprocess.run", side_effect=fake_run),
+            ):
+                result = orch.evaluate_tiers(
+                    self.episode,
+                    "shot_03",
+                    video_path=video,
+                    review_dir=root / "review",
+                )
+            self.assertTrue(commands)
+            self.assertTrue(all(Path(command[0]) == Path(binary) for command in commands))
+            self.assertTrue(all(str(video) in command for command in commands))
+            self.assertTrue(seen["frames"])
+            self.assertTrue(all(path.is_file() and path.suffix == ".jpg" for path in seen["frames"]))
+            self.assertNotIn(video, seen["frames"])
+            self.assertTrue(result["passed"])
+            self.assertEqual(result["tiers"]["artistic"]["status"], "PASS")
+            self.assertEqual(result["tiers"]["technical"]["status"], "PASS")
+
+    def test_missing_vision_key_is_unavailable_not_a_technical_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            review = Path(tmp) / "review"
+            frame = review / "shot_03.jpg"
+            frame.parent.mkdir(parents=True)
+            frame.write_bytes(b"rendered-frame")
+            orch = Orchestrator(technical_reports={"shot_03": _technical_pass()})
+            with patch("tools.m7.vision_qc.effective_api_keys", return_value=[]):
+                report = orch.run(self.episode, shot_ids=["shot_03"], review_dir=review)
+            self.assertEqual(report["status"], "UNAVAILABLE")
+            self.assertFalse(report["passed"])
+            self.assertNotEqual(report["status"], "PASS")
+            self.assertNotEqual(report["status"], "FAILED")
+            self.assertEqual(report["failure_report"]["status"], "UNAVAILABLE")
+            self.assertFalse(report["failure_report"]["passed"])
+            self.assertEqual(report["rendered_shots"], [])
+            shot = report["shots"]["shot_03"]
+            self.assertEqual(shot["status"], "UNAVAILABLE")
+            self.assertFalse(shot["passed"])
+            self.assertEqual(shot["attempts"], 1)
+            self.assertFalse(shot["retries_exhausted"])
+            tiers = shot["attempt_reports"][0]["tiers"]
+            self.assertEqual(tiers["technical"]["status"], "PASS")
+            self.assertTrue(tiers["technical"]["passed"])
+            self.assertFalse(tiers["technical"]["hard_block"])
+            self.assertEqual(tiers["artistic"]["status"], "UNAVAILABLE")
+            self.assertFalse(tiers["artistic"]["passed"])
+            self.assertNotIn("no frames", str(tiers["artistic"].get("error", "")).lower())
+            self.assertEqual(tiers["narrative"].get("skipped"), "vision unavailable")
+
+    def test_missing_frames_name_the_expected_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            review = root / "review"
+            video = root / "shot_03.mp4"
+            expected_frame = review / "shot_03.png"
+            orch = Orchestrator(technical_reports={"shot_03": _technical_pass()})
+            result = orch.evaluate_tiers(
+                self.episode,
+                "shot_03",
+                video_path=video,
+                review_dir=review,
+            )
+            error = result["tiers"]["artistic"]["error"]
+            self.assertEqual(result["tiers"]["artistic"]["status"], "ERROR")
+            self.assertIn("artistic QC has no frames", error)
+            self.assertIn("expected", error)
+            self.assertIn(str(expected_frame), error)
+            self.assertIn(str(video), error)
+            self.assertFalse(result["passed"])
+            self.assertNotEqual(result["tiers"]["artistic"]["status"], "PASS")
+            self.assertTrue(result["tiers"]["technical"]["passed"])
+            self.assertEqual(result["tiers"]["technical"]["status"], "PASS")
+            self.assertFalse(result["tiers"]["technical"]["hard_block"])
+            self.assertEqual(result["tiers"]["narrative"].get("skipped"), "artistic gate")
+
+    def test_newer_shot_video_is_sampled_instead_of_stale_stills(self) -> None:
+        import imageio_ffmpeg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stale = root / "frames" / "shot_03.jpg"
+            stale.parent.mkdir(parents=True)
+            stale.write_bytes(b"stale-still")
+            video = root / "retries" / "shot_03" / "silent.mp4"
+            video.parent.mkdir(parents=True)
+            video.write_bytes(b"newer-shot")
+            os.utime(stale, (1, 1))
+            os.utime(video, (10_000, 10_000))
+            binary = imageio_ffmpeg.get_ffmpeg_exe()
+            commands: list[list[str]] = []
+
+            def fake_run(command, **_kwargs):
+                commands.append([str(part) for part in command])
+                destination = Path(command[-1])
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(b"fresh-frame")
+                return subprocess.CompletedProcess(command, 0)
+
+            seen: dict[str, list[Path]] = {}
+
+            def fake_artistic(frames, **_kwargs):
+                seen["frames"] = [Path(item) for item in frames]
+                return {"status": "PASS", "passed": True, "defect_tags": []}
+
+            truth = narrative_ground_truth(self.episode.beat("beat_03"))
+            orch = Orchestrator(
+                technical_reports={"shot_03": _technical_pass()},
+                narrative_observations={"shot_03": truth},
+            )
+            with (
+                patch("tools.m7.vision_qc.artistic_frame_review", side_effect=fake_artistic),
+                patch("tools.m7.orchestrator.subprocess.run", side_effect=fake_run),
+            ):
+                result = orch.evaluate_tiers(self.episode, "shot_03", review_dir=root / "review")
+            self.assertTrue(commands)
+            self.assertTrue(all(Path(command[0]) == Path(binary) for command in commands))
+            self.assertTrue(all(str(video) in command for command in commands))
+            self.assertTrue(seen["frames"])
+            self.assertNotIn(stale.resolve(), [path.resolve() for path in seen["frames"]])
+            self.assertTrue(result["passed"])
 
 
 class SampleCliTests(unittest.TestCase):
