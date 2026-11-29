@@ -36,6 +36,26 @@ from tools.m7.golden_frames import (  # noqa: E402
 )
 
 OUTPUT_ROOT = ROOT / "outputs" / "motion_tests"
+_LOCK_MARKERS = (
+    "already running",
+    "already editing",
+    "already open",
+    "another godot",
+    "another instance",
+    "project is locked",
+    "could not lock",
+    "could not create lock",
+    "lock file",
+    "editor.lock",
+    "being used by another",
+    "used by another process",
+    "sharing violation",
+    "resource busy",
+    "process cannot access the file",
+)
+_LOCK_WAIT_S = 90
+_LOCK_RETRIES = 6
+_PLANTED_Y_M = 0.03
 ANIMATION_LIBRARY = (
     ROOT
     / "media"
@@ -1466,6 +1486,190 @@ def _encode_segmented_mp4(
         )
 
 
+def _godot_locked(text: str) -> bool:
+    lowered = text.lower()
+    return any(marker in lowered for marker in _LOCK_MARKERS)
+
+
+def _telemetry_rows(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
+    raw = payload.get("frames", [])
+    if isinstance(raw, dict):
+        rows: list[dict[str, Any]] = []
+        for key, value in raw.items():
+            if isinstance(value, dict):
+                row = dict(value)
+                row.setdefault("frame", int(key))
+                rows.append(row)
+        raw = rows
+    if not isinstance(raw, list):
+        return []
+    indexed: dict[int, dict[str, Any]] = {}
+    for row in raw:
+        if isinstance(row, dict):
+            indexed[int(row.get("frame", 0))] = row
+    return [indexed[key] for key in sorted(indexed)]
+
+
+def _worst_stance_slide(telemetry: Mapping[str, Any]) -> str:
+    history: dict[tuple[str, str], tuple[int, float, float]] = {}
+    worst = -1.0
+    detail = "no planted-foot sample"
+    for row in _telemetry_rows(telemetry):
+        frame = int(row.get("frame", 0))
+        actors = row.get("actors")
+        if not isinstance(actors, dict):
+            continue
+        for actor_id, actor in actors.items():
+            if not isinstance(actor, dict):
+                continue
+            for side in ("left", "right"):
+                foot = actor.get(f"{side}_foot")
+                key = (str(actor_id), side)
+                if not isinstance(foot, (list, tuple)) or len(foot) < 3:
+                    history.pop(key, None)
+                    continue
+                height = float(foot[1])
+                if height > _PLANTED_Y_M + 1e-6:
+                    history.pop(key, None)
+                    continue
+                point = (float(foot[0]), float(foot[2]))
+                previous = history.get(key)
+                history[key] = (frame, point[0], point[1])
+                if previous is None:
+                    continue
+                delta_frames = frame - previous[0]
+                if delta_frames <= 0:
+                    continue
+                distance = math.hypot(
+                    point[0] - previous[1], point[1] - previous[2]
+                ) / delta_frames
+                if distance > worst:
+                    worst = distance
+                    detail = (
+                        f"stance slide {distance * 1000:.1f} mm/frame "
+                        f"(frame {frame}, {side}, {actor_id})"
+                    )
+    return detail
+
+
+def _worst_checked_contact(test_dir: Path) -> str:
+    """Max gap QC actually scores, not the distance before a handoff starts."""
+    stage_path = test_dir / "stage3d.json"
+    telemetry_path = test_dir / "qc_telemetry.json"
+    if not stage_path.is_file() or not telemetry_path.is_file():
+        return ""
+    from tools.qc_pipeline import (  # noqa: WPS433
+        _float_or_none,
+        _frame_owners,
+        _interaction_label,
+        _small_prop_ids,
+        _truthy,
+    )
+
+    stage = json.loads(stage_path.read_text(encoding="utf-8"))
+    telemetry = json.loads(telemetry_path.read_text(encoding="utf-8"))
+    if not isinstance(stage, dict) or not isinstance(telemetry, dict):
+        return ""
+    rows = _telemetry_rows(telemetry)
+    small_props = _small_prop_ids(stage, rows)
+    prior_owners: dict[str, tuple[str, ...]] = {}
+    worst = -1.0
+    detail = ""
+    for row in rows:
+        frame = int(row.get("frame", 0))
+        props = row.get("props")
+        if not isinstance(props, dict):
+            continue
+        for prop_id, record in props.items():
+            if prop_id not in small_props or not isinstance(record, dict):
+                continue
+            owner = _frame_owners(record)
+            owner_tuple = tuple(owner)
+            previous_owner = prior_owners.get(str(prop_id))
+            owner_changed = (
+                previous_owner is not None
+                and owner_tuple != previous_owner
+                and bool(owner_tuple)
+            )
+            prior_owners[str(prop_id)] = owner_tuple
+            phase = _interaction_label(record)
+            samples: list[tuple[str, float]] = []
+            hand_gap = _float_or_none(
+                record.get(
+                    "hand_gap_m",
+                    record.get("hand_to_prop_m", record.get("contact_error_m")),
+                )
+            )
+            if owner and hand_gap is not None and hand_gap >= 0.0:
+                samples.append(("owner hand", hand_gap))
+            at_contact = (
+                owner_changed
+                or phase in {"mutual_contact", "lock_contact"}
+                or _truthy(record.get("contact_verified"))
+                or _truthy(record.get("contact_done"))
+            )
+            if at_contact:
+                for label, key in (
+                    ("giver hand", "giver_hand_to_prop_m"),
+                    ("receiver hand", "receiver_hand_to_prop_m"),
+                ):
+                    value = _float_or_none(record.get(key))
+                    if value is not None and value >= 0.0:
+                        samples.append((label, value))
+            socket = _float_or_none(
+                record.get("socket_insert_error_m", record.get("socket_error_m"))
+            )
+            if socket is not None and socket >= 0.0 and _truthy(record.get("inserted", record.get("socket_locked", False))):
+                samples.append(("socket", socket))
+            for label, gap in samples:
+                if gap > worst:
+                    worst = gap
+                    detail = f"contact {gap * 1000:.1f} mm ({label}, frame {frame}, {prop_id})"
+    return detail
+
+
+def _measurement_text(test_dir: Path) -> str:
+    stance = "no planted-foot sample"
+    telemetry_path = test_dir / "qc_telemetry.json"
+    if telemetry_path.is_file():
+        telemetry = json.loads(telemetry_path.read_text(encoding="utf-8"))
+        if isinstance(telemetry, dict):
+            stance = _worst_stance_slide(telemetry)
+    contact = _worst_checked_contact(test_dir)
+    if contact and stance != "no planted-foot sample":
+        return f"{stance}; {contact}"
+    return contact or stance
+
+
+def _write_motion_qc(output_root: Path, test_ids: Iterable[str]) -> Path:
+    lines = [
+        "# Motion QC",
+        "",
+        "Cinematic stance slide stays at 20 mm per planted frame. "
+        "Hand and socket contact stay at 15 mm.",
+        "Status is the QC report for that test. FAIL rows were not edited.",
+        "",
+        "| Test | Status | Worst stance slide or contact |",
+        "| --- | --- | --- |",
+    ]
+    root = Path(output_root)
+    for test_id in test_ids:
+        test_dir = root / test_id
+        report_path = test_dir / "qc_report.json"
+        status = "MISSING"
+        if report_path.is_file():
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            if isinstance(report, dict):
+                status = str(report.get("status") or "MISSING")
+        measurement = _measurement_text(test_dir) if test_dir.is_dir() else "not rendered"
+        lines.append(f"| {test_id} | {status} | {measurement} |")
+    lines.append("")
+    path = root / "MOTION_QC.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return path
+
+
 def _render_stage_movie(
     stage: Mapping[str, Any],
     *,
@@ -1487,29 +1691,41 @@ def _render_stage_movie(
             "STAGE_SAMPLE_DIR": (out_dir / "review").as_posix(),
         }
     )
-    started = time.perf_counter()
-    log_path = out_dir / "godot_movie.log"
-    with log_path.open("w", encoding="utf-8", errors="replace") as log:
-        completed = subprocess.run(
-            _godot_movie_command(executable, stage, movie),
-            cwd=ROOT,
-            env=env,
-            check=False,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
-    wall = time.perf_counter() - started
-    movie_bytes = movie.stat().st_size if movie.is_file() else 0
-    if completed.returncode != 0 or movie_bytes < 1024:
-        tail = ""
+    retries_left = _LOCK_RETRIES
+    while True:
+        started = time.perf_counter()
+        log_path = out_dir / "godot_movie.log"
+        with log_path.open("w", encoding="utf-8", errors="replace") as log:
+            completed = subprocess.run(
+                _godot_movie_command(executable, stage, movie),
+                cwd=ROOT,
+                env=env,
+                check=False,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+        wall = time.perf_counter() - started
+        movie_bytes = movie.stat().st_size if movie.is_file() else 0
+        log_text = ""
         if log_path.is_file():
-            tail = log_path.read_text(encoding="utf-8", errors="replace")[-800:]
+            log_text = log_path.read_text(encoding="utf-8", errors="replace")
+        if completed.returncode == 0 and movie_bytes >= 1024:
+            break
+        if _godot_locked(log_text) and retries_left > 0:
+            print(
+                f"Godot is locked; waiting {_LOCK_WAIT_S}s "
+                f"({retries_left} retries left)",
+                flush=True,
+            )
+            time.sleep(_LOCK_WAIT_S)
+            retries_left -= 1
+            continue
         raise RuntimeError(
             f"Godot failed {stage.get('title', stage_path.stem)}: "
-            f"exit {completed.returncode}, movie {movie_bytes} bytes. {tail}"
+            f"exit {completed.returncode}, movie {movie_bytes} bytes. {log_text[-800:]}"
         )
     result = (
         json.loads(result_path.read_text(encoding="utf-8"))
@@ -1935,6 +2151,9 @@ def main(argv: list[str] | None = None) -> int:
         "tests": rows,
     }
     _write_json(Path(args.output_root) / "motion_tests_summary.json", summary)
+    if not args.compile_only:
+        qc_path = _write_motion_qc(Path(args.output_root), ids)
+        print(f"Wrote {qc_path}", flush=True)
     print(
         f"Motion tests {summary['status']}: {len(rows)} -> {args.output_root}",
         flush=True,
