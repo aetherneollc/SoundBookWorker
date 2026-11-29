@@ -304,6 +304,50 @@ class QcPipelineTests(unittest.TestCase):
         missing = _check(run_qc(stage, _telemetry, video_path=Path('missing-episode.mp4')), 'audio_sync')
         self.assertIn('video file is missing', _messages(missing))
 
+    def test_audio_sync_uses_stage_fps_and_frame_size(self):
+        stage, telemetry = episode(frames=30, fps=15)
+        stage['production_profile'] = 'cinematic'
+        stage['width'] = 640
+        stage['height'] = 360
+        preview = _check(
+            run_qc(stage, telemetry, probe=_probe(2.0, width=640, height=360, fps=15.0)),
+            'audio_sync',
+        )
+        self.assertEqual(preview['status'], 'PASS', preview['issues'])
+
+        delivery = _check(
+            run_qc(stage, telemetry, probe=_probe(2.0, width=1280, height=720, fps=24.0)),
+            'audio_sync',
+        )
+        self.assertEqual(delivery['status'], 'FAIL')
+        text = _messages(delivery)
+        self.assertIn('640x360', text)
+        self.assertIn('video fps 24.0 is not 15', text)
+
+        fps_only, telemetry = episode(frames=30, fps=15)
+        fps_only.pop('width')
+        fps_only.pop('height')
+        matched_rate = _check(run_qc(fps_only, telemetry, probe=_probe(2.0, fps=15.0)), 'audio_sync')
+        self.assertEqual(matched_rate['status'], 'PASS', matched_rate['issues'])
+        wrong_size = _check(
+            run_qc(fps_only, telemetry, probe=_probe(2.0, width=640, height=360, fps=15.0)),
+            'audio_sync',
+        )
+        self.assertIn('1280x720', _messages(wrong_size))
+        self.assertNotIn('fps', _messages(wrong_size))
+
+        bare, telemetry = episode(frames=48)
+        bare.pop('width')
+        bare.pop('height')
+        bare.pop('fps')
+        fallback = _check(
+            run_qc(bare, telemetry, probe=_probe(2.0, width=640, height=360, fps=15.0)),
+            'audio_sync',
+        )
+        fallback_text = _messages(fallback)
+        self.assertIn('1280x720', fallback_text)
+        self.assertIn('video fps 15.0 is not 24', fallback_text)
+
     def test_exposure_passes_a_gradient_and_flags_bad_stills(self):
         stage, telemetry = episode()
         with tempfile.TemporaryDirectory() as tmp:
