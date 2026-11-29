@@ -47,6 +47,42 @@ def _xz_len(a: tuple[float, float], b: tuple[float, float]) -> float:
 
 def _xyz(x: float, z: float) -> list[float]:
     return [round(float(x), 3), 0.0, round(float(z), 3)]
+
+
+# containment_console in set_designer._build_anomaly_bay: center, full size, yaw.
+_CONSOLE_CENTER = (3.8, 1.55)
+_CONSOLE_HALF = (0.95, 0.45)
+_CONSOLE_YAW_DEG = -35.0
+_CONSOLE_TOP_Y = 1.05
+# Close enough for a standing arm to take the module off the near lip.
+_CONSOLE_REACH_M = 0.36
+
+
+def _console_contact(operator_xz: tuple[float, float]) -> tuple[list[float], list[float]]:
+    """Module on the console top nearest the operator, and a stand within arm's reach."""
+    yaw = math.radians(_CONSOLE_YAW_DEG)
+    cosine, sine = math.cos(yaw), math.sin(yaw)
+    dx = operator_xz[0] - _CONSOLE_CENTER[0]
+    dz = operator_xz[1] - _CONSOLE_CENTER[1]
+    local_x = dx * cosine - dz * sine
+    local_z = dx * sine + dz * cosine
+    local_x = max(-_CONSOLE_HALF[0], min(_CONSOLE_HALF[0], local_x))
+    local_z = max(-_CONSOLE_HALF[1], min(_CONSOLE_HALF[1], local_z))
+    inset = 0.07
+    if abs(local_x) >= _CONSOLE_HALF[0] - 1e-6:
+        local_x = math.copysign(_CONSOLE_HALF[0] - inset, local_x)
+    if abs(local_z) >= _CONSOLE_HALF[1] - 1e-6:
+        local_z = math.copysign(_CONSOLE_HALF[1] - inset, local_z)
+    module_x = _CONSOLE_CENTER[0] + local_x * cosine + local_z * sine
+    module_z = _CONSOLE_CENTER[1] - local_x * sine + local_z * cosine
+    toward_x = module_x - operator_xz[0]
+    toward_z = module_z - operator_xz[1]
+    span = math.hypot(toward_x, toward_z) or 1.0
+    stand_x = module_x - toward_x / span * _CONSOLE_REACH_M
+    stand_z = module_z - toward_z / span * _CONSOLE_REACH_M
+    module = [round(module_x, 3), _CONSOLE_TOP_Y, round(module_z, 3)]
+    stand = [round(stand_x, 3), 0.0, round(stand_z, 3)]
+    return module, stand
 SHEET_SHOTS = (
     ("shot_01", "01 Establishing", 0.42),
     ("shot_02", "02 Lin Lan enters", 0.55),
@@ -76,6 +112,14 @@ def build_script(*, render_tier: str = "STANDARD") -> dict[str, Any]:
     chen_walk_m = _xz_len(chen_path[0], chen_path[1]) + _xz_len(chen_path[1], chen_path[2])
     linlan_walk_s = _walk_duration(linlan_walk_m)
     chen_walk_s = _walk_duration(chen_walk_m)
+    module_pos, console_stand = _console_contact((3.18, 3.05))
+    console_walk_m = _xz_len((3.18, 3.05), (console_stand[0], console_stand[2]))
+    console_walk_s = _walk_duration(console_walk_m)
+    # Arrive before the insert, and be back on the workstation mark before the handoff walk.
+    console_depart_s = round(3.0 - console_walk_s - 0.16, 3)
+    console_return_s = round(3.0 - console_walk_s - 0.18, 3)
+    if console_depart_s < 0.4 or console_return_s < 0.5:
+        raise RuntimeError(f"console approach {console_walk_s}s does not fit the 3s shots")
     shots = [
         _shot(
             shot_id="shot_01", beat_id="beat_01", panel_id="panel_01", order=0, duration=3.0,
@@ -161,7 +205,13 @@ def build_script(*, render_tier: str = "STANDARD") -> dict[str, Any]:
             focus_target={"kind": "prop", "target_id": "anomaly_core"},
             prop_focus_id="hero_anomaly_core", prop_event="inspect", prop_event_id="anomaly_core",
             marks=[{"actor_id": "linlan", "at": "hold", "anchor_id": "handoff_linlan"}],
-            moves=[],
+            moves=[{
+                "actor_id": "chen",
+                "path_id": "chen_to_console",
+                "start_s": console_depart_s,
+                "duration_s": console_walk_s,
+                "ramp_s": WALK_RAMP_S,
+            }],
             performances=[{
                 "actor_id": "linlan", "intent": "idle_observe", "target_id": "anomaly_core",
                 "prop_id": "anomaly_core", "intensity": 0.62, "gait": "stand",
@@ -169,7 +219,7 @@ def build_script(*, render_tier: str = "STANDARD") -> dict[str, Any]:
             lighting_preset="cold_industrial", alert=False,
             ambience="containment bay hum", foley=["cloth shift"], music="low suspense bed",
             quality_notes="Medium close view with a readable eyeline to the core.",
-            blocking_notes="Lin Lan holds the handoff mark, planted, and looks toward the core.",
+            blocking_notes="Lin Lan holds the handoff mark and looks toward the core. Chen walks to the console behind that look.",
             continuity=[{"kind": "eyeline", "description": "Lin Lan looks from the activity mark toward the core.", "subject_ids": ["linlan", "anomaly_core"]}],
         ),
         _shot(
@@ -192,7 +242,13 @@ def build_script(*, render_tier: str = "STANDARD") -> dict[str, Any]:
             focus_target={"kind": "prop", "target_id": "key_module"},
             prop_focus_id="containment_console", prop_event="reveal", prop_event_id="key_module",
             marks=[{"actor_id": "chen", "at": "hold", "anchor_id": "workstation_operator"}],
-            moves=[],
+            moves=[{
+                "actor_id": "chen",
+                "path_id": "chen_from_console",
+                "start_s": console_return_s,
+                "duration_s": console_walk_s,
+                "ramp_s": WALK_RAMP_S,
+            }],
             performances=[{
                 "actor_id": "chen", "intent": "operate_device", "target_id": "key_module",
                 "prop_id": "key_module", "intensity": 0.7, "gait": "stand",
@@ -200,7 +256,7 @@ def build_script(*, render_tier: str = "STANDARD") -> dict[str, Any]:
             lighting_preset="cold_industrial", alert=False,
             ambience="console ticks", foley=["module pickup"], music="low suspense bed",
             quality_notes="Hands and prop stay sharp in the 85mm insert.",
-            blocking_notes="Chen holds the operator anchor while the insert frames the console module.",
+            blocking_notes="Chen is already at the console. He lifts the module into his hand, then walks back to the operator mark.",
             continuity=[{"kind": "prop_state", "description": "The key module leaves the console in Chen's hand.", "subject_ids": ["chen", "key_module"]}],
         ),
         _shot(
@@ -424,6 +480,18 @@ def build_script(*, render_tier: str = "STANDARD") -> dict[str, Any]:
                 "role": "insert",
                 "zone": "socket",
             },
+            "console_module": {
+                "pos": module_pos,
+                "facing_yaw_deg": round(math.degrees(math.atan2(3.18 - module_pos[0], 3.05 - module_pos[2])), 2),
+                "role": "prop",
+                "zone": "console",
+            },
+            "console_reach": {
+                "pos": console_stand,
+                "facing_yaw_deg": round(math.degrees(math.atan2(module_pos[0] - console_stand[0], module_pos[2] - console_stand[2])), 2),
+                "role": "operator",
+                "zone": "console",
+            },
         },
         "paths": [
             {
@@ -439,6 +507,20 @@ def build_script(*, render_tier: str = "STANDARD") -> dict[str, Any]:
                 "to_id": "handoff_chen",
                 "width_m": 0.9,
                 "points": [_xyz(*point) for point in chen_path],
+            },
+            {
+                "path_id": "chen_to_console",
+                "from_id": "workstation_operator",
+                "to_id": "console_reach",
+                "width_m": 0.9,
+                "points": [_xyz(3.18, 3.05), [console_stand[0], 0.0, console_stand[2]]],
+            },
+            {
+                "path_id": "chen_from_console",
+                "from_id": "console_reach",
+                "to_id": "workstation_operator",
+                "width_m": 0.9,
+                "points": [[console_stand[0], 0.0, console_stand[2]], _xyz(3.18, 3.05)],
             },
         ],
         "continuity_checkpoints": [

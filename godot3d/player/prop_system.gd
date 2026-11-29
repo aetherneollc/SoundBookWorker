@@ -50,6 +50,10 @@ const INTERACTION_ACTIONS: Array[String] = [
 ]
 const MUTUAL_CONTACT_TOL_M := 0.015
 const MUTUAL_CONTACT_FRAMES := 4
+## Hand must be on the module before ownership. A farther grab used to parent
+## the prop onto the palm in one frame (the 1.8 m console teleport).
+const PICKUP_CONTACT_M := 0.012
+const PICKUP_RELEASE_FRAMES := 20
 const APPROACH_STANDOFF_M := 0.55
 const ANCHOR_NAMES: Array[String] = ["left_grip", "right_grip", "use_pos", "insert_pos", "place_pos"]
 const DEFAULT_VALID_TRANSITIONS := {
@@ -456,6 +460,7 @@ func update_frame(frame_index: int, fps: int, actors: Dictionary, dt: float = -1
 
 
 func _eval_timeline(entry: Dictionary, timeline: Array[Dictionary], frame_index: int, fps: int, actors: Dictionary) -> void:
+	entry.erase("pickup_cfg")
 	if timeline.is_empty():
 		return
 	var active: Dictionary = _active_timeline_entry(timeline, frame_index)
@@ -481,14 +486,34 @@ func _eval_timeline(entry: Dictionary, timeline: Array[Dictionary], frame_index:
 		"held":
 			var actor_id: String = str(active.get("actor", active.get("owner", "")))
 			if actor_id != "" and actors.has(actor_id):
-				if str(entry["owner"]) != actor_id or str(entry["owner_side"]) != side:
-					attach_to_actor(prop_id, actor_id, actors, side, true)
-				if _prop_uses_causal(entry):
-					_set_causal(entry, frame_index, "held_by:%s" % actor_id, actor_id)
-					entry["phase_this_frame"] = "held_by:%s" % actor_id
+				var release_w := _pickup_release_weight(entry, frame_index)
+				var hand_now := _actor_hand_world(actors[actor_id], side)
+				var far_unowned := str(entry["owner"]) == "" and (entry["root"] as Node3D).global_position.distance_to(hand_now) > 0.20
+				if far_unowned and release_w < 0.0:
+					# Stay on the surface and reach. finalize_frame parents only
+					# after the palm is on the grip, so the module never jumps.
+					var reach_cfg := active.duplicate()
+					reach_cfg["actor"] = actor_id
+					reach_cfg["side"] = side
+					entry["pickup_cfg"] = reach_cfg
+					var grip_pos: Vector3 = (entry["grip_socket"] as Node3D).global_position
+					_reach_requests[actor_id] = {"target": grip_pos, "weight": 1.0, "side": side, "prop_id": prop_id, "phase": "pickup", "finger_pose": "open"}
+					_gaze_requests[actor_id] = {"point": grip_pos, "weight": 0.8, "prop_id": prop_id}
+					entry["state"] = "pickup"
+					entry["phase_this_frame"] = "pickup"
 				else:
-					entry["state"] = "held"
-					entry["phase_this_frame"] = "held"
+					if str(entry["owner"]) != actor_id or str(entry["owner_side"]) != side:
+						attach_to_actor(prop_id, actor_id, actors, side, true)
+					if _prop_uses_causal(entry):
+						_set_causal(entry, frame_index, "held_by:%s" % actor_id, actor_id)
+						entry["phase_this_frame"] = "held_by:%s" % actor_id
+					else:
+						entry["state"] = "held"
+						entry["phase_this_frame"] = "held"
+					if release_w > 0.02:
+						var anchor: Vector3 = entry.get("pickup_anchor", (entry["grip_socket"] as Node3D).global_position)
+						_reach_requests[actor_id] = {"target": anchor, "weight": release_w, "side": side, "prop_id": prop_id, "phase": "pickup", "finger_pose": "grip"}
+						_gaze_requests[actor_id] = {"point": anchor, "weight": 0.55, "prop_id": prop_id}
 		"handoff":
 			if _is_causal_handoff(active):
 				_eval_causal_handoff(entry, active, frame_index, fps, actors)
@@ -623,33 +648,81 @@ func _eval_handoff_action(entry: Dictionary, active: Dictionary, frame_index: in
 			entry["handoff_prev_gap"] = gap
 
 
-func _eval_pickup_action(entry: Dictionary, active: Dictionary, frame_index: int, fps: int, actors: Dictionary) -> void:
+func _pickup_release_weight(entry: Dictionary, frame_index: int) -> float:
+	if not bool(entry.get("pickup_latched", false)):
+		return -1.0
+	var contact_f: int = int(entry.get("pickup_contact_frame", frame_index))
+	var release_f: int = int(entry.get("pickup_release_frame", contact_f))
+	if frame_index <= contact_f or frame_index >= release_f:
+		return -1.0
+	var u: float = clampf(float(frame_index - contact_f) / float(maxi(release_f - contact_f, 1)), 0.0, 1.0)
+	var eased: float = u * u * (3.0 - 2.0 * u)
+	return 1.0 - eased
+
+
+## The module stays on the console until the palm is on the grip. Ownership
+## then keeps that world pose, and the arm eases back so the prop rides the
+## hand off the surface instead of appearing in the palm.
+func _eval_pickup_action(entry: Dictionary, active: Dictionary, frame_index: int, _fps: int, actors: Dictionary) -> void:
 	var prop_id: String = str(entry["id"])
 	var actor_id: String = str(active.get("actor", ""))
 	if actor_id == "" or not actors.has(actor_id):
 		return
 	var side: String = str(active.get("side", "right"))
-	var a_f: int = int(active.get("from", 0))
-	var b_f: int = maxi(int(active.get("to", a_f + 20)), a_f + 1)
-	var grab_frame: int = int(active.get("transfer_frame", a_f + int(round(float(b_f - a_f) * 0.5))))
-	var ramp: float = maxf(float(active.get("ramp_s", 0.3)) * float(maxi(fps, 1)), 1.0)
-	var w: float = minf(clampf(float(frame_index - a_f) / ramp, 0.0, 1.0), clampf(float(b_f - frame_index) / ramp, 0.0, 1.0))
-	var reach_w: float = w * w * (3.0 - 2.0 * w)
-
-	if frame_index < grab_frame:
-		if str(entry["owner"]) != "":
-			_place_on_surface(entry, active, actors)
+	entry["pickup_cfg"] = active
+	var key: int = int(active.get("from", 0))
+	if int(entry.get("pickup_key", -9999)) != key:
+		entry["pickup_key"] = key
+		entry["pickup_latched"] = false
+	if not bool(entry.get("pickup_latched", false)):
+		_place_on_surface(entry, active, actors)
 		var grip_pos: Vector3 = (entry["grip_socket"] as Node3D).global_position
-		_reach_requests[actor_id] = {"target": grip_pos, "weight": reach_w, "side": side, "prop_id": prop_id}
-		_gaze_requests[actor_id] = {"point": grip_pos, "weight": 0.75 * reach_w, "prop_id": prop_id}
-	else:
-		if str(entry["owner"]) != actor_id:
-			attach_to_actor(prop_id, actor_id, actors, side, true)
-		if reach_w > 0.01:
-			var actor_node: Node3D = actors[actor_id] as Node3D
-			var carry_pt: Vector3 = actor_node.global_position + actor_node.global_transform.basis * Vector3(0.22, 1.02, 0.34)
-			_reach_requests[actor_id] = {"target": carry_pt, "weight": reach_w * 0.5, "side": side, "prop_id": prop_id}
-	entry["state"] = "pickup"
+		_reach_requests[actor_id] = {"target": grip_pos, "weight": 1.0, "side": side, "prop_id": prop_id, "phase": "pickup", "finger_pose": "open"}
+		_gaze_requests[actor_id] = {"point": grip_pos, "weight": 0.85, "prop_id": prop_id}
+		entry["state"] = "pickup"
+		entry["phase_this_frame"] = "pickup"
+		return
+	entry["state"] = "held"
+	entry["phase_this_frame"] = "held"
+	if _prop_uses_causal(entry):
+		_set_causal(entry, frame_index, "held_by:%s" % actor_id, actor_id)
+	var release_w := _pickup_release_weight(entry, frame_index)
+	if release_w > 0.02:
+		var anchor: Vector3 = entry.get("pickup_anchor", (entry["grip_socket"] as Node3D).global_position)
+		_reach_requests[actor_id] = {"target": anchor, "weight": release_w, "side": side, "prop_id": prop_id, "phase": "pickup", "finger_pose": "grip"}
+		_gaze_requests[actor_id] = {"point": anchor, "weight": 0.55, "prop_id": prop_id}
+
+
+func _finalize_pickup(entry: Dictionary, frame_index: int, actors: Dictionary) -> void:
+	var cfg_v: Variant = entry.get("pickup_cfg", null)
+	if not (cfg_v is Dictionary) or bool(entry.get("pickup_latched", false)):
+		return
+	var cfg: Dictionary = cfg_v
+	var actor_id := str(cfg.get("actor", cfg.get("owner", "")))
+	if actor_id == "" or not actors.has(actor_id):
+		return
+	var side := str(cfg.get("side", "right"))
+	var actor: Node = actors[actor_id]
+	if not actor.has_method("reach_hand_world"):
+		return
+	for _pass in 4:
+		var grip_now: Vector3 = (entry["grip_socket"] as Node3D).global_position
+		actor.call("reach_hand_world", side, grip_now, 1.0)
+		if actor.has_method("sync_pose_attachments"):
+			actor.call("sync_pose_attachments")
+	var grip_pos: Vector3 = (entry["grip_socket"] as Node3D).global_position
+	var gap: float = _actor_hand_world(actor, side).distance_to(grip_pos)
+	if gap > PICKUP_CONTACT_M:
+		return
+	_transfer_owner_preserve(entry, actor_id, actors, side)
+	_follow_owner_hand(entry, actors)
+	entry["pickup_latched"] = true
+	entry["pickup_contact_frame"] = frame_index
+	entry["pickup_release_frame"] = frame_index + PICKUP_RELEASE_FRAMES
+	entry["pickup_anchor"] = (entry["grip_socket"] as Node3D).global_position
+	entry["state"] = "held"
+	entry["phase_this_frame"] = "held"
+	_update_hand_gap(entry, actors)
 
 
 func _eval_put_down_action(entry: Dictionary, active: Dictionary, frame_index: int, fps: int, actors: Dictionary) -> void:
@@ -795,6 +868,7 @@ func finalize_frame(frame_index: int, actors: Dictionary) -> void:
 	_last_frame = frame_index
 	for prop_key: Variant in _props.keys():
 		var entry: Dictionary = _props[str(prop_key)]
+		_finalize_pickup(entry, frame_index, actors)
 		var phase := str(entry.get("phase_this_frame", ""))
 		if bool(entry.get("has_desired_basis", false)) and phase == "transfer_contact":
 			_set_world_basis_keep_origin(entry["root"] as Node3D, entry["desired_basis"] as Basis)
@@ -814,6 +888,7 @@ func finalize_frame(frame_index: int, actors: Dictionary) -> void:
 		elif not committing_contact and _prop_follows_hand(entry):
 			_follow_owner_hand(entry, actors)
 		_finalize_interaction(entry, frame_index, actors)
+		_update_hand_gap(entry, actors)
 		_record_frame_metric(entry, frame_index, actors)
 		if bool(entry.get("install_tracked", false)):
 			entry["presented_transform"] = (entry["root"] as Node3D).global_transform
