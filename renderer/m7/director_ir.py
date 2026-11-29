@@ -288,34 +288,668 @@ def _aim_playback(shot: dict[str, Any], pos: list[float], look: list[float]) -> 
                 frame["look_at"] = target
 
 
-def _reframe_action_cameras(shots: list[dict[str, Any]], set_doc: Mapping[str, Any]) -> None:
-    """Put the insert and the handoff on the hands the solver's wide aim missed.
+_TIGHT_SHOTS = frozenset({"close_up", "closeup", "reaction", "insert", "extreme_close_up"})
+_HOLD_ACTIONS = frozenset({"establish", "observe", "react", "hold"})
 
-    The 75mm and 85mm primes were dollied back along a ray that hits a core
-    panel or the console face. The module and the two actors sit beside that ray.
+
+def _round3_vec(values: Iterable[float]) -> list[float]:
+    return [round(float(values[index]), 3) for index in range(3)]
+
+
+def _project_ndc(
+    cam: tuple[float, float, float],
+    look: tuple[float, float, float],
+    vfov: float,
+    point: tuple[float, float, float],
+) -> tuple[float, float, float] | None:
+    """Match Godot's camera: -Z looks at the target, +X is right, +Y is up."""
+    fx, fy, fz = look[0] - cam[0], look[1] - cam[1], look[2] - cam[2]
+    length = math.sqrt(fx * fx + fy * fy + fz * fz)
+    if length < 1e-6:
+        return None
+    fx, fy, fz = fx / length, fy / length, fz / length
+    rx, rz = -fz, fx
+    rlen = math.hypot(rx, rz)
+    if rlen < 1e-6:
+        rx, ry, rz = 1.0, 0.0, 0.0
+    else:
+        rx, ry, rz = rx / rlen, 0.0, rz / rlen
+    ux = ry * fz - rz * fy
+    uy = rz * fx - rx * fz
+    uz = rx * fy - ry * fx
+    dx, dy, dz = point[0] - cam[0], point[1] - cam[1], point[2] - cam[2]
+    depth = dx * fx + dy * fy + dz * fz
+    if depth <= 0.05:
+        return None
+    half_h = depth * math.tan(math.radians(vfov) * 0.5)
+    half_w = half_h * (16.0 / 9.0)
+    if half_h <= 1e-6 or half_w <= 1e-6:
+        return None
+    return (
+        (dx * rx + dy * ry + dz * rz) / half_w,
+        (dx * ux + dy * uy + dz * uz) / half_h,
+        depth,
+    )
+
+
+def _actor_xz_at(actor: Mapping[str, Any], frame: int) -> tuple[float, float]:
+    start = actor.get("start") or {}
+    pos = start.get("pos") or [0.0, 0.0]
+    cursor = (float(pos[0]), float(pos[1]))
+    for move in actor.get("moves") or []:
+        if not isinstance(move, Mapping):
+            continue
+        origin = int(move.get("from", 0))
+        dest = int(move.get("to", origin))
+        points = [
+            (float(point[0]), float(point[1]))
+            for point in move.get("points") or []
+            if isinstance(point, (list, tuple)) and len(point) >= 2
+        ]
+        if frame <= origin or not points:
+            if frame <= origin:
+                return cursor
+            continue
+        poly = [cursor, *points]
+        if frame >= dest:
+            cursor = points[-1]
+            continue
+        span = max(dest - origin, 1)
+        cursor = _polyline_at(poly, (frame - origin) / span)
+        return cursor
+    return cursor
+
+
+def _polyline_at(poly: list[tuple[float, float]], unit: float) -> tuple[float, float]:
+    if len(poly) < 2:
+        return poly[0]
+    lengths = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(poly, poly[1:])]
+    total = sum(lengths)
+    if total < 1e-6:
+        return poly[-1]
+    remain = total * _clamp(unit, 0.0, 1.0)
+    for index, ((start, end), length) in enumerate(zip(zip(poly, poly[1:]), lengths)):
+        if remain <= length or index == len(lengths) - 1:
+            blend = 0.0 if length < 1e-6 else min(1.0, remain / length)
+            return (start[0] + (end[0] - start[0]) * blend, start[1] + (end[1] - start[1]) * blend)
+        remain -= length
+    return poly[-1]
+
+
+def _shot_xz_samples(actor: Mapping[str, Any], start: int, end: int) -> list[tuple[float, float]]:
+    frames = {int(start), max(int(start), int(end) - 1)}
+    points: list[tuple[float, float]] = []
+    for move in actor.get("moves") or []:
+        if not isinstance(move, Mapping):
+            continue
+        origin = int(move.get("from", 0))
+        dest = int(move.get("to", origin))
+        if dest <= start or origin >= end:
+            continue
+        frames.add(max(start, origin))
+        frames.add(min(end - 1, max(origin, dest - 1)))
+        for raw in move.get("points") or []:
+            if isinstance(raw, (list, tuple)) and len(raw) >= 2:
+                points.append((float(raw[0]), float(raw[1])))
+    points.extend(_actor_xz_at(actor, frame) for frame in sorted(frames))
+    unique: list[tuple[float, float]] = []
+    for point in points:
+        if not any(math.hypot(point[0] - kept[0], point[1] - kept[1]) < 0.02 for kept in unique):
+            unique.append(point)
+    return unique or [_actor_xz_at(actor, start)]
+
+
+def _camera_limits(set_doc: Mapping[str, Any]) -> tuple[list[float], list[float]] | None:
+    bounds = set_doc.get("camera_bounds") if isinstance(set_doc, Mapping) else None
+    if not isinstance(bounds, Mapping):
+        return None
+    low, high = bounds.get("min"), bounds.get("max")
+    if not (isinstance(low, list) and isinstance(high, list) and len(low) >= 3 and len(high) >= 3):
+        return None
+    return [float(low[index]) for index in range(3)], [float(high[index]) for index in range(3)]
+
+
+def _inside_camera_bounds(pos: tuple[float, float, float], limits, margin: float = 0.08) -> bool:
+    if limits is None:
+        return True
+    low, high = limits
+    return all(low[index] + margin <= pos[index] <= high[index] - margin for index in range(3))
+
+
+def _hero_blocks(set_doc: Mapping[str, Any]) -> list[tuple[float, float, float, float]]:
+    blocks: list[tuple[float, float, float, float]] = []
+    for prop in set_doc.get("hero_props") or []:
+        if not isinstance(prop, Mapping):
+            continue
+        pos = prop.get("pos") or [0.0, 0.0, 0.0]
+        size = prop.get("size") or [0.4, 0.4, 0.4]
+        if len(pos) < 3 or len(size) < 3:
+            continue
+        radius = 0.5 * math.hypot(float(size[0]), float(size[2])) + 0.15
+        blocks.append((float(pos[0]), float(pos[2]), radius, float(size[1])))
+    return blocks
+
+
+def _clear_of_bodies(
+    pos: tuple[float, float, float],
+    bodies: list[tuple[tuple[float, float], float]],
+) -> bool:
+    for (x_pos, z_pos), height in bodies:
+        if math.hypot(pos[0] - x_pos, pos[2] - z_pos) < 0.52 and 0.0 <= pos[1] <= height + 0.2:
+            return False
+    return True
+
+
+def _clear_of_props(pos: tuple[float, float, float], blocks: list[tuple[float, float, float, float]]) -> bool:
+    return all(math.hypot(pos[0] - block[0], pos[2] - block[1]) >= block[2] for block in blocks)
+
+
+def _segment_hits_column(
+    origin: tuple[float, float],
+    target: tuple[float, float],
+    center: tuple[float, float],
+    radius: float,
+) -> bool:
+    """True when a hero prop stands between the camera and the subject."""
+    abx, abz = target[0] - origin[0], target[1] - origin[1]
+    length2 = abx * abx + abz * abz
+    if length2 < 1e-6:
+        return math.hypot(origin[0] - center[0], origin[1] - center[1]) < radius
+    along = ((center[0] - origin[0]) * abx + (center[1] - origin[1]) * abz) / length2
+    if along < 0.08 or along > 0.92:
+        return False
+    closest_x = origin[0] + abx * along
+    closest_z = origin[1] + abz * along
+    return math.hypot(closest_x - center[0], closest_z - center[1]) < radius
+
+
+def _obstacle_boxes(set_doc: Mapping[str, Any]) -> list[tuple[list[float], list[float]]]:
+    boxes: list[tuple[list[float], list[float]]] = []
+    for item in set_doc.get("obstacles") or []:
+        if not isinstance(item, Mapping):
+            continue
+        low, high = item.get("min"), item.get("max")
+        if isinstance(low, list) and isinstance(high, list) and len(low) >= 3 and len(high) >= 3:
+            boxes.append(([float(value) for value in low[:3]], [float(value) for value in high[:3]]))
+    return boxes
+
+
+def _segment_hits_box(
+    origin: tuple[float, float, float],
+    target: tuple[float, float, float],
+    low: list[float],
+    high: list[float],
+    end_trim: float = 0.35,
+) -> bool:
+    """Match ``bay.gd`` ``_segment_intersects_aabb`` with the prop end trim."""
+    delta = [target[index] - origin[index] for index in range(3)]
+    length = math.sqrt(sum(value * value for value in delta))
+    if length <= 0.001:
+        return all(low[index] <= origin[index] <= high[index] for index in range(3))
+    limit = max(0.0, min(1.0, (length - end_trim) / length))
+    if limit <= 0.01:
+        return False
+    t_min, t_max = 0.0, limit
+    for index in range(3):
+        direction = delta[index]
+        if abs(direction) < 1e-6:
+            if origin[index] < low[index] or origin[index] > high[index]:
+                return False
+            continue
+        t1 = (low[index] - origin[index]) / direction
+        t2 = (high[index] - origin[index]) / direction
+        if t1 > t2:
+            t1, t2 = t2, t1
+        t_min = max(t_min, t1)
+        t_max = min(t_max, t2)
+        if t_min > t_max:
+            return False
+    return t_max >= 0.0 and t_min <= limit
+
+
+def _chest_visible(
+    cam: tuple[float, float, float],
+    samples: list[tuple[float, float]],
+    height: float,
+    boxes: list[tuple[list[float], list[float]]],
+) -> bool:
+    chest_y = height * 0.78
+    for x_pos, z_pos in samples:
+        target = (x_pos, chest_y, z_pos)
+        for low, high in boxes:
+            if _segment_hits_box(cam, target, low, high):
+                return False
+    return True
+
+
+def _sightline_clear(
+    cam: tuple[float, float, float],
+    targets: list[tuple[float, float]],
+    blocks: list[tuple[float, float, float, float]],
+) -> bool:
+    for target in targets:
+        for center_x, center_z, radius, height in blocks:
+            # A desk does not hide a subject from a camera looking over its top.
+            if height < 1.35 and cam[1] > height + 0.25:
+                continue
+            if math.hypot(target[0] - center_x, target[1] - center_z) < radius + 0.05:
+                continue
+            if _segment_hits_column((cam[0], cam[2]), target, (center_x, center_z), radius * 0.8):
+                return False
+    return True
+
+
+def _subject_in_frame(
+    cam: tuple[float, float, float],
+    look: tuple[float, float, float],
+    vfov: float,
+    samples: list[tuple[float, float]],
+    height: float,
+    *,
+    tight: bool,
+) -> bool:
+    for x_pos, z_pos in samples:
+        for fraction in (0.70, 0.86):
+            projected = _project_ndc(cam, look, vfov, (x_pos, height * fraction, z_pos))
+            if projected is None or abs(projected[0]) > 0.72 or abs(projected[1]) > 0.72:
+                return False
+        crown = _project_ndc(cam, look, vfov, (x_pos, height * 1.02, z_pos))
+        if crown is None or crown[1] > 0.86 or abs(crown[0]) > 0.88:
+            return False
+        if not tight:
+            hips = _project_ndc(cam, look, vfov, (x_pos, height * 0.48, z_pos))
+            if hips is None or abs(hips[0]) > 0.88 or abs(hips[1]) > 0.88:
+                return False
+    return True
+
+
+def _bystander_head_safe(
+    cam: tuple[float, float, float],
+    look: tuple[float, float, float],
+    vfov: float,
+    samples: list[tuple[float, float]],
+    height: float,
+) -> bool:
+    for x_pos, z_pos in samples:
+        crown = _project_ndc(cam, look, vfov, (x_pos, height * 1.02, z_pos))
+        # 1.02 is Godot's off-screen test. Stay past 1.22 so a small
+        # projection error cannot turn an edge head into a crop.
+        if crown is None or abs(crown[0]) >= 1.22:
+            continue
+        if crown[1] > 0.86 or crown[1] < -1.02:
+            return False
+    return True
+
+
+def _write_camera_move(
+    shot: dict[str, Any],
+    pos: tuple[float, float, float],
+    look: tuple[float, float, float],
+    pos_to: tuple[float, float, float],
+    look_to: tuple[float, float, float],
+) -> None:
+    placed, target = _round3_vec(pos), _round3_vec(look)
+    placed_to, target_to = _round3_vec(pos_to), _round3_vec(look_to)
+    frames = max(1, int(shot.get("frames") or 1))
+    cameras = [item for item in (shot.get("cameras") or []) if isinstance(item, dict)]
+    base = dict(cameras[0]) if cameras else {}
+    base.update({
+        "from": 0,
+        "to": frames,
+        "mode": "dolly",
+        "pos": placed,
+        "pos_to": placed_to,
+        "look_at": target,
+        "look_to": target_to,
+    })
+    shot["cameras"] = [base]
+    shot["camera_movement"] = "dolly"
+    camera_obj = shot.get("camera")
+    if isinstance(camera_obj, dict):
+        keyframes = [item for item in (camera_obj.get("keyframes") or []) if isinstance(item, dict)]
+        if len(keyframes) >= 2:
+            keyframes[0]["pos"] = placed
+            keyframes[0]["look_at"] = target
+            keyframes[-1]["pos"] = placed_to
+            keyframes[-1]["look_at"] = target_to
+        elif len(keyframes) == 1:
+            keyframes[0]["pos"] = placed
+            keyframes[0]["look_at"] = target
+
+
+def _prop_row_at(timeline: list[Any], frame: int) -> dict[str, Any] | None:
+    best: dict[str, Any] | None = None
+    for item in timeline:
+        if not isinstance(item, dict):
+            continue
+        start = int(item.get("from", 0))
+        end = int(item.get("to", start + 1))
+        if start <= frame < end and (best is None or start >= int(best.get("from", 0))):
+            best = item
+    return best
+
+
+def _hand_world_points(actors: Mapping[str, Any], actor_id: str, frame: int) -> list[tuple[float, float, float]]:
+    actor = actors.get(actor_id)
+    if not isinstance(actor, Mapping):
+        return []
+    x_pos, z_pos = _actor_xz_at(actor, frame)
+    height = float(actor.get("height_m") or 1.7)
+    return [(x_pos, height * 0.58, z_pos), (x_pos, height * 0.76, z_pos)]
+
+
+def _prop_world_samples(
+    spec: Mapping[str, Any],
+    actors: Mapping[str, Any],
+    start: int,
+    end: int,
+) -> list[tuple[float, float, float]]:
+    """Where QC will measure this prop: the surface, then the hand that carries it."""
+    timeline = spec.get("timeline") or []
+    points: list[tuple[float, float, float]] = []
+    frames = list(range(int(start), int(end), 8)) + [max(int(start), int(end) - 1)]
+    for frame in frames:
+        row = _prop_row_at(timeline, frame)
+        if row is None:
+            continue
+        action = str(row.get("action") or "")
+        pos = row.get("pos")
+        if action in {"surface", "pickup"} and isinstance(pos, list) and len(pos) >= 3:
+            points.append((float(pos[0]), float(pos[1]) + 0.04, float(pos[2])))
+        if action == "pickup":
+            points.extend(_hand_world_points(actors, str(row.get("actor") or ""), frame))
+        elif action == "held":
+            points.extend(_hand_world_points(actors, str(row.get("actor") or ""), frame))
+        elif action == "handoff":
+            points.extend(_hand_world_points(actors, str(row.get("from_actor") or ""), frame))
+            points.extend(_hand_world_points(actors, str(row.get("to_actor") or ""), frame))
+        elif action in {"install_into_socket", "install_module"}:
+            points.extend(_hand_world_points(actors, str(row.get("actor") or ""), frame))
+            socket = row.get("socket_pos")
+            if isinstance(socket, list) and len(socket) >= 3:
+                points.append((float(socket[0]), float(socket[1]), float(socket[2])))
+    unique: list[tuple[float, float, float]] = []
+    for point in points:
+        if not any(math.dist(point, kept) < 0.04 for kept in unique):
+            unique.append(point)
+    return unique
+
+
+def _world_points_in_frame(
+    cam: tuple[float, float, float],
+    look: tuple[float, float, float],
+    vfov: float,
+    points: list[tuple[float, float, float]],
+) -> bool:
+    if not points:
+        return False
+    for point in points:
+        projected = _project_ndc(cam, look, vfov, point)
+        if projected is None or abs(projected[0]) > 0.82 or abs(projected[1]) > 0.82:
+            return False
+    return True
+
+
+def _fit_playback_cameras(
+    shots: list[dict[str, Any]],
+    actors: Mapping[str, Any],
+    set_doc: Mapping[str, Any],
+    props: Mapping[str, Any] | None = None,
+) -> None:
+    """Keep every measured subject inside the prime, with the head below the crop line.
+
+    The solver's FOV is wider than the stamped prime, and a static insert aimed at
+    a prop left the actor's chest outside NDC 0.95. Each shot is re-aimed on the
+    prime that Godot actually uses, then given a short dolly so a dramatic hold
+    is not an unmarked freeze.
     """
-    anchors = set_doc.get("anchors") or {}
+    if not isinstance(actors, Mapping) or not actors:
+        return
+    limits = _camera_limits(set_doc)
+    blocks = _hero_blocks(set_doc)
+    boxes = _obstacle_boxes(set_doc)
+    for shot in shots:
+        if not isinstance(shot, dict):
+            continue
+        kind = str(shot.get("shot_type") or shot.get("type") or "").lower()
+        tight = kind in _TIGHT_SHOTS
+        start = int(shot.get("from") or 0)
+        end = start + max(1, int(shot.get("frames") or 1))
+        primary = str(shot.get("primary_subject") or "")
+        secondary = str(shot.get("secondary_subject") or "")
+        prop_spec = (props or {}).get(primary) if primary and primary not in actors else None
+        world_points = _prop_world_samples(prop_spec, actors, start, end) if isinstance(prop_spec, Mapping) else []
+        subject_ids = [actor_id for actor_id in (primary, secondary) if actor_id in actors]
+        if world_points:
+            subject_ids = []
+        elif not subject_ids:
+            subject_ids = [str(actor_id) for actor_id in actors if isinstance(actors[actor_id], Mapping)]
+        bystanders = [str(actor_id) for actor_id in actors if str(actor_id) not in subject_ids and isinstance(actors[actor_id], Mapping)]
+        samples = {
+            actor_id: _shot_xz_samples(actors[actor_id], start, end)
+            for actor_id in subject_ids
+            if isinstance(actors.get(actor_id), Mapping)
+        }
+        if not samples and not world_points:
+            continue
+        heights = {
+            actor_id: float((actors[actor_id] or {}).get("height_m") or 1.7)
+            for actor_id in list(samples) + bystanders
+            if isinstance(actors.get(actor_id), Mapping)
+        }
+        bystander_samples = {
+            actor_id: _shot_xz_samples(actors[actor_id], start, end)
+            for actor_id in bystanders
+        }
+        bodies = [
+            (point, heights[actor_id])
+            for actor_id, points in {**samples, **bystander_samples}.items()
+            for point in points
+        ]
+        if world_points:
+            look = (
+                sum(point[0] for point in world_points) / len(world_points),
+                sum(point[1] for point in world_points) / len(world_points),
+                sum(point[2] for point in world_points) / len(world_points),
+            )
+        else:
+            face_ys = [heights[actor_id] * 0.84 for actor_id in samples]
+            xs = [point[0] for points in samples.values() for point in points]
+            zs = [point[1] for points in samples.values() for point in points]
+            look = (sum(xs) / len(xs), sum(face_ys) / len(face_ys), sum(zs) / len(zs))
+        cameras = [item for item in (shot.get("cameras") or []) if isinstance(item, dict)]
+        focal = 35
+        if cameras and cameras[0].get("focal_length_mm"):
+            focal = int(cameras[0]["focal_length_mm"])
+        elif shot.get("focal_length_mm"):
+            focal = int(shot["focal_length_mm"])
+        vfov = focal_length_to_vfov(focal, SENSOR_WIDTH_MM, 16.0 / 9.0)
+        tan_half = math.tan(math.radians(vfov) * 0.5)
+        dist_v = 1.2
+        if world_points:
+            for point in world_points:
+                dist_v = max(dist_v, abs(point[1] - look[1]) / (0.55 * tan_half))
+        for actor_id in samples:
+            height = heights[actor_id]
+            dist_v = max(dist_v, (height * 0.24) / (0.70 * tan_half))
+            if not tight:
+                dist_v = max(dist_v, (height * 0.36) / (0.82 * tan_half))
+        half_span = 0.28
+        for points in samples.values():
+            for point in points:
+                half_span = max(half_span, math.hypot(point[0] - look[0], point[1] - look[2]) + 0.24)
+        for point in world_points:
+            half_span = max(half_span, math.hypot(point[0] - look[0], point[2] - look[2]) + 0.12)
+        dist_h = half_span / (0.55 * tan_half * (16.0 / 9.0))
+        base_dist = max(dist_v, dist_h, 1.15)
+        if subject_ids:
+            base_angle = _preferred_camera_angle(subject_ids, actors, shot, look, limits, base_dist)
+        else:
+            base_angle = _path_side_angle(world_points, look, limits, base_dist)
+        placed = _search_camera(
+            look, base_angle, base_dist, vfov, samples, heights, bystander_samples, bodies, blocks, limits, tight,
+            world_points=world_points, boxes=boxes,
+        )
+        if placed is None and world_points:
+            placed = _search_camera(
+                look, base_angle, base_dist, vfov, samples, heights, {}, bodies, blocks, limits, tight,
+                world_points=world_points, boxes=boxes,
+            )
+        if placed is None:
+            placed = _fallback_camera(cameras, look, limits)
+        if placed is None:
+            continue
+        pos, aim, pos_to, aim_to = placed
+        _write_camera_move(shot, pos, aim, pos_to, aim_to)
 
-    def anchor(name: str, fallback: list[float]) -> list[float]:
-        item = anchors.get(name)
-        pos = item.get("pos") if isinstance(item, Mapping) else None
-        if isinstance(pos, list) and len(pos) >= 3:
-            return [float(pos[0]), float(pos[1]), float(pos[2])]
-        return fallback
 
-    by_id = {str(shot.get("id")): shot for shot in shots}
-    operator = anchor("workstation_operator", [3.18, 0.0, 3.05])
-    hero = anchor("hero_activity", [0.0, 0.0, 1.25])
-    core = anchor("core_west", [-1.75, 0.0, -0.6])
-    if "shot_04" in by_id:
-        look = [operator[0] - 0.24, 0.88, operator[2] + 0.07]
-        _aim_playback(by_id["shot_04"], [look[0] + 0.7, 1.15, look[2] + 1.25], look)
-    if "shot_05" in by_id:
-        look = [hero[0] + 0.25, 1.28, hero[2] + 0.12]
-        _aim_playback(by_id["shot_05"], [look[0] + 0.4, 1.58, look[2] + 3.05], look)
-    if "shot_06" in by_id:
-        look = [core[0] + 0.32, 1.75, core[2]]
-        _aim_playback(by_id["shot_06"], [core[0] - 0.85, 1.72, core[2] + 1.55], look)
+def _preferred_camera_angle(
+    subject_ids: list[str],
+    actors: Mapping[str, Any],
+    shot: Mapping[str, Any],
+    look: tuple[float, float, float],
+    limits,
+    distance: float,
+) -> float:
+    start = int(shot.get("from") or 0)
+    end = start + max(1, int(shot.get("frames") or 1))
+    if len(subject_ids) >= 2:
+        first = _actor_xz_at(actors[subject_ids[0]], end - 1)
+        second = _actor_xz_at(actors[subject_ids[1]], end - 1)
+        axis = (second[0] - first[0], second[1] - first[1])
+        length = math.hypot(axis[0], axis[1]) or 1.0
+        perps = ((-axis[1] / length, axis[0] / length), (axis[1] / length, -axis[0] / length))
+
+        def room(direction: tuple[float, float]) -> float:
+            pos = (look[0] + direction[0] * distance, look[1] + 0.2, look[2] + direction[1] * distance)
+            if limits is None:
+                return 1.0
+            low, high = limits
+            return min(pos[index] - low[index] for index in range(3)) + min(high[index] - pos[index] for index in range(3))
+
+        direction = max(perps, key=room)
+        return math.atan2(direction[0], direction[1])
+    yaw = math.radians(_yaw_at_frame(actors[subject_ids[0]], start))
+    return yaw
+
+
+def _path_side_angle(
+    points: list[tuple[float, float, float]],
+    look: tuple[float, float, float],
+    limits,
+    distance: float,
+) -> float:
+    if len(points) >= 2:
+        axis = (points[-1][0] - points[0][0], points[-1][2] - points[0][2])
+    else:
+        axis = (1.0, 0.0)
+    length = math.hypot(axis[0], axis[1]) or 1.0
+    perps = ((-axis[1] / length, axis[0] / length), (axis[1] / length, -axis[0] / length))
+
+    def room(direction: tuple[float, float]) -> float:
+        pos = (look[0] + direction[0] * min(distance, 3.5), look[1] + 0.3, look[2] + direction[1] * min(distance, 3.5))
+        if limits is None:
+            return 1.0
+        low, high = limits
+        return min(min(pos[index] - low[index], high[index] - pos[index]) for index in range(3))
+
+    direction = max(perps, key=room)
+    return math.atan2(direction[0], direction[1])
+
+
+def _search_camera(
+    look: tuple[float, float, float],
+    base_angle: float,
+    base_dist: float,
+    vfov: float,
+    samples: dict[str, list[tuple[float, float]]],
+    heights: dict[str, float],
+    bystanders: dict[str, list[tuple[float, float]]],
+    bodies: list[tuple[tuple[float, float], float]],
+    blocks: list[tuple[float, float, float, float]],
+    limits,
+    tight: bool,
+    world_points: list[tuple[float, float, float]] | None = None,
+    boxes: list[tuple[list[float], list[float]]] | None = None,
+):
+    tracked = world_points or []
+    sight_targets: list[tuple[float, float]] = [(point[0], point[2]) for point in tracked]
+    if not sight_targets:
+        for points in samples.values():
+            sight_targets.extend(points)
+    if not sight_targets:
+        sight_targets = [(look[0], look[2])]
+
+    def pose_ok(pos: tuple[float, float, float], aim: tuple[float, float, float]) -> bool:
+        if not _inside_camera_bounds(pos, limits):
+            return False
+        if not _clear_of_bodies(pos, bodies) or not _clear_of_props(pos, blocks):
+            return False
+        if not _sightline_clear(pos, sight_targets, blocks):
+            return False
+        if tracked and not _world_points_in_frame(pos, aim, vfov, tracked):
+            return False
+        for actor_id, points in samples.items():
+            if not _subject_in_frame(pos, aim, vfov, points, heights[actor_id], tight=tight):
+                return False
+            if boxes and not _chest_visible(pos, points, heights[actor_id], boxes):
+                return False
+        for actor_id, points in bystanders.items():
+            if not _bystander_head_safe(pos, aim, vfov, points, heights[actor_id]):
+                return False
+        return True
+
+    for scale in (1.0, 0.78, 0.58, 0.42, 0.32, 1.2, 1.45):
+        distance = base_dist * scale
+        for deg in (0, 12, -12, 28, -28, 48, -48, 70, -70, 95, -95, 125, -125, 160, -160, 180):
+            angle = base_angle + math.radians(deg)
+            offset = (math.sin(angle), math.cos(angle))
+            for y_off in (0.2, 0.55, 0.95, 1.35):
+                pos = (look[0] + offset[0] * distance, look[1] + y_off, look[2] + offset[1] * distance)
+                if not pose_ok(pos, look):
+                    continue
+                forward = (look[0] - pos[0], look[2] - pos[2])
+                flen = math.hypot(forward[0], forward[1]) or 1.0
+                right = (forward[1] / flen, -forward[0] / flen)
+                for drift in (0.22, 0.16, 0.12):
+                    pos_to = (pos[0] + right[0] * drift, pos[1], pos[2] + right[1] * drift)
+                    look_to = (look[0] + right[0] * 0.04, look[1], look[2] + right[1] * 0.04)
+                    if pose_ok(pos_to, look_to):
+                        return pos, look, pos_to, look_to
+    return None
+
+
+def _fallback_camera(cameras: list[dict[str, Any]], look: tuple[float, float, float], limits):
+    if not cameras or not isinstance(cameras[0].get("pos"), list) or not isinstance(cameras[0].get("look_at"), list):
+        return None
+    pos = tuple(float(value) for value in cameras[0]["pos"][:3])
+    aim = tuple(float(value) for value in cameras[0]["look_at"][:3])
+    if not _inside_camera_bounds(pos, limits, 0.0):
+        pos = look
+    right = (0.16, 0.0, 0.0)
+    pos_to = (pos[0] + right[0], pos[1], pos[2])
+    if limits is not None and not _inside_camera_bounds(pos_to, limits, 0.0):
+        pos_to = (pos[0], pos[1], pos[2] + 0.16)
+    return pos, aim, pos_to, aim
+
+
+def _dramatic_holds(shots: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Shots whose drama is a held look, not a stall in the timeline."""
+    holds: list[dict[str, Any]] = []
+    for shot in shots:
+        action = str((shot.get("director_beat") or {}).get("action") or "")
+        if action not in _HOLD_ACTIONS:
+            continue
+        start = int(shot.get("from") or 0)
+        frames = int(shot.get("frames") or 0)
+        if frames <= 0:
+            continue
+        holds.append({
+            "from": start,
+            "to": start + frames,
+            "reason": "%s %s" % (shot.get("id") or "shot", action),
+        })
+    return holds
 
 
 def _cyan_hold_rig(rig: Mapping[str, Any]) -> dict[str, Any]:
@@ -337,6 +971,67 @@ def _cyan_hold_rig(rig: Mapping[str, Any]) -> dict[str, Any]:
         nested["alert"] = False
         nested["alert_active"] = False
     return held
+
+
+def _shot_id_at(prepared: list[dict[str, Any]], frame: int) -> str:
+    for shot in prepared:
+        start = int(shot["start_frame"])
+        if start <= int(frame) < start + int(shot["frames"]):
+            return str(shot["spec"]["shot_id"])
+    return ""
+
+
+def _module_surface_pos(set_doc: Mapping[str, Any]) -> list[float] | None:
+    """Table point the key module rests on. A ``console_module`` anchor wins."""
+    anchors = set_doc.get("anchors") or {}
+    named = anchors.get("console_module") if isinstance(anchors, Mapping) else None
+    if isinstance(named, Mapping):
+        pos = named.get("pos")
+        if isinstance(pos, list) and len(pos) >= 3 and float(pos[1]) > 0.2:
+            return [round(float(pos[index]), 3) for index in range(3)]
+    console = next(
+        (item for item in set_doc.get("hero_props") or [] if item.get("id") == "containment_console"),
+        None,
+    )
+    if not isinstance(console, Mapping):
+        return None
+    pos = list(console.get("pos") or [])
+    size = list(console.get("size") or [])
+    if len(pos) < 3 or len(size) < 2:
+        return None
+    return [
+        round(float(pos[0]), 3),
+        round(float(pos[1]) + float(size[1]), 3),
+        round(float(pos[2]), 3),
+    ]
+
+
+def _console_pickup_window(
+    prepared: list[dict[str, Any]],
+    hold_from: int,
+    handoff_at: int,
+) -> tuple[int, int]:
+    """Frames the giver spends at the console before carrying the module away.
+
+    The window starts on the insert, after the walk up has finished, and ends
+    when the walk back to the handoff mark begins. An empty window keeps the
+    older immediate hold.
+    """
+    leave: int | None = None
+    insert_start: int | None = None
+    for shot in prepared:
+        if str(shot["spec"].get("shot_id")) == "shot_04":
+            insert_start = int(shot["start_frame"])
+        for move in shot["blocking"]["moves"]:
+            if move.get("path_id") != "chen_from_console":
+                continue
+            fps = int(shot["frames"]) / max(float(shot["duration"]), 0.001)
+            leave = int(shot["start_frame"]) + int(round(float(move["start_s"]) * fps))
+    start = insert_start if insert_start is not None else int(hold_from)
+    end = leave if leave is not None else start
+    if end <= start or end > int(handoff_at):
+        return int(hold_from), int(hold_from)
+    return start, end
 
 
 def _key_module_prop(
@@ -377,29 +1072,35 @@ def _key_module_prop(
             if hold_from is not None:
                 break
         if hold_from is not None and hold_from < handoff_at:
-            console = next(
-                (item for item in set_doc.get("hero_props") or [] if item.get("id") == "containment_console"),
-                None,
-            )
-            if isinstance(console, Mapping):
-                pos = list(console.get("pos") or [])
-                size = list(console.get("size") or [])
-                if len(pos) >= 3 and len(size) >= 2:
-                    timeline.append({
-                        "action": "surface",
-                        "from": 0,
-                        "to": hold_from,
-                        "pos": [
-                            round(float(pos[0]), 3),
-                            round(float(pos[1]) + float(size[1]), 3),
-                            round(float(pos[2]), 3),
-                        ],
-                    })
+            surface = _module_surface_pos(set_doc)
+            pickup_from, pickup_to = _console_pickup_window(prepared, hold_from, handoff_at)
+            if surface is not None:
+                timeline.append({
+                    "action": "surface",
+                    "from": 0,
+                    "to": pickup_from,
+                    "pos": surface,
+                })
+            side = str(ordered[0].get("giver_side") or "right")
+            if pickup_to > pickup_from:
+                pickup = {
+                    "action": "pickup",
+                    "actor": giver,
+                    "side": side,
+                    "from": pickup_from,
+                    "to": pickup_to,
+                }
+                if surface is not None:
+                    pickup["pos"] = surface
+                owner_shot = _shot_id_at(prepared, pickup_from)
+                if owner_shot:
+                    pickup["shot_id"] = owner_shot
+                timeline.append(pickup)
             timeline.append({
                 "action": "held",
                 "actor": giver,
-                "side": str(ordered[0].get("giver_side") or "right"),
-                "from": hold_from,
+                "side": side,
+                "from": pickup_to,
                 "to": handoff_at,
             })
     timeline.extend(ordered)
@@ -1676,8 +2377,17 @@ def _stage3d(
         solved["shot_lighting"] = rig
         if shot["spec"]["shot_id"] in interactions:
             solved["interaction"] = interactions[shot["spec"]["shot_id"]]
+        # The insert solver names the prop. QC then treats the module, sitting
+        # on the console, as the subject and calls the desk an occlusion.
+        # The script's actors are the people the shot has to frame.
+        script_subjects = [str(item) for item in (shot["spec"].get("subjects") or []) if item]
+        if script_subjects:
+            solved["primary_subject"] = script_subjects[0]
+            if len(script_subjects) > 1:
+                solved["secondary_subject"] = script_subjects[1]
         shots.append(solved)
-    _reframe_action_cameras(shots, set_doc)
+    props = _key_module_prop(prepared, interactions, set_doc)
+    _fit_playback_cameras(shots, actors, set_doc, props)
     return {
         "version": 1,
         "renderer": "godot3d",
@@ -1698,7 +2408,7 @@ def _stage3d(
         "lighting_rig": copy.deepcopy(lighting_runtime["scene_rig"]),
         "shot_lighting": {shot["id"]: copy.deepcopy(shot["shot_lighting"]) for shot in shots},
         "actors": actors,
-        "props": _key_module_prop(prepared, interactions, set_doc),
+        "props": props,
         "shots": shots,
         "events": events,
         "vfx_events": vfx_events,
@@ -1706,6 +2416,7 @@ def _stage3d(
         "speech": [],
         "captions": [],
         "performances": performances,
+        "intentional_holds": _dramatic_holds(shots),
         "meta": {
             "spec": "M7.17",
             "ir": "M7.9",
@@ -2274,6 +2985,12 @@ class EpisodeIR:
         )
         index = self.primary_stage()["shots"].index(stage_shot)
         self.primary_stage()["shots"][index] = fresh
+        _fit_playback_cameras(
+            [self.primary_stage()["shots"][index]],
+            self.primary_stage().get("actors") or {},
+            self.primary_stage().get("set") or {},
+            self.primary_stage().get("props") or {},
+        )
 
     def _replace_performance(self, shot_id: str, actor_id: str, plan: dict[str, Any]) -> None:
         replaced = False
