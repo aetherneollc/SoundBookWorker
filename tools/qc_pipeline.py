@@ -869,13 +869,14 @@ def _check_audio(stage: dict, video_path, probe: dict | None) -> dict:
     total = stage.get('total_frames')
     fps = float(stage.get('fps') or 0)
     expected = float(total) / fps if isinstance(total, (int, float)) and fps > 0 else None
+    expected_fps = fps if fps > 0 else VIDEO_FPS
     captions = stage.get('captions') if isinstance(stage.get('captions'), list) else []
-    expected_size = VIDEO_SIZE
-    if str(stage.get('production_profile') or '').lower() == 'cinematic':
-        width = stage.get('width')
-        height = stage.get('height')
-        if isinstance(width, (int, float)) and isinstance(height, (int, float)):
-            expected_size = (int(width), int(height))
+    width = stage.get('width')
+    height = stage.get('height')
+    if isinstance(width, (int, float)) and isinstance(height, (int, float)) and int(width) > 0 and int(height) > 0:
+        expected_size = (int(width), int(height))
+    else:
+        expected_size = VIDEO_SIZE
     total_int = int(total) if isinstance(total, (int, float)) else None
     for index, caption in enumerate(captions, 1):
         if not isinstance(caption, dict):
@@ -917,8 +918,9 @@ def _check_audio(stage: dict, video_path, probe: dict | None) -> dict:
                 if int(width or 0) != expected_size[0] or int(height or 0) != expected_size[1]:
                     issues.append(_issue('FAIL', None, 'video', 'video is %sx%s, expected %sx%s' % (width, height, expected_size[0], expected_size[1])))
                 fps_value = measured.get('fps')
-                if fps_value is None or abs(float(fps_value) - VIDEO_FPS) > 0.02:
-                    issues.append(_issue('FAIL', None, 'video', 'video fps %s is not 24' % fps_value))
+                if fps_value is None or abs(float(fps_value) - expected_fps) > 0.02:
+                    fps_label = str(int(expected_fps)) if float(expected_fps).is_integer() else ('%s' % expected_fps)
+                    issues.append(_issue('FAIL', None, 'video', 'video fps %s is not %s' % (fps_value, fps_label)))
             if not measured.get('has_audio'):
                 issues.append(_issue('FAIL', None, 'video', 'audio stream is missing'))
             duration = measured.get('duration')
