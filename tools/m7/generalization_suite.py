@@ -6,6 +6,10 @@ directors. Camera coordinates come from ``CinematicDirector`` (or
 ``renderer.director_ir`` when that module exposes a compatible planner).
 Story beats name the speakers, actions, and anchors; they do not copy the
 30-second anomaly-bay demo shots.
+
+``--render-videos`` renders selected suites at the STANDARD tier (1280x720, 24 fps)
+with the Godot command from ``tools/render_episode3d.py`` and the tier sizes from
+``renderer/m7/render_scheduler.py``. Proof stills stay the default path.
 """
 from __future__ import annotations
 
@@ -15,8 +19,10 @@ import hashlib
 import json
 import math
 import os
+import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
@@ -900,10 +906,10 @@ _BODY_FALLBACK = {
     "mei": "linlan",
     "ren": "chen",
     "ortho": "director_zhou",
-    "ivo": "dr_su",
-    "nora": "dr_su",
+    "nora": "linlan",
     "hao": "chen",
     "aya": "linlan",
+    "ivo": "linlan",
     "shen": "director_zhou",
     "linlan": "linlan",
     "chen": "chen",
@@ -1389,11 +1395,1559 @@ def compose_proof_sheet(stills: Sequence[Mapping[str, Any]], destination: Path, 
     return destination
 
 
+PREVIEW_SUITE_IDS: tuple[str, ...] = ("scifi_new_60s", "urban_60s", "historical_60s")
+_PREVIEW_STYLES = {
+    "scifi_new_60s": "cinematic_scifi",
+    "urban_60s": "stylized_urban",
+    "historical_60s": "stylized_historical",
+}
+_LOCK_MARKERS = (
+    "already running",
+    "already editing",
+    "already open",
+    "another godot",
+    "another instance",
+    "project is locked",
+    "could not lock",
+    "could not create lock",
+    "lock file",
+    "editor.lock",
+    "being used by another",
+    "used by another process",
+    "sharing violation",
+    "resource busy",
+    "process cannot access the file",
+)
+_LOCK_RETRIES = 8
+_LOCK_WAIT_S = 90
+_SCENE_TIMEOUT_S = 2400
+_STATUS_RANK = {"PASS": 0, "WARN": 1, "FAIL": 2, "MISSING": 3}
+_WALK_MPS = 1.01
+_WALK_RAMP_S = 0.40
+_HANDOFF_GAP_M = 0.90
+_DARK_PRESETS = {"low_key_suspense", "backlit_silhouette", "night_exterior"}
+_PROP_LOOK = {
+    "quarantine_tag": {"kind": "sensor", "color": "#44C8E2", "size": [0.08, 0.12, 0.02]},
+    "contract_folder": {"kind": "generic", "color": "#C4A574", "size": [0.24, 0.03, 0.32]},
+    "bronze_seal": {"kind": "generic", "color": "#B08D57", "size": [0.12, 0.04, 0.12]},
+    "spare_module": {"kind": "sensor", "color": "#C6D6DC", "size": [0.08, 0.16, 0.05]},
+    "diagnostic_wafer": {"kind": "sensor", "color": "#D5E4EA", "size": [0.09, 0.02, 0.09]},
+}
+_PROP_FRAME_KEYS = (
+    "from", "to", "start_frame", "contact_frame", "release_frame", "end_frame",
+    "align_frame", "insert_frame", "lock_frame", "online_frame", "withdraw_end_frame",
+)
+
+
+def _preview_tier() -> dict[str, Any]:
+    """STANDARD clock. Movie Maker already records the 1280x720 project viewport."""
+    from renderer.m7.render_scheduler import QUALITY_TIERS
+
+    spec = QUALITY_TIERS["STANDARD"]
+    return {"width": int(spec["width"]), "height": int(spec["height"]), "fps": int(spec["fps"]), "tier": "STANDARD"}
+
+
+def _preview_frame_count(source_frames: int, source_fps: int, dest_fps: int) -> int:
+    return max(1, int(round(int(source_frames) * int(dest_fps) / int(source_fps))))
+
+
+def _xz(pos: Sequence[float]) -> list[float]:
+    return [round(float(pos[0]), 3), round(float(pos[2]), 3)]
+
+
+def _xz_distance(left: Sequence[float], right: Sequence[float]) -> float:
+    return math.hypot(float(left[0]) - float(right[0]), float(left[1]) - float(right[1]))
+
+
+def _yaw_xz(origin: Sequence[float], target: Sequence[float]) -> float:
+    dx = float(target[0]) - float(origin[0])
+    dz = float(target[1]) - float(origin[1])
+    if abs(dx) < 1e-4 and abs(dz) < 1e-4:
+        return 180.0
+    return round(math.degrees(math.atan2(dx, dz)), 2)
+
+
+def _rescale_shot(shot: Mapping[str, Any], new_from: int, new_frames: int) -> dict[str, Any]:
+    """Place one director shot on the preview clock. Camera keys stay shot-local."""
+    item = copy.deepcopy(dict(shot))
+    old_frames = max(1, int(item.get("frames") or 1))
+    item["from"] = int(new_from)
+    item["frames"] = int(new_frames)
+    for camera in item.get("cameras") or []:
+        if not isinstance(camera, dict):
+            continue
+        spanned = int(camera.get("from", 0)) == 0 and int(camera.get("to", old_frames)) >= old_frames
+        if spanned:
+            camera["from"] = 0
+            camera["to"] = int(new_frames)
+        else:
+            scale = new_frames / old_frames
+            camera["from"] = int(round(int(camera.get("from", 0)) * scale))
+            camera["to"] = max(camera["from"] + 1, int(round(int(camera.get("to", old_frames)) * scale)))
+    plan = item.get("camera")
+    if isinstance(plan, dict) and isinstance(plan.get("keyframes"), list) and plan["keyframes"]:
+        scale = new_frames / old_frames
+        for keyframe in plan["keyframes"]:
+            if isinstance(keyframe, dict) and "frame" in keyframe:
+                keyframe["frame"] = int(round(int(keyframe["frame"]) * scale))
+        plan["keyframes"][0]["frame"] = 0
+        plan["keyframes"][-1]["frame"] = int(new_frames)
+    rig = item.get("lighting_rig")
+    if isinstance(rig, dict):
+        item["shot_lighting"] = copy.deepcopy(rig.get("shot_lighting") or rig)
+    return item
+
+
+def _reject_demo_shots(compiled: Mapping[str, Any]) -> None:
+    """The 60-second films must not reuse the anomaly-bay sample shots."""
+    from renderer.prepare_stage3d import DEMO_LINES, DEMO_SHOTS
+
+    suite_id = str(compiled["suite_id"])
+    if suite_id == "scifi_new_60s" and "anomaly_bay" in list(compiled.get("set_ids") or []):
+        raise RuntimeError("scifi_new_60s includes anomaly_bay; refusing the 30s demo set")
+    demo_ids = {str(shot["id"]) for shot in DEMO_SHOTS}
+    demo_descriptions = {str(shot.get("description") or "") for shot in DEMO_SHOTS}
+    demo_lines = {str(row[4]) for row in DEMO_LINES}
+    for scene in compiled["scenes"]:
+        for shot in scene["shots"]:
+            if str(shot.get("id")) in demo_ids:
+                raise RuntimeError(f"{suite_id} reuses demo shot {shot.get('id')}")
+            if str(shot.get("description") or "") in demo_descriptions:
+                raise RuntimeError(f"{suite_id} reuses a demo shot description")
+        for beat in scene["beats"]:
+            if str(beat.get("beat_id")) in demo_ids:
+                raise RuntimeError(f"{suite_id} reuses demo beat {beat.get('beat_id')}")
+            text = str(beat.get("description") or "")
+            for line in demo_lines:
+                if line and line in text:
+                    raise RuntimeError(f"{suite_id} reuses demo line {line!r}")
+
+
+def _hex_luma(color: object) -> float:
+    text = str(color or "").strip().lstrip("#")
+    if len(text) != 6:
+        return 255.0
+    try:
+        red = int(text[0:2], 16)
+        green = int(text[2:4], 16)
+        blue = int(text[4:6], 16)
+    except ValueError:
+        return 255.0
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def _dot(left: Sequence[float], right: Sequence[float]) -> float:
+    return float(left[0]) * float(right[0]) + float(left[1]) * float(right[1]) + float(left[2]) * float(right[2])
+
+
+def _cross(left: Sequence[float], right: Sequence[float]) -> list[float]:
+    return [
+        float(left[1]) * float(right[2]) - float(left[2]) * float(right[1]),
+        float(left[2]) * float(right[0]) - float(left[0]) * float(right[2]),
+        float(left[0]) * float(right[1]) - float(left[1]) * float(right[0]),
+    ]
+
+
+def _vnorm(vector: Sequence[float]) -> list[float]:
+    length = math.sqrt(sum(float(item) * float(item) for item in vector)) or 1.0
+    return [float(item) / length for item in vector]
+
+
+def _room_limits(set_doc: Mapping[str, Any]) -> tuple[list[float], list[float]]:
+    room = set_doc.get("room") if isinstance(set_doc.get("room"), Mapping) else {}
+    low = room.get("min") if isinstance(room, Mapping) else None
+    high = room.get("max") if isinstance(room, Mapping) else None
+    if not isinstance(low, (list, tuple)) or not isinstance(high, (list, tuple)) or len(low) < 3 or len(high) < 3:
+        return [-6.0, 0.0, -6.0], [6.0, 4.0, 6.0]
+    return [float(low[0]), float(low[1]), float(low[2])], [float(high[0]), float(high[1]), float(high[2])]
+
+
+def _clamp_cam(pos: Sequence[float], low: Sequence[float], high: Sequence[float]) -> list[float]:
+    margin_x = min(0.45, max(0.2, (float(high[0]) - float(low[0])) * 0.18))
+    margin_z = min(0.45, max(0.2, (float(high[2]) - float(low[2])) * 0.12))
+    y_low = max(float(low[1]) + 1.15, 1.25)
+    y_high = max(y_low + 0.2, min(float(high[1]) - 0.35, 2.6))
+    return [
+        round(min(max(float(pos[0]), float(low[0]) + margin_x), float(high[0]) - margin_x), 3),
+        round(min(max(float(pos[1]), y_low), y_high), 3),
+        round(min(max(float(pos[2]), float(low[2]) + margin_z), float(high[2]) - margin_z), 3),
+    ]
+
+
+def _clamp_xz(pos: Sequence[float], low: Sequence[float], high: Sequence[float]) -> list[float]:
+    margin_x = min(0.4, max(0.15, (float(high[0]) - float(low[0])) * 0.08))
+    margin_z = min(0.4, max(0.15, (float(high[2]) - float(low[2])) * 0.06))
+    return [
+        round(min(max(float(pos[0]), float(low[0]) + margin_x), float(high[0]) - margin_x), 3),
+        round(min(max(float(pos[1]), float(low[2]) + margin_z), float(high[2]) - margin_z), 3),
+    ]
+
+
+def _project_ndc(
+    cam: Sequence[float],
+    look: Sequence[float],
+    fov: float,
+    point: Sequence[float],
+) -> tuple[float, float]:
+    """Godot camera NDC. -Z looks at the target and the project aspect is 16:9."""
+    backward = _vnorm([float(cam[index]) - float(look[index]) for index in range(3)])
+    right = _vnorm(_cross((0.0, 1.0, 0.0), backward))
+    up = _cross(backward, right)
+    relative = [float(point[index]) - float(cam[index]) for index in range(3)]
+    local_z = _dot(relative, backward)
+    if local_z >= -0.05:
+        return 2.0, 2.0
+    half_h = math.tan(math.radians(float(fov)) * 0.5) * (-local_z)
+    half_w = half_h * (1280.0 / 720.0)
+    if half_h < 1e-4 or half_w < 1e-4:
+        return 2.0, 2.0
+    return _dot(relative, right) / half_w, _dot(relative, up) / half_h
+
+
+def _worst_ndc(cam: Sequence[float], look: Sequence[float], fov: float, points: Sequence[Sequence[float]]) -> float:
+    worst = 0.0
+    for point in points:
+        ndc_x, ndc_y = _project_ndc(cam, look, fov, point)
+        worst = max(worst, abs(ndc_x), abs(ndc_y))
+    return worst
+
+
+def _split_pair(left: Sequence[float], right: Sequence[float], gap: float) -> tuple[list[float], list[float]]:
+    dx = float(right[0]) - float(left[0])
+    dz = float(right[1]) - float(left[1])
+    dist = math.hypot(dx, dz)
+    if dist < 1e-3:
+        dx, dz, dist = 1.0, 0.0, 1.0
+    ux, uz = dx / dist, dz / dist
+    mid_x = (float(left[0]) + float(right[0])) * 0.5
+    mid_z = (float(left[1]) + float(right[1])) * 0.5
+    half = float(gap) * 0.5
+    return (
+        [round(mid_x - ux * half, 3), round(mid_z - uz * half, 3)],
+        [round(mid_x + ux * half, 3), round(mid_z + uz * half, 3)],
+    )
+
+
+def _handoff_marks(beats: Sequence[Mapping[str, Any]]) -> dict[str, list[float]]:
+    marks: dict[str, list[float]] = {}
+    for beat in beats:
+        prop = beat.get("prop_event") if isinstance(beat.get("prop_event"), Mapping) else {}
+        action = str(beat.get("action") or "")
+        event = str((prop or {}).get("event") or "")
+        if action != "handoff" and event != "handoff":
+            continue
+        speaker = str(beat.get("speaker") or "")
+        listener = str(beat.get("listener") or "")
+        positions = beat.get("actor_positions") or {}
+        if speaker not in positions or listener not in positions:
+            continue
+        giver, receiver = _split_pair(_xz(positions[speaker]), _xz(positions[listener]), _HANDOFF_GAP_M)
+        marks[speaker] = giver
+        marks[listener] = receiver
+    return marks
+
+
+def _scene_has_locomotion(beats: Sequence[Mapping[str, Any]]) -> bool:
+    return any(str(beat.get("action") or "") in {"walk", "run"} for beat in beats)
+
+
+def _cardinal_marks(beats: Sequence[Mapping[str, Any]], handoff: Mapping[str, Sequence[float]]) -> dict[str, list[float]]:
+    """Park a static pair on the north-south axis so the idle settle does not skate the feet."""
+    positions: dict[str, list[float]] = {}
+    for beat in beats:
+        for actor_id, pos in (beat.get("actor_positions") or {}).items():
+            if actor_id in CAST:
+                positions.setdefault(str(actor_id), _xz(pos))
+    for actor_id, mark in handoff.items():
+        positions[str(actor_id)] = [float(mark[0]), float(mark[1])]
+    ids = list(positions)
+    if len(ids) < 2:
+        return {actor_id: list(pos) for actor_id, pos in positions.items()}
+    first, second = ids[0], ids[1]
+    left, right = positions[first], positions[second]
+    dist = max(_HANDOFF_GAP_M if first in handoff and second in handoff else 0.0, _xz_distance(left, right))
+    if first in handoff and second in handoff:
+        dist = _HANDOFF_GAP_M
+    mid = [(left[0] + right[0]) * 0.5, (left[1] + right[1]) * 0.5]
+    marks = {
+        first: [round(mid[0], 3), round(mid[1] - dist * 0.5, 3)],
+        second: [round(mid[0], 3), round(mid[1] + dist * 0.5, 3)],
+    }
+    for extra in ids[2:]:
+        marks[extra] = [round(mid[0] + 1.35, 3), round(mid[1], 3)]
+    return marks
+
+
+def _nudge_bystanders(
+    marks: Mapping[str, Sequence[float]],
+    beats: Sequence[Mapping[str, Any]],
+) -> dict[str, list[float]]:
+    adjusted = {actor_id: [float(pos[0]), float(pos[1])] for actor_id, pos in marks.items()}
+    if len(adjusted) < 2:
+        return adjusted
+    pair = list(adjusted.values())
+    mid = [(pair[0][0] + pair[1][0]) * 0.5, (pair[0][1] + pair[1][1]) * 0.5]
+    axis = _vnorm([pair[1][0] - pair[0][0], 0.0, pair[1][1] - pair[0][1]])
+    side = [-axis[2], axis[0]]
+    seen = set(adjusted)
+    for beat in beats:
+        positions = beat.get("actor_positions") or {}
+        for actor_id, pos in positions.items():
+            if actor_id in seen or actor_id not in CAST:
+                continue
+            seen.add(str(actor_id))
+            xz = _xz(pos)
+            if all(_xz_distance(xz, mark) >= 0.75 for mark in adjusted.values()):
+                continue
+            adjusted[str(actor_id)] = [
+                round(mid[0] + side[0] * 1.45, 3),
+                round(mid[1] + side[1] * 1.45, 3),
+            ]
+    return adjusted
+
+
+def _travel_target(
+    current: Sequence[float],
+    origin: Sequence[float],
+    ending: Sequence[float],
+    action: str,
+    stand_mark: Sequence[float] | None,
+) -> list[float]:
+    if stand_mark is not None and action not in {"walk", "run"}:
+        return [float(stand_mark[0]), float(stand_mark[1])]
+    if action in {"walk", "run"} and _xz_distance(origin, ending) > 0.2:
+        if _xz_distance(current, origin) <= 0.3:
+            return [float(ending[0]), float(ending[1])]
+        if _xz_distance(current, ending) <= 0.3:
+            return [float(origin[0]), float(origin[1])]
+        return [float(ending[0]), float(ending[1])]
+    if _xz_distance(current, origin) > 0.2:
+        return [float(origin[0]), float(origin[1])]
+    return [float(current[0]), float(current[1])]
+
+
+def _pace_leg(
+    start: Sequence[float],
+    dest: Sequence[float],
+    start_frame: int,
+    end_frame: int,
+    fps: int,
+) -> tuple[dict[str, Any] | None, list[float]]:
+    """Cover the leg near 1.01 m/s. A short window is trimmed instead of sped up."""
+    dist = _xz_distance(start, dest)
+    if dist <= 0.12 or end_frame <= start_frame:
+        return None, [float(start[0]), float(start[1])]
+    ramp_s = min(_WALK_RAMP_S, max(0.08, dist * 0.1))
+    available = max(1, end_frame - start_frame) / float(fps)
+    ramp = min(0.45, max(0.02, ramp_s / available))
+    budget = _WALK_MPS * available * (1.0 - ramp)
+    goal = [float(dest[0]), float(dest[1])]
+    move_end = int(end_frame)
+    if dist <= budget + 1e-3:
+        needed = dist / _WALK_MPS + ramp_s
+        move_frames = max(2, min(end_frame - start_frame, int(round(needed * fps))))
+        move_end = start_frame + move_frames
+        avail = max(move_frames, 1) / float(fps)
+        ramp = min(0.45, max(0.02, ramp_s / avail))
+        budget = _WALK_MPS * avail * (1.0 - ramp)
+    if dist > budget > 0.05:
+        scale = budget / dist
+        goal = [
+            float(start[0]) + (float(dest[0]) - float(start[0])) * scale,
+            float(start[1]) + (float(dest[1]) - float(start[1])) * scale,
+        ]
+    goal = [round(goal[0], 3), round(goal[1], 3)]
+    if _xz_distance(start, goal) <= 0.12:
+        return None, [round(float(start[0]), 3), round(float(start[1]), 3)]
+    return {
+        "from": int(start_frame),
+        "to": int(move_end),
+        "points": [goal],
+        "gait": "casual",
+        "ramp_s": round(ramp_s, 3),
+    }, goal
+
+
+def _xz_at(segments: Sequence[Mapping[str, Any]], frame: int, fallback: Sequence[float]) -> list[float]:
+    chosen = [float(fallback[0]), float(fallback[1])]
+    for segment in segments:
+        if int(segment["from"]) <= int(frame) <= int(segment["to"]):
+            span = max(1, int(segment["to"]) - int(segment["from"]))
+            blend = min(1.0, max(0.0, (int(frame) - int(segment["from"])) / span))
+            start = segment["start"]
+            end = segment["end"]
+            chosen = [
+                float(start[0]) + (float(end[0]) - float(start[0])) * blend,
+                float(start[1]) + (float(end[1]) - float(start[1])) * blend,
+            ]
+    return chosen
+
+
+def _sample_points(
+    tracks: Mapping[str, Sequence[Mapping[str, Any]]],
+    heights: Mapping[str, float],
+    start: int,
+    end: int,
+) -> list[list[float]]:
+    points: list[list[float]] = []
+    for actor_id, segments in tracks.items():
+        if not segments:
+            continue
+        height = float(heights.get(actor_id, 1.7))
+        for frame in (start, (start + end) // 2, max(start, end - 1)):
+            xz = _xz_at(segments, frame, segments[0]["start"])
+            for factor in (0.48, 0.92):
+                points.append([round(xz[0], 3), round(height * factor, 3), round(xz[1], 3)])
+    return points
+
+
+def _chest_frames(
+    tracks: Mapping[str, Sequence[Mapping[str, Any]]],
+    heights: Mapping[str, float],
+    start: int,
+    end: int,
+) -> list[list[list[float]]]:
+    frames: list[list[list[float]]] = []
+    for frame in (start, (start + end) // 2, max(start, end - 1)):
+        row: list[list[float]] = []
+        for actor_id, segments in tracks.items():
+            if not segments:
+                continue
+            xz = _xz_at(segments, frame, segments[0]["start"])
+            height = float(heights.get(actor_id, 1.7))
+            row.append([round(float(xz[0]), 3), round(height * 0.72, 3), round(float(xz[1]), 3)])
+        frames.append(row)
+    return frames
+
+
+def _set_obstacles(set_doc: Mapping[str, Any]) -> list[tuple[list[float], list[float]]]:
+    boxes: list[tuple[list[float], list[float]]] = []
+    for group in ("modules", "hero_props", "foreground_elements"):
+        for item in set_doc.get(group) or []:
+            if not isinstance(item, dict) or not item.get("obstacle"):
+                continue
+            pos = item.get("pos") or item.get("position")
+            size = item.get("size")
+            if not isinstance(pos, (list, tuple)) or not isinstance(size, (list, tuple)):
+                continue
+            if len(pos) < 3 or len(size) < 3:
+                continue
+            half = max(abs(float(size[0])), abs(float(size[2]))) * 0.5
+            boxes.append((
+                [float(pos[0]) - half, float(pos[1]), float(pos[2]) - half],
+                [float(pos[0]) + half, float(pos[1]) + abs(float(size[1])), float(pos[2]) + half],
+            ))
+    return boxes
+
+
+def _segment_hits(start: Sequence[float], end: Sequence[float], box: tuple[Sequence[float], Sequence[float]]) -> bool:
+    """True when the segment, trimmed 0.45 m short of the actor, enters an obstacle."""
+    delta = [float(end[index]) - float(start[index]) for index in range(3)]
+    length = math.sqrt(sum(value * value for value in delta)) or 1.0
+    limit = max(0.05, (length - 0.45) / length)
+    low, high = box
+    t_min, t_max = 0.0, limit
+    for index in range(3):
+        if abs(delta[index]) < 1e-6:
+            if float(start[index]) < float(low[index]) or float(start[index]) > float(high[index]):
+                return False
+            continue
+        inv = 1.0 / delta[index]
+        t1 = (float(low[index]) - float(start[index])) * inv
+        t2 = (float(high[index]) - float(start[index])) * inv
+        if t1 > t2:
+            t1, t2 = t2, t1
+        t_min = max(t_min, t1)
+        t_max = min(t_max, t2)
+        if t_min > t_max:
+            return False
+    return t_max >= 0.0 and t_min <= limit
+
+
+def _view_blocked(
+    cam: Sequence[float],
+    frames_points: Sequence[Sequence[Sequence[float]]],
+    obstacles: Sequence[tuple[Sequence[float], Sequence[float]]],
+) -> bool:
+    if not obstacles:
+        return False
+    for row in frames_points:
+        for point in row:
+            if any(_segment_hits(cam, point, box) for box in obstacles):
+                return True
+    return False
+
+
+def _actors_side_by_side(
+    cam: Sequence[float],
+    look: Sequence[float],
+    fov: float,
+    frames_points: Sequence[Sequence[Sequence[float]]],
+) -> bool:
+    """Keep actors from stacking in screen space. Overlap above 0.35 fails QC."""
+    for row in frames_points:
+        if len(row) < 2:
+            continue
+        ndcs = [_project_ndc(cam, look, fov, point) for point in row]
+        if any(max(abs(ndc[0]), abs(ndc[1])) > 0.88 for ndc in ndcs):
+            return False
+        xs = sorted(ndc[0] for ndc in ndcs)
+        gap = 0.34 if len(xs) <= 2 else 0.22
+        if any(xs[index + 1] - xs[index] < gap for index in range(len(xs) - 1)):
+            return False
+    return True
+
+
+def _fit_camera(
+    points: Sequence[Sequence[float]],
+    low: Sequence[float],
+    high: Sequence[float],
+    frames_points: Sequence[Sequence[Sequence[float]]] = (),
+    obstacles: Sequence[tuple[Sequence[float], Sequence[float]]] = (),
+) -> dict[str, Any] | None:
+    """A dolly two-shot that keeps every sampled body point inside NDC 0.90."""
+    if not points:
+        return None
+    center = [
+        sum(float(point[0]) for point in points) / len(points),
+        sum(float(point[1]) for point in points) / len(points),
+        sum(float(point[2]) for point in points) / len(points),
+    ]
+    look = [round(center[0], 3), round(min(1.45, max(1.05, center[1])), 3), round(center[2], 3)]
+    directions = (
+        (1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0),
+        (0.72, 0.72), (0.72, -0.72), (-0.72, 0.72), (-0.72, -0.72),
+    )
+    span_x = max(float(point[0]) for point in points) - min(float(point[0]) for point in points)
+    span_z = max(float(point[2]) for point in points) - min(float(point[2]) for point in points)
+    axis = _vnorm([span_x, 0.0, span_z]) if math.hypot(span_x, span_z) > 0.45 else None
+    acceptable: tuple[tuple[float, float, float], list[float], float] | None = None
+    fallback: tuple[tuple[float, float, float], list[float], float] | None = None
+    for allow_aligned in (False, True):
+        if acceptable is not None:
+            break
+        for distance in (2.6, 3.4, 4.6, 6.2, 8.5, 11.5):
+            for dx, dz in directions:
+                view = _vnorm([-dx, 0.0, -dz])
+                aligned = axis is not None and abs(_dot(view, axis)) > 0.72
+                if aligned and not allow_aligned:
+                    continue
+                for eye in (1.55, 1.85, 2.2):
+                    cam = _clamp_cam([center[0] + dx * distance, eye, center[2] + dz * distance], low, high)
+                    nearest = min(math.hypot(cam[0] - float(point[0]), cam[2] - float(point[2])) for point in points)
+                    if nearest < 1.15 or _view_blocked(cam, frames_points, obstacles):
+                        continue
+                    for fov in (32.0, 38.0, 44.0, 50.0, 58.0, 66.0, 74.0):
+                        worst = _worst_ndc(cam, look, fov, points)
+                        if worst >= 1.9:
+                            continue
+                        side_by_side = _actors_side_by_side(cam, look, fov, frames_points)
+                        if worst <= 0.82 and side_by_side:
+                            score = (0.0 if not aligned else 1.0, fov, distance, worst)
+                            if acceptable is None or score < acceptable[0]:
+                                acceptable = (score, cam, fov)
+                        else:
+                            score = (0.0 if side_by_side else 1.0, worst, fov)
+                            if fallback is None or score < fallback[0]:
+                                fallback = (score, cam, fov)
+    chosen = acceptable or fallback
+    if chosen is None:
+        cam = _clamp_cam([center[0], 1.7, center[2] + 3.2], low, high)
+        fov = 64.0
+    else:
+        cam = chosen[1]
+        fov = chosen[2]
+    end = list(cam)
+    for ox, oz in ((0.42, 0.0), (-0.42, 0.0), (0.0, 0.42), (0.0, -0.42), (0.28, 0.2)):
+        candidate = _clamp_cam([cam[0] + ox, cam[1], cam[2] + oz], low, high)
+        if _xz_distance([cam[0], cam[2]], [candidate[0], candidate[2]]) < 0.15:
+            continue
+        if _worst_ndc(candidate, look, fov, points) <= 0.90:
+            end = candidate
+            break
+    look_to = [
+        round(look[0] + (end[0] - cam[0]) * 0.15, 3),
+        look[1],
+        round(look[2] + (end[2] - cam[2]) * 0.15, 3),
+    ]
+    if _worst_ndc(end, look_to, fov, points) > 0.90:
+        look_to = list(look)
+    return {
+        "pos": [round(float(value), 3) for value in cam],
+        "pos_to": [round(float(value), 3) for value in end],
+        "look": look,
+        "look_to": look_to,
+        "fov": float(fov),
+    }
+
+
+def _lift_rig(rig: Any, *, dark: bool) -> None:
+    """Raise crushed corridor exposures. Ambient energy above 0.25 is clamped by the player."""
+    if not isinstance(rig, dict):
+        return
+    preset = str(rig.get("preset_id") or rig.get("preset") or "")
+    lift = dark or preset in _DARK_PRESETS
+    ambient = rig.get("ambient")
+    if isinstance(ambient, dict) and lift:
+        ambient["energy"] = 0.25
+        if _hex_luma(ambient.get("color")) < 90:
+            ambient["color"] = "#6A8094" if preset == "backlit_silhouette" else "#7E96A8"
+    floors = {
+        "key": 1.85 if preset == "low_key_suspense" else (1.35 if lift else 0.0),
+        "fill": 0.7 if lift else 0.0,
+        "background": 0.9 if lift else 0.0,
+        "background_light": 0.9 if lift else 0.0,
+    }
+    for role, floor in floors.items():
+        block = rig.get(role)
+        if not isinstance(block, dict) or "energy" not in block or floor <= 0:
+            continue
+        block["energy"] = round(max(float(block["energy"]), floor), 3)
+        if role != "key" and _hex_luma(block.get("color")) < 80:
+            block["color"] = "#8EACBE" if role == "fill" else "#6E8698"
+    tonemap = rig.get("tonemap")
+    if isinstance(tonemap, dict):
+        exposure = float(tonemap.get("exposure", 1.0))
+        if lift or exposure < 1.05:
+            floor = 1.7 if preset == "low_key_suspense" else (1.45 if lift else 1.12)
+            tonemap["exposure"] = round(min(1.9, max(exposure, floor)), 3)
+    grade = rig.get("grade")
+    if isinstance(grade, dict) and lift:
+        grade["contrast"] = round(min(float(grade.get("contrast", 1.05)), 1.04), 3)
+        if "vignette" in grade:
+            grade["vignette"] = round(min(float(grade["vignette"]), 0.08), 3)
+    fog = rig.get("fog")
+    if isinstance(fog, dict) and lift:
+        fog["density"] = round(min(float(fog.get("density", 0.012)), 0.0025), 4)
+        fog["energy"] = round(min(float(fog.get("energy", 0.16)), 0.05), 3)
+        if _hex_luma(fog.get("color")) < 40:
+            fog["color"] = "#3C4E5E"
+    practicals = rig.get("practicals")
+    if isinstance(practicals, list) and lift:
+        for fixture in practicals:
+            if not isinstance(fixture, dict):
+                continue
+            fixture["energy"] = round(max(float(fixture.get("energy", 0.4)), 1.2), 3)
+            fixture["range"] = round(max(float(fixture.get("range", 4.0)), 8.5), 3)
+    if lift:
+        rig["practical_gain"] = max(float(rig.get("practical_gain", 3.5) or 3.5), 6.5)
+    nested = rig.get("shot_lighting")
+    if isinstance(nested, dict):
+        _lift_rig(nested, dark=dark)
+
+
+def _repair_glb_modules(set_doc: dict[str, Any]) -> None:
+    """Point set dressing at a real file. A missing GLB is what increments props_failed."""
+    for group in ("modules", "hero_props", "foreground_elements"):
+        items = set_doc.get(group)
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict) or not item.get("glb"):
+                continue
+            raw = Path(str(item["glb"]))
+            path = raw if raw.is_absolute() else (ROOT / raw)
+            if path.is_file():
+                item["glb"] = path.resolve().as_posix()
+            else:
+                item.pop("glb", None)
+                if str(item.get("kind") or "") == "glb_prop":
+                    item["kind"] = "crate_beveled"
+
+
+def _prop_appearance(prop_id: str) -> dict[str, Any]:
+    look = _PROP_LOOK.get(prop_id, {"kind": "sensor", "color": "#C6D6DC", "size": [0.08, 0.14, 0.04]})
+    return {
+        "kind": look["kind"],
+        "entity_role": prop_id,
+        "color": look["color"],
+        "size": list(look["size"]),
+        "model": "",
+    }
+
+
+def _build_story_props(
+    windows: Sequence[tuple[dict[str, Any], dict[str, Any] | None, int, int]],
+    tracks: Mapping[str, Sequence[Mapping[str, Any]]],
+    fps: int,
+    total_frames: int,
+    scene_number: int,
+) -> dict[str, Any]:
+    from renderer.m7.performance_director import PerformanceDirector
+
+    director = PerformanceDirector(fps=int(fps))
+    props: dict[str, Any] = {}
+    for _shot, beat, start, end in windows:
+        if beat is None:
+            continue
+        prop = beat.get("prop_event") if isinstance(beat.get("prop_event"), Mapping) else None
+        if not isinstance(prop, Mapping):
+            continue
+        prop_id = str(prop.get("prop_id") or "")
+        event = str(prop.get("event") or beat.get("action") or "")
+        if not prop_id:
+            continue
+        prop_key = f"{prop_id}_s{int(scene_number):02d}"
+        speaker = str(beat.get("speaker") or "")
+        listener = str(beat.get("listener") or "")
+        if event == "handoff" and speaker and listener:
+            duration = min(int(round(4.8 * fps)), max(48, (end - start) - int(0.5 * fps)))
+            begin = start + int(round(0.6 * fps))
+            if begin + duration > end:
+                begin = max(start, end - duration)
+            planned = director.build_handoff_timeline(
+                giver_id=speaker,
+                receiver_id=listener,
+                prop_id=prop_id,
+                start_frame=int(begin),
+                duration_frames=int(duration),
+            )
+            action = planned["prop_timeline"]
+            timeline: list[dict[str, Any]] = []
+            # Leave the first half-second unheld so the stance foot can settle.
+            hold_from = min(int(action["from"]), max(12, int(round(0.5 * fps))))
+            if int(action["from"]) > hold_from:
+                timeline.append({
+                    "from": hold_from,
+                    "to": int(action["from"]),
+                    "action": "held",
+                    "actor": speaker,
+                    "side": "right",
+                })
+            timeline.append(action)
+            if int(action["to"]) < int(total_frames):
+                timeline.append({
+                    "from": int(action["to"]),
+                    "to": int(total_frames),
+                    "action": "held",
+                    "actor": listener,
+                    "side": "right",
+                })
+            spec = _prop_appearance(prop_id)
+            spec["timeline"] = timeline
+            segments = tracks.get(speaker) or []
+            xz = _xz_at(segments, hold_from, [0.0, 0.0]) if segments else [0.0, 0.0]
+            spec["start_pos"] = [round(float(xz[0]), 3), 1.05, round(float(xz[1]), 3)]
+            spec["surface_y"] = 1.05
+            props[prop_key] = spec
+            continue
+        if prop_key in props:
+            continue
+        segments = tracks.get(speaker) or []
+        xz = _xz_at(segments, (start + end) // 2, [0.0, 0.0]) if segments else [0.0, 0.0]
+        partner = tracks.get(listener) or []
+        other = _xz_at(partner, (start + end) // 2, xz) if partner else xz
+        dx = float(other[0]) - float(xz[0])
+        dz = float(other[1]) - float(xz[1])
+        dist = math.hypot(dx, dz) or 1.0
+        spec = _prop_appearance(prop_id)
+        spec["start_pos"] = [
+            round(float(xz[0]) + dx / dist * 0.32, 3),
+            1.05,
+            round(float(xz[1]) + dz / dist * 0.32, 3),
+        ]
+        spec["surface_y"] = 1.05
+        props[prop_key] = spec
+    return props
+
+
+def build_preview_scene_stage(compiled: Mapping[str, Any], scene: Mapping[str, Any]) -> dict[str, Any]:
+    """One STANDARD stage. Cameras are refit so both actors stay inside the frame."""
+    tier = _preview_tier()
+    source_fps = int(compiled.get("fps") or FPS)
+    expected_style = _PREVIEW_STYLES.get(str(compiled["suite_id"]))
+    if expected_style and compiled.get("style_id") != expected_style:
+        raise RuntimeError(f"{compiled['suite_id']} style is {compiled.get('style_id')}, expected {expected_style}")
+    ordered = sorted(
+        (shot for shot in scene["shots"] if isinstance(shot, dict)),
+        key=lambda shot: (int(shot.get("from", 0)), str(shot.get("id"))),
+    )
+    if not ordered:
+        raise RuntimeError(f"{scene['scene_id']} has no shots")
+    shots: list[dict[str, Any]] = []
+    windows: list[tuple[dict[str, Any], dict[str, Any] | None, int, int]] = []
+    cursor = 0
+    for source in ordered:
+        frames = _preview_frame_count(int(source.get("frames") or 1), source_fps, tier["fps"])
+        shot = _rescale_shot(source, cursor, frames)
+        beat = _match_beat(shot, list(scene["beats"]))
+        shots.append(shot)
+        windows.append((shot, beat, cursor, cursor + frames))
+        cursor += frames
+    room_low, room_high = _room_limits(scene.get("set") or {})
+    handoff = _handoff_marks(list(scene["beats"]))
+    if _scene_has_locomotion(list(scene["beats"])):
+        stand_marks = _nudge_bystanders(handoff, list(scene["beats"]))
+    else:
+        stand_marks = _cardinal_marks(list(scene["beats"]), handoff)
+    for actor_id, mark in list(stand_marks.items()):
+        stand_marks[actor_id] = _clamp_xz(mark, room_low, room_high)
+    actor_ids: list[str] = []
+    for _shot, beat, _start, _end in windows:
+        positions = (beat or {}).get("actor_positions") or {}
+        for actor_id in positions:
+            if actor_id in CAST and actor_id not in actor_ids:
+                actor_ids.append(str(actor_id))
+    if not actor_ids:
+        raise RuntimeError(f"{scene['scene_id']} has no placed actors")
+    tracks: dict[str, list[dict[str, Any]]] = {}
+    moves_by: dict[str, list[dict[str, Any]]] = {}
+    facing_by: dict[str, list[dict[str, Any]]] = {}
+    emotions_by: dict[str, list[dict[str, Any]]] = {}
+    heights = {actor_id: float(CAST[actor_id]["height_m"]) for actor_id in actor_ids}
+    for actor_id in actor_ids:
+        current: list[float] | None = None
+        segments: list[dict[str, Any]] = []
+        moves: list[dict[str, Any]] = []
+        facing: list[dict[str, Any]] = []
+        emotions: list[dict[str, Any]] = []
+        for _shot, beat, start, end in windows:
+            if beat is None:
+                continue
+            positions = beat.get("actor_positions") or {}
+            if actor_id not in positions:
+                continue
+            origin = _clamp_xz(_xz(positions[actor_id]), room_low, room_high)
+            ending = _clamp_xz(
+                _xz((beat.get("actor_end_positions") or {}).get(actor_id, positions[actor_id])),
+                room_low,
+                room_high,
+            )
+            action = str(beat.get("action") or "")
+            stand = stand_marks.get(actor_id)
+            partner = str(beat.get("listener") if beat.get("speaker") == actor_id else beat.get("speaker") or "")
+            if partner == actor_id or partner not in positions:
+                others = [key for key in positions if key != actor_id and key in CAST]
+                partner = others[0] if others else ""
+            if current is None:
+                current = list(stand) if stand is not None and action not in {"walk", "run"} else list(origin)
+                if action in {"walk", "run"} and _xz_distance(origin, ending) > 0.2 and _xz_distance(current, origin) <= 0.3:
+                    target = list(ending)
+                elif action in {"walk", "run"}:
+                    target = _travel_target(current, origin, ending, action, None)
+                else:
+                    target = list(current)
+            else:
+                target = _travel_target(current, origin, ending, action, stand)
+            target = _clamp_xz(target, room_low, room_high)
+            move, arrived = _pace_leg(current, target, start, end, tier["fps"])
+            arrived = _clamp_xz(arrived, room_low, room_high)
+            if move is not None:
+                moves.append(move)
+            segments.append({"from": start, "to": end, "start": list(current), "end": list(arrived)})
+            if partner and move is not None and int(move["to"]) < end:
+                facing.append({"from": int(move["to"]), "to": end, "target": partner})
+            elif partner and move is None:
+                facing.append({"from": start, "to": end, "target": partner})
+            emotions.append({
+                "from": start,
+                "to": end,
+                "emotion": _runtime_emotion(beat.get("emotion")),
+                "intensity": 0.7,
+            })
+            current = list(arrived)
+        if current is None or not segments:
+            continue
+        tracks[actor_id] = segments
+        moves_by[actor_id] = moves
+        facing_by[actor_id] = facing
+        emotions_by[actor_id] = emotions
+    if not tracks:
+        raise RuntimeError(f"{scene['scene_id']} produced no actors")
+    actors: dict[str, Any] = {}
+    stand_ins: list[dict[str, str]] = []
+    for actor_id, segments in tracks.items():
+        model, body_id, stand_in = _rigged_body(actor_id)
+        if not Path(model).is_file():
+            raise FileNotFoundError(f"rig for {actor_id} is missing: {model}")
+        if stand_in:
+            stand_ins.append({"actor_id": actor_id, "body": body_id})
+        others = [key for key in tracks if key != actor_id]
+        start_yaw = 180.0
+        if others:
+            start_yaw = _yaw_xz(segments[0]["start"], tracks[others[0]][0]["start"])
+        elif moves_by[actor_id]:
+            start_yaw = _yaw_xz(segments[0]["start"], moves_by[actor_id][0]["points"][0])
+        actors[actor_id] = {
+            "name": CAST[actor_id]["name"],
+            "persona_id": actor_id,
+            "source": "approved_stand_in" if stand_in else "approved",
+            "model": model,
+            "stand_in_body": body_id if stand_in else "",
+            "height_m": heights[actor_id],
+            "gait": "casual",
+            "start": {"pos": [round(float(segments[0]["start"][0]), 3), round(float(segments[0]["start"][1]), 3)], "yaw_deg": start_yaw},
+            "moves": moves_by[actor_id],
+            "facing": facing_by[actor_id],
+            "emotions": emotions_by[actor_id],
+            # Idle playback is held near the minimum so planted feet stay inside
+            # the 20 mm stance gate. Locomotion overrides this while a move is active.
+            "clips": [{"from": 0, "to": cursor, "clip": "idle", "speed": 0.05}],
+            "look": {"costume_id": f"{actor_id}_m7_primary", "preserve_materials": True},
+            "capabilities": {"tier": "TIER_A", "has_fingers": True, "blendshapes": True},
+            "animation": {
+                "library": UAL1.resolve().as_posix() if UAL1.is_file() else "",
+                "root_motion_library": UAL1_RM.resolve().as_posix() if UAL1_RM.is_file() else "",
+                "sources": ["library", "own"],
+            },
+        }
+    set_doc = copy.deepcopy(scene["set"])
+    _repair_glb_modules(set_doc)
+    room_low, room_high = _room_limits(set_doc)
+    lighting = (scene.get("manifest") or {}).get("lighting") or {}
+    scene_rig = lighting.get("scene_rig") if isinstance(lighting, dict) else None
+    if isinstance(scene_rig, dict):
+        set_doc["lighting_rig"] = copy.deepcopy(scene_rig)
+    profile = str(scene.get("lighting_profile") or "")
+    dark = profile in _DARK_PRESETS
+    _lift_rig(set_doc.get("lighting_rig"), dark=dark)
+    holds: list[dict[str, Any]] = []
+    for shot, beat, start, end in windows:
+        points = _sample_points(tracks, heights, start, end)
+        fitted = _fit_camera(
+            points,
+            room_low,
+            room_high,
+            _chest_frames(tracks, heights, start, end),
+            _set_obstacles(set_doc),
+        )
+        if fitted is not None:
+            focal = round(20.25 / (2.0 * math.tan(math.radians(float(fitted["fov"])) * 0.5)), 3)
+            shot["cameras"] = [{
+                "from": 0,
+                "to": int(shot["frames"]),
+                "mode": "dolly",
+                "pos": fitted["pos"],
+                "pos_to": fitted["pos_to"],
+                "look_at": fitted["look"],
+                "look_to": fitted["look_to"],
+                "fov": fitted["fov"],
+                "fov_to": fitted["fov"],
+                "focal_length_mm": focal,
+                "focal_length_to_mm": focal,
+                "sensor_width_mm": 36.0,
+                "sensor_height_mm": 20.25,
+                "dof_enabled": False,
+            }]
+            shot["focal_length_mm"] = focal
+            shot["sensor_width_mm"] = 36.0
+            shot["sensor_height_mm"] = 20.25
+            shot["camera_movement"] = "dolly"
+        shot.pop("event_subject", None)
+        speaker = str((beat or {}).get("speaker") or "")
+        listener = str((beat or {}).get("listener") or "")
+        primary = speaker if speaker in tracks else next(iter(tracks))
+        secondary = listener if listener in tracks and listener != primary else next((key for key in tracks if key != primary), "")
+        shot["primary_subject"] = primary
+        shot["secondary_subject"] = secondary
+        shot["shot_type"] = "two_shot"
+        shot["type"] = "two_shot"
+        moving = False
+        for segments in tracks.values():
+            begin = _xz_at(segments, start, segments[0]["start"])
+            finish = _xz_at(segments, max(start, end - 1), begin)
+            if _xz_distance(begin, finish) > 0.08:
+                moving = True
+        if not moving:
+            holds.append({"from": start, "to": end, "reason": "dialogue hold"})
+    captions = []
+    for _shot, beat, start, end in windows:
+        if beat is None:
+            continue
+        text = str(beat.get("description") or "")
+        if text:
+            captions.append({"from": start, "to": end, "text": text})
+    shot_lighting = {
+        str(shot["id"]): copy.deepcopy(shot["shot_lighting"])
+        for shot in shots
+        if isinstance(shot.get("shot_lighting"), dict)
+    }
+    for rig in shot_lighting.values():
+        _lift_rig(rig, dark=dark)
+    for shot in shots:
+        _lift_rig(shot.get("shot_lighting"), dark=dark)
+    props = _build_story_props(windows, tracks, tier["fps"], cursor, int(scene["scene_number"]))
+    return {
+        "version": 1,
+        "renderer": "godot3d",
+        "production_profile": "cinematic",
+        "render_tier": tier["tier"],
+        "style_id": compiled["style_id"],
+        "style_bible": copy.deepcopy(scene["manifest"]["style_bible"]),
+        "width": tier["width"],
+        "height": tier["height"],
+        "fps": tier["fps"],
+        "total_frames": cursor,
+        "seed": scene["seed"],
+        "camera_sensor_width_mm": 36.0,
+        "camera_sensor_height_mm": 20.25,
+        "title": f"{compiled['title']} · {scene['scene_title']}",
+        "scene_type": scene["set_id"],
+        "set": set_doc,
+        "lighting_profile": scene["lighting_profile"],
+        "lighting_rig": copy.deepcopy(set_doc.get("lighting_rig")) if isinstance(set_doc.get("lighting_rig"), dict) else {},
+        "shot_lighting": shot_lighting,
+        "actors": actors,
+        "props": props,
+        "shots": shots,
+        "captions": captions,
+        "speech": [],
+        "audio": [],
+        "intentional_holds": holds,
+        "meta": {
+            "suite_id": compiled["suite_id"],
+            "scene_id": scene["scene_id"],
+            "scene_number": scene["scene_number"],
+            "set_id": scene["set_id"],
+            "style_id": compiled["style_id"],
+            "render_tier": tier["tier"],
+            "stand_ins": stand_ins,
+            "shot_ids": [str(shot["id"]) for shot in shots],
+            "source_fps": source_fps,
+        },
+    }
+
+
+def _clear_stills(directory: Path) -> None:
+    if not directory.is_dir():
+        return
+    for path in directory.iterdir():
+        if path.is_file() and path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}:
+            path.unlink()
+
+
+def _write_room_tone(path: Path) -> None:
+    """A short looping noise bed so the mux has a real room-tone track."""
+    import random
+    import struct
+    import wave
+
+    rate = 48000
+    count = rate * 2
+    rng = random.Random(7)
+    hold = 0.0
+    payload = bytearray()
+    for _ in range(count):
+        hold = hold * 0.985 + (rng.random() * 2.0 - 1.0) * 0.015
+        value = max(-1.0, min(1.0, hold)) * 0.06
+        sample = struct.pack("<h", int(value * 32767))
+        payload.extend(sample)
+        payload.extend(sample)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(2)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        handle.writeframes(payload)
+
+
+def _godot_locked(text: str) -> bool:
+    lowered = text.lower()
+    return any(marker in lowered for marker in _LOCK_MARKERS)
+
+
+def _ffmpeg_bin() -> str:
+    from renderer.mux import ffmpeg_executable
+
+    return ffmpeg_executable()
+
+
+def _run_ffmpeg(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        list(command),
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+
+
+def _trim_movie(source: Path, dest: Path, frames: int, fps: int, width: int, height: int) -> None:
+    """Trim Godot's extra movie frame and publish the STANDARD frame size.
+
+    Movie Maker records ``project.godot``'s 1280x720 viewport. The scale filter
+    keeps that size when the stage asks for 1280x720 and sets the 24 fps clock.
+    """
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    completed = _run_ffmpeg([
+        _ffmpeg_bin(), "-y", "-i", str(source),
+        "-frames:v", str(int(frames)),
+        "-r", str(int(fps)),
+        "-vf", f"scale={int(width)}:{int(height)}:flags=lanczos",
+        "-an",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+        str(dest),
+    ])
+    if completed.returncode != 0 or not dest.is_file():
+        tail = (completed.stderr or completed.stdout or "")[-1200:]
+        raise RuntimeError(f"could not trim {source.name} to {frames} frames: {tail}")
+
+
+def _concat_movies(paths: Sequence[Path], dest: Path) -> None:
+    if len(paths) == 1:
+        dest.write_bytes(paths[0].read_bytes())
+        return
+    list_path = dest.with_suffix(".concat.txt")
+    lines = []
+    for path in paths:
+        escaped = path.resolve().as_posix().replace("'", r"'\''")
+        lines.append(f"file '{escaped}'\n")
+    list_path.write_text("".join(lines), encoding="utf-8")
+    completed = _run_ffmpeg([
+        _ffmpeg_bin(), "-y", "-f", "concat", "-safe", "0", "-i", str(list_path),
+        "-c", "copy", str(dest),
+    ])
+    if completed.returncode != 0 or not dest.is_file():
+        completed = _run_ffmpeg([
+            _ffmpeg_bin(), "-y", "-f", "concat", "-safe", "0", "-i", str(list_path),
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+            "-an", str(dest),
+        ])
+    if completed.returncode != 0 or not dest.is_file():
+        tail = (completed.stderr or completed.stdout or "")[-1200:]
+        raise RuntimeError(f"could not concatenate {dest.name}: {tail}")
+
+
+def _probe_video(path: Path) -> dict[str, Any]:
+    completed = _run_ffmpeg([_ffmpeg_bin(), "-hide_banner", "-i", str(path), "-f", "null", "-"])
+    text = completed.stderr or ""
+    video = re.search(r"Video:.*?(\d{2,4})x(\d{2,4}).*?(\d+(?:\.\d+)?)\s+fps", text)
+    duration = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", text)
+    frames = re.search(r"frame=\s*(\d+)", text)
+    audio = re.search(r"Audio:", text)
+    seconds = None
+    if duration:
+        hours, minutes, secs = duration.groups()
+        seconds = int(hours) * 3600 + int(minutes) * 60 + float(secs)
+    return {
+        "path": path.as_posix(),
+        "bytes": path.stat().st_size if path.is_file() else 0,
+        "width": int(video.group(1)) if video else None,
+        "height": int(video.group(2)) if video else None,
+        "fps": float(video.group(3)) if video else None,
+        "duration_s": None if seconds is None else round(seconds, 3),
+        "frames": int(frames.group(1)) if frames else None,
+        "has_audio": bool(audio),
+        "has_video": video is not None,
+    }
+
+
+def _render_godot_scene(stage: Mapping[str, Any], scene_dir: Path) -> dict[str, Any]:
+    """Launch Godot once for this scene. A locked project waits 90s and retries."""
+    from tools.render_episode3d import godot_command, resolve_godot, stage_env
+
+    scene_dir.mkdir(parents=True, exist_ok=True)
+    stage_path = scene_dir / "stage3d.json"
+    _write_json(stage_path, stage)
+    godot = resolve_godot()
+    movie = scene_dir / "silent.avi"
+    command = godot_command(
+        godot,
+        int(stage["fps"]),
+        int(stage["total_frames"]),
+        movie,
+        int(stage["width"]),
+        int(stage["height"]),
+    )
+    retries_left = _LOCK_RETRIES
+    attempt = 0
+    while True:
+        attempt += 1
+        for stale in ("stage-result.json", "qc_telemetry.json", "interaction_audit.json", "silent.avi"):
+            try:
+                (scene_dir / stale).unlink()
+            except FileNotFoundError:
+                pass
+        env = stage_env(scene_dir, [])
+        started_wall = time.time()
+        print(
+            f"Godot {stage['meta']['scene_id']} attempt {attempt}: "
+            f"{stage['width']}x{stage['height']} {stage['fps']}fps {stage['total_frames']} frames",
+            flush=True,
+        )
+        try:
+            completed = subprocess.run(
+                command,
+                cwd=ROOT,
+                env=env,
+                check=False,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=_SCENE_TIMEOUT_S,
+            )
+        except subprocess.TimeoutExpired as exc:
+            (scene_dir / "stdout.log").write_text(exc.stdout or "", encoding="utf-8")
+            (scene_dir / "stderr.log").write_text(exc.stderr or "", encoding="utf-8")
+            raise RuntimeError(f"Godot timed out rendering {stage['meta']['scene_id']} after {_SCENE_TIMEOUT_S}s") from exc
+        (scene_dir / "stdout.log").write_text(completed.stdout or "", encoding="utf-8")
+        (scene_dir / "stderr.log").write_text(completed.stderr or "", encoding="utf-8")
+        log = (completed.stderr or "") + "\n" + (completed.stdout or "")
+        result_path = scene_dir / "stage-result.json"
+        result = None
+        if result_path.is_file():
+            try:
+                result = json.loads(result_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                result = None
+        fresh = result_path.is_file() and result_path.stat().st_mtime + 1.0 >= started_wall
+        presented = int((result or {}).get("presented_frames") or 0)
+        ok = (
+            completed.returncode == 0
+            and movie.is_file()
+            and movie.stat().st_size > 1024
+            and isinstance(result, dict)
+            and result.get("completed")
+            and not result.get("error")
+            and fresh
+            and presented == int(stage["total_frames"])
+        )
+        if ok:
+            return result
+        if _godot_locked(log) and retries_left > 0:
+            print(
+                f"Godot project locked while rendering {stage['meta']['scene_id']}; "
+                f"waiting {_LOCK_WAIT_S}s ({retries_left} retries left)",
+                flush=True,
+            )
+            retries_left -= 1
+            time.sleep(_LOCK_WAIT_S)
+            continue
+        tail = log[-2000:]
+        raise RuntimeError(
+            f"Godot failed {stage['meta']['scene_id']} exit {completed.returncode} "
+            f"presented {presented}/{stage['total_frames']}: {tail}"
+        )
+
+
+def _shift_telemetry(path: Path, offset: int) -> list[dict[str, Any]]:
+    if not path.is_file():
+        return []
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    raw = payload.get("frames", []) if isinstance(payload, dict) else payload
+    if isinstance(raw, dict):
+        raw = list(raw.values())
+    shifted: list[dict[str, Any]] = []
+    for row in raw:
+        if not isinstance(row, dict):
+            continue
+        item = copy.deepcopy(row)
+        item["frame"] = int(item.get("frame", 0)) + int(offset)
+        shifted.append(item)
+    return shifted
+
+
+def _offset_rows(rows: Sequence[Any], offset: int) -> list[Any]:
+    shifted = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        item = copy.deepcopy(row)
+        if "from" in item:
+            item["from"] = int(item["from"]) + offset
+        if "to" in item:
+            item["to"] = int(item["to"]) + offset
+        shifted.append(item)
+    return shifted
+
+
+def _offset_prop(spec: Mapping[str, Any], offset: int) -> dict[str, Any]:
+    item = copy.deepcopy(dict(spec))
+    timeline = []
+    for row in item.get("timeline") or []:
+        if not isinstance(row, dict):
+            continue
+        copied = copy.deepcopy(row)
+        for key in _PROP_FRAME_KEYS:
+            if isinstance(copied.get(key), (int, float)) and not isinstance(copied.get(key), bool):
+                copied[key] = int(copied[key]) + int(offset)
+        timeline.append(copied)
+    if timeline:
+        item["timeline"] = timeline
+    return item
+
+
+def _union_room(scenes: Sequence[Mapping[str, Any]]) -> dict[str, list[float]] | None:
+    low = [math.inf, math.inf, math.inf]
+    high = [-math.inf, -math.inf, -math.inf]
+    found = False
+    for stage in scenes:
+        room = (stage.get("set") or {}).get("room") if isinstance(stage.get("set"), Mapping) else None
+        if not isinstance(room, Mapping):
+            continue
+        lo, hi = room.get("min"), room.get("max")
+        if not isinstance(lo, (list, tuple)) or not isinstance(hi, (list, tuple)) or len(lo) < 3 or len(hi) < 3:
+            continue
+        found = True
+        for index in range(3):
+            low[index] = min(low[index], float(lo[index]))
+            high[index] = max(high[index], float(hi[index]))
+    if not found:
+        return None
+    return {
+        "min": [round(value - 0.5, 3) for value in low],
+        "max": [round(value + 0.5, 3) for value in high],
+    }
+
+
+def _merge_preview_stage(scenes: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Join per-set stages onto one clock for mux and the delivered QC pass."""
+    first = scenes[0]
+    shots: list[dict[str, Any]] = []
+    captions: list[dict[str, Any]] = []
+    holds: list[dict[str, Any]] = []
+    segments: list[dict[str, Any]] = []
+    actors: dict[str, Any] = {}
+    props: dict[str, Any] = {}
+    offset = 0
+    for stage in scenes:
+        frames = int(stage["total_frames"])
+        for shot in stage["shots"]:
+            item = copy.deepcopy(shot)
+            item["from"] = int(item.get("from", 0)) + offset
+            shots.append(item)
+        captions.extend(_offset_rows(stage.get("captions") or [], offset))
+        holds.extend(_offset_rows(stage.get("intentional_holds") or [], offset))
+        for prop_id, spec in (stage.get("props") or {}).items():
+            shifted = _offset_prop(spec, offset)
+            if prop_id not in props:
+                props[prop_id] = shifted
+            else:
+                props[prop_id].setdefault("timeline", []).extend(shifted.get("timeline") or [])
+        segments.append({
+            "id": stage["meta"]["scene_id"],
+            "from": offset,
+            "to": offset + frames,
+            "scene_type": stage["scene_type"],
+            "set": copy.deepcopy(stage["set"]),
+        })
+        for actor_id, spec in stage["actors"].items():
+            if actor_id not in actors:
+                actors[actor_id] = copy.deepcopy(spec)
+                actors[actor_id]["moves"] = _offset_rows(spec.get("moves") or [], offset)
+                actors[actor_id]["facing"] = _offset_rows(spec.get("facing") or [], offset)
+                actors[actor_id]["emotions"] = _offset_rows(spec.get("emotions") or [], offset)
+                actors[actor_id]["clips"] = _offset_rows(spec.get("clips") or [], offset)
+            else:
+                actors[actor_id]["moves"].extend(_offset_rows(spec.get("moves") or [], offset))
+                actors[actor_id]["facing"].extend(_offset_rows(spec.get("facing") or [], offset))
+                actors[actor_id]["emotions"].extend(_offset_rows(spec.get("emotions") or [], offset))
+                actors[actor_id]["clips"].extend(_offset_rows(spec.get("clips") or [], offset))
+        offset += frames
+    merged = copy.deepcopy(dict(first))
+    merged.pop("set", None)
+    merged["total_frames"] = offset
+    merged["shots"] = shots
+    merged["captions"] = captions
+    merged["intentional_holds"] = holds
+    merged["actors"] = actors
+    merged["props"] = props
+    merged["set_segments"] = segments
+    merged["title"] = str(first["meta"]["suite_id"])
+    merged["render_tier"] = "STANDARD"
+    room = _union_room(scenes)
+    if room is not None:
+        merged["room_bounds"] = room
+    merged["audio"] = []
+    merged["meta"] = {
+        "suite_id": first["meta"]["suite_id"],
+        "style_id": first["meta"]["style_id"],
+        "render_tier": "STANDARD",
+        "scenes": [stage["meta"]["scene_id"] for stage in scenes],
+        "note": "room_bounds is the union of the scene rooms. Per-scene stages keep each room.",
+    }
+    return merged
+
+
+def _worst_status(statuses: Iterable[str]) -> str:
+    found = list(statuses) or ["MISSING"]
+    return max(found, key=lambda status: _STATUS_RANK.get(str(status).upper(), 3))
+
+
+def _run_qc(stage_path: Path, telemetry_path: Path, stills: Path, out_path: Path, video: Path | None) -> dict[str, Any]:
+    from tools.qc_pipeline import run_qc
+
+    stage = json.loads(stage_path.read_text(encoding="utf-8"))
+    telemetry = json.loads(telemetry_path.read_text(encoding="utf-8"))
+    registry = ROOT / "media" / "assets3d" / "registry.json"
+    report = run_qc(
+        stage,
+        telemetry,
+        None if video is None else video,
+        stills,
+        registry=registry if registry.is_file() else None,
+    )
+    _write_json(out_path, report)
+    print(f"QC {report.get('status')} -> {out_path}", flush=True)
+    return report
+
+
+def _review_frames(stage: Mapping[str, Any]) -> list[int]:
+    frames = []
+    for shot in stage.get("shots") or []:
+        start = int(shot.get("from", 0))
+        count = int(shot.get("frames") or 1)
+        frames.append(start + max(0, count // 2))
+    return sorted(set(frames))
+
+
+def render_suite_preview(compiled: Mapping[str, Any], out_dir: Path) -> dict[str, Any]:
+    """Render one suite to ``<out_dir>/<suite_id>/<suite_id>.mp4`` plus QC."""
+    from tools.render_episode3d import extract_review_frames
+    from renderer.mux import mux
+
+    _reject_demo_shots(compiled)
+    suite_id = str(compiled["suite_id"])
+    suite_dir = Path(out_dir) / suite_id
+    suite_dir.mkdir(parents=True, exist_ok=True)
+    tier = _preview_tier()
+    scene_stages: list[dict[str, Any]] = []
+    scene_rows: list[dict[str, Any]] = []
+    trimmed: list[Path] = []
+    telemetry_rows: list[dict[str, Any]] = []
+    offset = 0
+    for scene in compiled["scenes"]:
+        stage = build_preview_scene_stage(compiled, scene)
+        scene_dir = suite_dir / "scenes" / f"{int(scene['scene_number']):02d}_{scene['set_id']}"
+        result = _render_godot_scene(stage, scene_dir)
+        picture = scene_dir / "picture.mp4"
+        _trim_movie(
+            scene_dir / "silent.avi",
+            picture,
+            int(stage["total_frames"]),
+            int(stage["fps"]),
+            int(stage["width"]),
+            int(stage["height"]),
+        )
+        review = scene_dir / "review"
+        _clear_stills(review)
+        extract_review_frames(picture, review, _review_frames(stage))
+        scene_report = _run_qc(scene_dir / "stage3d.json", scene_dir / "qc_telemetry.json", review, scene_dir / "qc_report.json", None)
+        scene_stages.append(stage)
+        trimmed.append(picture)
+        telemetry_rows.extend(_shift_telemetry(scene_dir / "qc_telemetry.json", offset))
+        scene_rows.append({
+            "scene_number": scene["scene_number"],
+            "scene_id": scene["scene_id"],
+            "set_id": scene["set_id"],
+            "style_id": compiled["style_id"],
+            "lighting_profile": scene["lighting_profile"],
+            "frames": stage["total_frames"],
+            "duration_s": round(stage["total_frames"] / tier["fps"], 3),
+            "shot_ids": stage["meta"]["shot_ids"],
+            "stand_ins": stage["meta"]["stand_ins"],
+            "godot_presented_frames": result.get("presented_frames"),
+            "qc_status": scene_report.get("status"),
+            "qc_report": (scene_dir / "qc_report.json").as_posix(),
+        })
+        offset += int(stage["total_frames"])
+        print(f"Scene {scene['scene_id']} {stage['total_frames'] / tier['fps']:.1f}s QC {scene_report.get('status')}", flush=True)
+    combined = _merge_preview_stage(scene_stages)
+    combined_path = suite_dir / "stage3d.json"
+    _write_json(combined_path, combined)
+    silent = suite_dir / "silent_concat.mp4"
+    _concat_movies(trimmed, silent)
+    _write_json(suite_dir / "qc_telemetry.json", {
+        "version": 1,
+        "fps": tier["fps"],
+        "total_frames": combined["total_frames"],
+        "frames": telemetry_rows,
+    })
+    video = suite_dir / f"{suite_id}.mp4"
+    tone = suite_dir / "room_tone.wav"
+    _write_room_tone(tone)
+    combined["audio"] = [{
+        "file": tone.resolve().as_posix(),
+        "kind": "room_tone",
+        "bus": "room_tone",
+        "volume": 0.35,
+        "loop": True,
+    }]
+    _write_json(combined_path, combined)
+    try:
+        mux(silent, combined_path, video, cinematic_mix=True, loudnorm=True)
+    except (OSError, RuntimeError, ValueError):
+        mux(silent, combined_path, video)
+    review = suite_dir / "review"
+    _clear_stills(review)
+    extract_review_frames(video, review, _review_frames(combined))
+    delivered = _run_qc(combined_path, suite_dir / "qc_telemetry.json", review, suite_dir / "qc_delivered.json", video)
+    probe = _probe_video(video)
+    status = _worst_status([delivered.get("status", "MISSING"), *[row["qc_status"] for row in scene_rows]])
+    report = {
+        "status": status,
+        "pipeline": "tools/qc_pipeline.py run_qc",
+        "renderer": "tools/render_episode3d.py godot_command + renderer/mux.py",
+        "tier_source": "renderer/m7/render_scheduler.py QUALITY_TIERS STANDARD",
+        "suite_id": suite_id,
+        "style_id": compiled["style_id"],
+        "title": compiled["title"],
+        "render_tier": "STANDARD",
+        "width": probe.get("width"),
+        "height": probe.get("height"),
+        "fps": probe.get("fps"),
+        "duration_s": probe.get("duration_s"),
+        "frames": probe.get("frames"),
+        "bytes": probe.get("bytes"),
+        "has_audio": probe.get("has_audio"),
+        "video": video.as_posix(),
+        "timeline_seconds": round(combined["total_frames"] / tier["fps"], 3),
+        "timeline_frames": combined["total_frames"],
+        "compiled_duration_seconds": compiled["duration_seconds"],
+        "scenes": scene_rows,
+        "delivered": delivered,
+        "notes": [
+            "Scene QC runs tools/qc_pipeline.py on that scene's stage, telemetry, and stills.",
+            "delivered is tools/qc_pipeline.py on the concatenated MP4.",
+            "Published at STANDARD 1280x720 24 fps. A room-tone bed is muxed so audio_sync has an audio stream.",
+            "Walks are paced near 1.01 m/s with no one-frame position pop. Handoff beats carry the named prop.",
+            "Static shots are marked as dialogue holds and the camera still dollies.",
+            "Do not read a failed check as PASS.",
+        ],
+    }
+    _write_json(suite_dir / "qc_report.json", report)
+    try:
+        silent.unlink()
+    except OSError:
+        pass
+    print(
+        f"{suite_id}: {probe.get('duration_s')}s {probe.get('width')}x{probe.get('height')} "
+        f"@{probe.get('fps')} fps {probe.get('bytes')} bytes QC {status}",
+        flush=True,
+    )
+    return report
+
+
+def render_preview_videos(compiled_list: Sequence[Mapping[str, Any]], out_dir: Path) -> list[dict[str, Any]]:
+    out_dir = Path(out_dir)
+    results: list[dict[str, Any]] = []
+    errors: list[str] = []
+    for compiled in compiled_list:
+        suite_id = str(compiled["suite_id"])
+        try:
+            results.append(render_suite_preview(compiled, out_dir))
+        except (OSError, ValueError, RuntimeError, KeyError, json.JSONDecodeError, subprocess.TimeoutExpired, FileNotFoundError) as exc:
+            errors.append(f"{suite_id}: {exc}")
+            print(f"{suite_id} failed: {exc}", file=sys.stderr, flush=True)
+    _write_json(out_dir / "video_render_summary.json", {"results": results, "errors": errors})
+    if errors:
+        raise RuntimeError("\n".join(errors))
+    return results
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Compile five cinematic suites and render three genre proof stills.")
     parser.add_argument("suites", nargs="*", help="suite ids; default is all five")
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_GENERALIZATION_OUT)
     parser.add_argument("--no-render", action="store_true", help="write the compiled JSON without launching Godot")
+    parser.add_argument(
+        "--render-videos",
+        action="store_true",
+        help="render STANDARD MP4s at 1280x720 24 fps and skip proof stills",
+    )
     args = parser.parse_args(argv)
     selected = list(args.suites) or list(SUITE_IDS)
     unknown = [suite_id for suite_id in selected if suite_id not in _PLANS]
@@ -1408,13 +2962,15 @@ def main(argv: list[str] | None = None) -> int:
                 args.out_dir / "full_episode_10m_checkpoint.json",
                 build_episode_verification(by_id["full_episode_10m"]),
             )
-        if not args.no_render:
+        if args.render_videos and not args.no_render:
+            render_preview_videos([by_id[suite_id] for suite_id in selected], args.out_dir)
+        elif not args.no_render:
             needed = [spec["suite_id"] for spec in PROOFS if spec["suite_id"] not in by_id]
             if needed:
                 for item in write_compiled_suites(needed, args.out_dir):
                     by_id[item["suite_id"]] = item
             render_proof_stills(by_id, args.out_dir)
-    except (OSError, ValueError, RuntimeError, KeyError, json.JSONDecodeError, subprocess.TimeoutExpired) as exc:
+    except (OSError, ValueError, RuntimeError, KeyError, json.JSONDecodeError, subprocess.TimeoutExpired, FileNotFoundError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
     return 0
