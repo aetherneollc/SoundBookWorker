@@ -469,7 +469,8 @@ def prepare(manifest: Path, output: Path) -> None:
             animated_scenes=animated_scenes,
         ))
     cta = doc.get('cta_card') if isinstance(doc.get('cta_card'), dict) else None
-    cta_frames = frame(3.8, fps) if cta and str(cta.get('name', '')).strip() else 0
+    cta_seconds = 8.5 if doc.get('variant') == 'life' else 3.8
+    cta_frames = frame(cta_seconds, fps) if cta and str(cta.get('name', '')).strip() else 0
     if cta_frames and str(cta.get('url', '')).startswith('https://'):
         import qrcode
         qr = Path('media/cta-qr.png'); qr.parent.mkdir(exist_ok=True)

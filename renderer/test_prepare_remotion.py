@@ -98,6 +98,7 @@ class PrepareRemotionTests(unittest.TestCase):
                     {'file': str(image), 'duration': 5, 'life': {'age_label': '18岁', 'stage_index': 1, 'mood': 'hopeful'}},
                     {'file': str(image), 'duration': 4, 'life': {'age_label': '30岁', 'stage_index': 2, 'mood': 'quiet', 'is_stage_start': False}},
                 ],
+                'cta_card': {'name': 'Alex', 'tagline': 'Spreadsheet shepherd', 'detail': 'The cells outlasted him.', 'url': 'https://surrender.aetherneo.com/v/demo', 'footnote': 'surrender.aetherneo.com'},
                 'audio_tracks': [
                     {'file': str(bgm), 'loop': True, 'volume': 0.35},
                     {'file': str(bed), 'loop': True, 'volume': 0.2, 'fade_in': 0, 'fade_out': 4},
@@ -115,6 +116,10 @@ class PrepareRemotionTests(unittest.TestCase):
                 os.chdir(previous)
 
         self.assertEqual(props['variant'], 'life')
+        self.assertEqual(props['ctaFrames'], 204)
+        self.assertEqual(props['cta']['name'], 'Alex')
+        self.assertEqual(props['cta']['detail'], 'The cells outlasted him.')
+        self.assertTrue(str(props['cta']['qr']).endswith('.png'))
         self.assertGreater(props['introFrames'], 0)
         self.assertFalse(chime_written)
         self.assertFalse(any('chime' in item['src'] for item in props['audio']))
