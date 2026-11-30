@@ -11,6 +11,9 @@ export type LifeMeta = {
   text_layer?: string;
   motion?: 'push' | 'hold' | 'cut' | 'state';
   after_src?: string;
+  after_asset_id?: string;
+  transition?: 'cut' | 'dissolve';
+  change_at?: number;
   state_before?: string;
   state_after?: string;
 };
@@ -155,10 +158,14 @@ export const LifeShot = ({shot, prevShot, lead, width, height}: {shot: LifeFrame
   const fade = lead > 0
     ? interpolate(frame, [0, lead], [0, 1], {easing: Easing.inOut(Easing.sin), ...clamp})
     : 1;
-  // The before plate holds through 35% of the shot, then dissolves to after_src by 65%.
+  // A paired plate switches on the action. A cut is one frame; a dissolve is a short crossfade.
   const shotSpan = Math.max(1, shot.duration - 1);
   const linear = interpolate(frame - lead, [0, shotSpan], [0, 1], clamp);
-  const afterOpacity = afterSrc ? interpolate(linear, [0.35, 0.65], [0, 1], clamp) : 0;
+  const changeAt = Math.min(0.92, Math.max(0.08, life?.change_at ?? 0.45));
+  const afterOpacity = !afterSrc ? 0
+    : life?.transition === 'dissolve'
+      ? interpolate(linear, [Math.max(0, changeAt - 0.08), Math.min(1, changeAt + 0.08)], [0, 1], clamp)
+      : linear >= changeAt ? 1 : 0;
   const stageStart = !!life && (life.is_stage_start ?? prevShot?.life?.stage_index !== life.stage_index);
   // The incoming plate fades in over `lead` while the previous shot is still mounted.
   // The age mark sits outside that fade, so it waits until the dissolve ends — otherwise
@@ -176,7 +183,7 @@ export const LifeShot = ({shot, prevShot, lead, width, height}: {shot: LifeFrame
   return <AbsoluteFill style={{overflow: 'hidden'}}>
     <AbsoluteFill style={{opacity: fade}}>
       <Img src={staticFile(shot.src)} style={framed} />
-      {afterSrc && <Img src={staticFile(afterSrc)} style={{...framed, opacity: afterOpacity}} />}
+      {afterSrc && <Img src={staticFile(afterSrc)} style={{...framed, position: 'absolute', inset: 0, opacity: afterOpacity}} />}
       <div style={{position: 'absolute', inset: 0, pointerEvents: 'none',
         background: 'radial-gradient(ellipse at 50% 46%, rgba(48, 24, 12, 0) 58%, rgba(36, 18, 8, 0.28) 100%)'}} />
       <div style={{position: 'absolute', left: 0, right: 0, bottom: 0, height: '34%', pointerEvents: 'none',

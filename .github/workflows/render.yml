@@ -109,6 +109,11 @@ jobs:
 
           # A character rig is a reusable set of R2 sprites, not a single image.
           for shot in doc.get('shots', []):
+              life=shot.get('life') if isinstance(shot, dict) else None
+              if isinstance(life, dict):
+                  after_local=fetch(life.get('after_key'))
+                  if after_local:
+                      life['after_file']=after_local
               plate=shot.get('plate')
               if isinstance(plate, dict):
                   for part in ('plate','far','near'):
