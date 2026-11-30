@@ -435,6 +435,11 @@ def prepare(manifest: Path, output: Path) -> None:
             if 'is_stage_start' not in life_meta:
                 life_meta['is_stage_start'] = i == 0 or stage_index != prev_stage_index
             prev_stage_index = stage_index
+            # motion=state reads after_src. Copy after_file only when the public path is not already set.
+            if not life_meta.get('after_src'):
+                after_file = life_meta.get('after_file')
+                if after_file and Path(str(after_file)).is_file():
+                    life_meta['after_src'] = source({'file': str(after_file)}, public)
             prepared['life'] = life_meta
         timeline.append(prepared)
         cursor_frame += duration_frames

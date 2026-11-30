@@ -44,6 +44,8 @@ def parse_srt(path: Path, offset: float, fps: int) -> list[dict]:
 
 def intro_lead_seconds(doc: dict) -> float:
     """Silent (or voiced) hold before the first story shot. Same rule as Remotion."""
+    if doc.get('skip_intro') is True:
+        return 0
     intro_voice = Path(doc['intro_voice_file']) if doc.get('intro_voice_file') else None
     if intro_voice and doc.get('episode_title'):
         return max(2.8, media_duration(intro_voice) + .65)

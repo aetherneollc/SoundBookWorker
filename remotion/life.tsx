@@ -1,7 +1,19 @@
 import React from 'react';
 import {AbsoluteFill, Easing, Img, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
 
-export type LifeMeta = {age_label: string; stage_index: number; is_stage_start?: boolean; mood?: string};
+export type LifeMeta = {
+  age_label?: string;
+  stage_index?: number;
+  is_stage_start?: boolean;
+  mood?: string;
+  shot_kind?: 'archive' | 'illustration' | 'reconstruction' | 'diagram' | 'simulation';
+  disclosure?: 'archive' | 'reconstruction' | 'illustrative' | 'simulation';
+  text_layer?: string;
+  motion?: 'push' | 'hold' | 'cut' | 'state';
+  after_src?: string;
+  state_before?: string;
+  state_after?: string;
+};
 
 type LifeFrame = {src: string; duration: number; index: number; life?: LifeMeta};
 
@@ -14,6 +26,19 @@ const moodAccent: Record<string, string> = {
 
 const mix = (frame: number, start: number, end: number, from: number, to: number) =>
   interpolate(frame, [start, Math.max(start + 1, end)], [from, to], clamp);
+
+const disclosureCopy: Record<string, string> = {
+  archive: '档案', reconstruction: '情景重现', illustrative: '示意', simulation: '演示',
+};
+
+// An explicit motion wins. diagram and archive are the defaults when motion is absent.
+const lifeMotion = (life?: LifeMeta): 'push' | 'hold' | 'cut' | 'state' => {
+  const motion = life?.motion;
+  if (motion === 'push' || motion === 'hold' || motion === 'cut' || motion === 'state') return motion;
+  if (life?.shot_kind === 'diagram') return 'cut';
+  if (life?.shot_kind === 'archive') return 'hold';
+  return 'push';
+};
 
 export const LifeIntro = ({title, introFrames}: {title: string; introFrames: number}) => {
   const frame = useCurrentFrame();
@@ -74,37 +99,92 @@ const AgeMark = ({life, stageStart, frame, fps, width, height}: {life: LifeMeta;
   </div>;
 };
 
+const DisclosureChip = ({label, width, height}: {label: string; width: number; height: number}) => {
+  const vertical = height > width;
+  return <div style={{position: 'absolute', right: vertical ? width * 0.08 : width * 0.055, top: height * 0.062,
+    padding: '4px 10px', borderRadius: 999, color: '#5a3d28', fontFamily: lifeFont, fontWeight: 700,
+    fontSize: Math.max(13, Math.round(height * 0.018)), letterSpacing: 0.6, pointerEvents: 'none',
+    background: 'rgba(255, 246, 232, 0.9)', border: '1px solid rgba(176, 122, 64, 0.38)',
+    boxShadow: '0 6px 16px rgba(48, 24, 8, 0.12)'}}>{label}</div>;
+};
+
+// Centered in the upper half of the middle third. A vertical frame keeps the block
+// inside the central 80% width, which ends well above the caption safe area.
+const TextLayer = ({text, width, height, top}: {text: string; width: number; height: number; top?: number}) => {
+  const vertical = height > width;
+  const side = vertical ? width * 0.1 : width * 0.14;
+  const fontSize = Math.max(vertical ? 22 : 28, Math.round(height * (vertical ? 0.044 : 0.05)));
+  return <div style={{position: 'absolute', left: side, right: side, top: top ?? height / 3, height: height / 6,
+    display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none'}}>
+    <div style={{width: '100%', maxWidth: '100%', padding: `${Math.round(fontSize * 0.28)}px ${Math.round(fontSize * 0.7)}px`,
+      borderRadius: 16, color: '#3a2416', fontFamily: lifeFont, fontWeight: 700, fontSize, lineHeight: 1.28,
+      textAlign: 'center', letterSpacing: 0.2, background: 'rgba(255, 248, 236, 0.92)',
+      boxShadow: '0 12px 28px rgba(48, 24, 8, 0.16)',
+      display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden'}}>{text}</div>
+  </div>;
+};
+
 // `lead` is the overlap during which the previous shot is still underneath.
 // Fading this plate from 0 to 1 is the top half of a real crossfade — no flash, no scanline.
 export const LifeShot = ({shot, prevShot, lead, width, height}: {shot: LifeFrame; prevShot?: LifeFrame; lead: number; width: number; height: number}) => {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
   const life = shot.life;
-  const zoomIn = shot.index % 2 === 0;
-  const span = Math.max(1, shot.duration + Math.max(0, lead) - 1);
-  const p = interpolate(frame, [0, span], [0, 1], {easing: Easing.inOut(Easing.sin), ...clamp});
-  const scale = zoomIn ? mix(p, 0, 1, 1.03, 1.10) : mix(p, 0, 1, 1.10, 1.03);
-  const drift = zoomIn ? 1 : -1;
-  const panX = drift * mix(p, 0, 1, -width * 0.004, width * 0.004) + Math.sin(frame / (fps * 4.5) + shot.index) * width * 0.0012;
-  const panY = (zoomIn ? 1 : -1) * mix(p, 0, 1, height * 0.003, -height * 0.003) + Math.cos(frame / (fps * 5.2) + shot.index) * height * 0.001;
+  const requested = lifeMotion(life);
+  const afterSrc = requested === 'state' && life?.after_src ? life.after_src : '';
+  const stateBefore = life?.state_before?.trim() || '';
+  const stateAfter = life?.state_after?.trim() || '';
+  const stateCard = requested === 'state' && !afterSrc && Boolean(stateBefore) && Boolean(stateAfter) && stateBefore !== stateAfter;
+  const motion = requested === 'state' && !afterSrc ? (stateCard ? 'hold' : 'push') : requested;
+  let scale = 1;
+  let panX = 0;
+  let panY = 0;
+  if (motion === 'push') {
+    const zoomIn = shot.index % 2 === 0;
+    const span = Math.max(1, shot.duration + Math.max(0, lead) - 1);
+    const p = interpolate(frame, [0, span], [0, 1], {easing: Easing.inOut(Easing.sin), ...clamp});
+    scale = zoomIn ? mix(p, 0, 1, 1.03, 1.10) : mix(p, 0, 1, 1.10, 1.03);
+    const drift = zoomIn ? 1 : -1;
+    panX = drift * mix(p, 0, 1, -width * 0.004, width * 0.004) + Math.sin(frame / (fps * 4.5) + shot.index) * width * 0.0012;
+    panY = (zoomIn ? 1 : -1) * mix(p, 0, 1, height * 0.003, -height * 0.003) + Math.cos(frame / (fps * 5.2) + shot.index) * height * 0.001;
+  } else if (motion === 'hold') {
+    scale = 1.01;
+    panX = Math.sin(frame / (fps * 8) + shot.index) * width * 0.0008;
+    panY = Math.cos(frame / (fps * 9.5) + shot.index) * height * 0.0005;
+  }
   const fade = lead > 0
     ? interpolate(frame, [0, lead], [0, 1], {easing: Easing.inOut(Easing.sin), ...clamp})
     : 1;
+  // The before plate holds through 35% of the shot, then dissolves to after_src by 65%.
+  const shotSpan = Math.max(1, shot.duration - 1);
+  const linear = interpolate(frame - lead, [0, shotSpan], [0, 1], clamp);
+  const afterOpacity = afterSrc ? interpolate(linear, [0.35, 0.65], [0, 1], clamp) : 0;
   const stageStart = !!life && (life.is_stage_start ?? prevShot?.life?.stage_index !== life.stage_index);
   // The incoming plate fades in over `lead` while the previous shot is still mounted.
   // The age mark sits outside that fade, so it waits until the dissolve ends — otherwise
   // the old corner badge and the new large age card stack in the same spot.
   const badgeFrame = Math.max(0, frame - lead);
+  const ageLabel = life?.age_label?.trim() || '';
+  const chip = life?.disclosure ? (disclosureCopy[life.disclosure] ?? '') : '';
+  const textLayer = life?.text_layer?.trim() || '';
+  const stateText = stateCard ? (linear < 0.5 ? stateBefore : stateAfter) : '';
+  const framed = {
+    width: '100%', height: '100%', objectFit: 'cover' as const, transformOrigin: 'center center' as const,
+    transform: `translate(${panX}px, ${panY}px) scale(${scale})`,
+    filter: 'saturate(1.06) contrast(1.03) sepia(0.06) brightness(0.98)',
+  };
   return <AbsoluteFill style={{overflow: 'hidden'}}>
     <AbsoluteFill style={{opacity: fade}}>
-      <Img src={staticFile(shot.src)} style={{width: '100%', height: '100%', objectFit: 'cover',
-        transformOrigin: 'center center', transform: `translate(${panX}px, ${panY}px) scale(${scale})`,
-        filter: 'saturate(1.06) contrast(1.03) sepia(0.06) brightness(0.98)'}} />
+      <Img src={staticFile(shot.src)} style={framed} />
+      {afterSrc && <Img src={staticFile(afterSrc)} style={{...framed, opacity: afterOpacity}} />}
       <div style={{position: 'absolute', inset: 0, pointerEvents: 'none',
         background: 'radial-gradient(ellipse at 50% 46%, rgba(48, 24, 12, 0) 58%, rgba(36, 18, 8, 0.28) 100%)'}} />
       <div style={{position: 'absolute', left: 0, right: 0, bottom: 0, height: '34%', pointerEvents: 'none',
         background: 'linear-gradient(to top, rgba(42, 22, 12, 0.5) 0%, rgba(42, 22, 12, 0.14) 46%, rgba(42, 22, 12, 0) 100%)'}} />
     </AbsoluteFill>
-    {life && frame >= lead && <AgeMark life={life} stageStart={stageStart} frame={badgeFrame} fps={fps} width={width} height={height} />}
+    {life && ageLabel && frame >= lead && <AgeMark life={life} stageStart={stageStart} frame={badgeFrame} fps={fps} width={width} height={height} />}
+    {chip && frame >= lead && <DisclosureChip label={chip} width={width} height={height} />}
+    {textLayer && frame >= lead && <TextLayer text={textLayer} width={width} height={height} />}
+    {stateText && frame >= lead && <TextLayer text={stateText} width={width} height={height} top={textLayer ? height * 0.5 : height / 3} />}
   </AbsoluteFill>;
 };
