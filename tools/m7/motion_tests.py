@@ -167,6 +167,156 @@ def _actor_end_position(config: Mapping[str, Any]) -> list[float]:
     return [float(start[0]), 0.0, float(start[1])]
 
 
+def _numeric_list(value: Any, length: int) -> bool:
+    return (
+        isinstance(value, list)
+        and len(value) == length
+        and all(
+            isinstance(item, (int, float)) and not isinstance(item, bool)
+            for item in value
+        )
+    )
+
+
+def _shift_vec3(values: list[float], dx: float, dz: float) -> None:
+    values[0] = round(float(values[0]) + dx, 3)
+    values[2] = round(float(values[2]) + dz, 3)
+
+
+def _shift_vec2_xz(values: list[float], dx: float, dz: float) -> None:
+    values[0] = round(float(values[0]) + dx, 3)
+    values[1] = round(float(values[1]) + dz, 3)
+
+
+_SCENE_XYZ_KEYS = frozenset(
+    {"pos", "position", "center", "look_at", "min", "max"}
+)
+
+
+def _shift_scene_xz(node: Any, dx: float, dz: float) -> None:
+    """Move a set in XZ. Sizes, directions, and heights stay where they are."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key in _SCENE_XYZ_KEYS and _numeric_list(value, 3):
+                _shift_vec3(value, dx, dz)
+            elif key == "preferred_look_xz" and _numeric_list(value, 2):
+                _shift_vec2_xz(value, dx, dz)
+            elif key == "points" and isinstance(value, list):
+                for point in value:
+                    if _numeric_list(point, 2):
+                        _shift_vec2_xz(point, dx, dz)
+                    elif _numeric_list(point, 3):
+                        _shift_vec3(point, dx, dz)
+            elif (
+                key == "corridor_max_z"
+                and isinstance(value, (int, float))
+                and not isinstance(value, bool)
+            ):
+                node[key] = round(float(value) + dz, 3)
+            elif (
+                key == "x"
+                and "wall" in node
+                and isinstance(value, (int, float))
+                and not isinstance(value, bool)
+            ):
+                node[key] = round(float(value) + dx, 3)
+            else:
+                _shift_scene_xz(value, dx, dz)
+    elif isinstance(node, list):
+        for item in node:
+            _shift_scene_xz(item, dx, dz)
+
+
+def _shift_shot_xz(shot: dict[str, Any], dx: float, dz: float) -> None:
+    # Locked cameras reuse the same list for the shot block and its keyframes.
+    seen: set[int] = set()
+
+    def shift(value: Any) -> None:
+        if _numeric_list(value, 3) and id(value) not in seen:
+            seen.add(id(value))
+            _shift_vec3(value, dx, dz)
+
+    for camera in shot.get("cameras") or []:
+        if not isinstance(camera, dict):
+            continue
+        for key in ("pos", "pos_to", "look_at", "look_to"):
+            shift(camera.get(key))
+    plan = shot.get("camera")
+    if not isinstance(plan, dict):
+        return
+    for frame in plan.get("keyframes") or []:
+        if not isinstance(frame, dict):
+            continue
+        for key in ("pos", "look_at"):
+            shift(frame.get(key))
+
+
+def _mark_xz(actor: Mapping[str, Any] | None) -> tuple[float, float] | None:
+    if not isinstance(actor, Mapping):
+        return None
+    start = actor.get("start")
+    pos = start.get("pos") if isinstance(start, Mapping) else None
+    if isinstance(pos, (list, tuple)) and len(pos) >= 2:
+        return float(pos[0]), float(pos[1])
+    return None
+
+
+def _anchor_xz(
+    set_doc: Mapping[str, Any] | None, anchor_id: str
+) -> tuple[float, float] | None:
+    if not isinstance(set_doc, Mapping):
+        return None
+    anchors = set_doc.get("anchors")
+    anchor = anchors.get(anchor_id) if isinstance(anchors, Mapping) else None
+    pos = anchor.get("pos") if isinstance(anchor, Mapping) else None
+    if isinstance(pos, (list, tuple)) and len(pos) >= 3:
+        return float(pos[0]), float(pos[2])
+    return None
+
+
+def _plant_second_scene_on_feet(stage: dict[str, Any]) -> None:
+    """Slide the bay under Linlan so the cut keeps the same feet and pelvis.
+
+    The corridor plant is the body that has to continue. Moving her onto the
+    bay hero mark jumps both feet and the pelvis by that mark offset.
+    """
+    segments = stage.get("set_segments")
+    if not isinstance(segments, list):
+        return
+    bay = next(
+        (
+            item
+            for item in segments
+            if isinstance(item, dict) and item.get("scene_type") == "anomaly_bay"
+        ),
+        None,
+    )
+    if not isinstance(bay, dict):
+        return
+    actors = stage.get("actors")
+    linlan = actors.get("linlan") if isinstance(actors, Mapping) else None
+    continued = _mark_xz(linlan if isinstance(linlan, Mapping) else None)
+    hero = _anchor_xz(
+        bay.get("set") if isinstance(bay.get("set"), Mapping) else None,
+        "hero_activity",
+    )
+    if continued is None or hero is None:
+        return
+    dx = continued[0] - hero[0]
+    dz = continued[1] - hero[1]
+    if abs(dx) < 1e-9 and abs(dz) < 1e-9:
+        return
+    set_doc = bay.get("set")
+    if isinstance(set_doc, dict):
+        _shift_scene_xz(set_doc, dx, dz)
+    shots = stage.get("shots")
+    if not isinstance(shots, list):
+        return
+    for shot in shots:
+        if isinstance(shot, dict) and str(shot.get("id", "")).endswith("_second"):
+            _shift_shot_xz(shot, dx, dz)
+
+
 def _costume_id(actor_id: str) -> str:
     return f"{actor_id}_m7_primary_costume"
 
@@ -571,6 +721,7 @@ class MotionTestCompiler:
                 }
                 for segment in continuity["segments"]
             ]
+            _plant_second_scene_on_feet(stage)
         _lift_stage_exposure(stage)
         return {
             "version": 1,
@@ -1641,7 +1792,37 @@ def _measurement_text(test_dir: Path) -> str:
     return contact or stance
 
 
+def _existing_qc_rows(path: Path) -> dict[str, tuple[str, str]]:
+    rows: dict[str, tuple[str, str]] = {}
+    if not path.is_file():
+        return rows
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+        if len(cells) < 3 or cells[0] not in MOTION_TESTS:
+            continue
+        rows[cells[0]] = (cells[1], cells[2])
+    return rows
+
+
 def _write_motion_qc(output_root: Path, test_ids: Iterable[str]) -> Path:
+    root = Path(output_root)
+    path = root / "MOTION_QC.md"
+    rows = _existing_qc_rows(path)
+    for test_id in test_ids:
+        test_dir = root / test_id
+        report_path = test_dir / "qc_report.json"
+        status = "MISSING"
+        if report_path.is_file():
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            if isinstance(report, dict):
+                status = str(report.get("status") or "MISSING")
+        measurement = (
+            _measurement_text(test_dir) if test_dir.is_dir() else "not rendered"
+        )
+        rows[str(test_id)] = (status, measurement)
     lines = [
         "# Motion QC",
         "",
@@ -1652,22 +1833,39 @@ def _write_motion_qc(output_root: Path, test_ids: Iterable[str]) -> Path:
         "| Test | Status | Worst stance slide or contact |",
         "| --- | --- | --- |",
     ]
-    root = Path(output_root)
-    for test_id in test_ids:
-        test_dir = root / test_id
-        report_path = test_dir / "qc_report.json"
-        status = "MISSING"
-        if report_path.is_file():
-            report = json.loads(report_path.read_text(encoding="utf-8"))
-            if isinstance(report, dict):
-                status = str(report.get("status") or "MISSING")
-        measurement = _measurement_text(test_dir) if test_dir.is_dir() else "not rendered"
+    for test_id in TEST_IDS:
+        status, measurement = rows.get(test_id, ("MISSING", "not rendered"))
         lines.append(f"| {test_id} | {status} | {measurement} |")
     lines.append("")
-    path = root / "MOTION_QC.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines), encoding="utf-8")
     return path
+
+
+def _merge_motion_summary(path: Path, summary: dict[str, Any]) -> dict[str, Any]:
+    """Keep rows from tests this run did not render."""
+    existing: dict[str, dict[str, Any]] = {}
+    if path.is_file():
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            payload = {}
+        if isinstance(payload, dict):
+            for row in payload.get("tests") or []:
+                if isinstance(row, dict) and str(row.get("id")) in MOTION_TESTS:
+                    existing[str(row["id"])] = row
+    for row in summary.get("tests") or []:
+        if isinstance(row, dict) and str(row.get("id")) in MOTION_TESTS:
+            existing[str(row["id"])] = row
+    ordered = [existing[test_id] for test_id in TEST_IDS if test_id in existing]
+    summary["tests"] = ordered
+    if summary.get("status") != "COMPILED":
+        summary["status"] = (
+            "PASS"
+            if ordered and all(row.get("status") == "PASS" for row in ordered)
+            else "FAIL"
+        )
+    return summary
 
 
 def _render_stage_movie(
@@ -1887,17 +2085,6 @@ def _continuity_segment_stage(
         item["to"] = min(frames, event_end - global_start)
         adjusted_events.append(item)
     result["events"] = adjusted_events
-    if str(segment.get("scene_type")) == "anomaly_bay":
-        # Corridor coordinates put Linlan inside the bay core. Use the hero mark.
-        actors = result.get("actors")
-        if isinstance(actors, dict):
-            for actor in actors.values():
-                if not isinstance(actor, dict):
-                    continue
-                start = actor.get("start")
-                if isinstance(start, dict):
-                    start["pos"] = [0.0, 1.25]
-                    start["yaw_deg"] = 180.0
     result["title"] = (
         f"{stage.get('title', 'TEST_J')} · {segment.get('scene_type')}"
     )
@@ -2150,7 +2337,10 @@ def main(argv: list[str] | None = None) -> int:
         ),
         "tests": rows,
     }
-    _write_json(Path(args.output_root) / "motion_tests_summary.json", summary)
+    summary_path = Path(args.output_root) / "motion_tests_summary.json"
+    if not args.compile_only:
+        summary = _merge_motion_summary(summary_path, summary)
+    _write_json(summary_path, summary)
     if not args.compile_only:
         qc_path = _write_motion_qc(Path(args.output_root), ids)
         print(f"Wrote {qc_path}", flush=True)
