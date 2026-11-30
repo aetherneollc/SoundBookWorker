@@ -463,7 +463,8 @@ export const SoundBook = (props: SoundBookProps) => {
         prevShot?.story_motion_phase === 0 &&
         prevShot?.scene_number === shot.scene_number;
       const isPuppetStory = Boolean(motion && (shot.plate || motion.actors?.some(a => Boolean(a.rig))));
-      const lifeLead = shot.life ? (shotArrayIdx === 0 ? 0 : Math.min(Math.round(props.fps * 0.6), Math.max(0, shot.from - props.introFrames), Math.floor(shot.duration / 3))) : 0;
+      const lifeLead = !shot.life || shot.life.transition === 'cut' ? 0
+        : (shotArrayIdx === 0 ? 0 : Math.min(Math.round(props.fps * 0.6), Math.max(0, shot.from - props.introFrames), Math.floor(shot.duration / 3)));
       const storyLead = shot.life || shot.cartoon || !motion || isPhaseContinuation || isPuppetStory ? 0 : Math.min(6, shot.from);
       const overlap = shot.life ? lifeLead : storyLead;
       return <Sequence key={`${shot.index}-${shot.from}`} from={shot.from - overlap} durationInFrames={shot.duration + overlap}>
