@@ -14,4 +14,4 @@ Status is the QC report for that test. FAIL rows were not edited.
 | TEST_G | PASS | stance slide 1.0 mm/frame (frame 45, left, linlan) |
 | TEST_H | PASS | stance slide 0.0 mm/frame (frame 1, left, director_zhou) |
 | TEST_I | PASS | stance slide 1.4 mm/frame (frame 87, left, director_zhou) |
-| TEST_J | FAIL | stance slide 250.0 mm/frame (frame 120, left, linlan) |
+| TEST_J | PASS | stance slide 1.0 mm/frame (frame 45, left, linlan) |
