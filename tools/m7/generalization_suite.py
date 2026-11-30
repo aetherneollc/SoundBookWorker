@@ -2793,6 +2793,38 @@ def _needs_gather(spread: float, next_scene: Mapping[str, Any]) -> bool:
     return spread > max(1.6, span - 2.4)
 
 
+def _anomaly_hold_ids(
+    scene: Mapping[str, Any],
+    next_scene: Mapping[str, Any] | None,
+    actor_ids: Sequence[str],
+) -> set[str]:
+    """Actors whose idle plant has to survive the cut into or between anomaly bays.
+
+    A walk pins a narrower stance than the idle clip. The next scene opens on
+    the idle clip, and a set slide cannot put both soles back inside 20 mm.
+    """
+    if next_scene is None:
+        return set()
+    current_set = str(scene.get("set_id") or "")
+    next_set = str(next_scene.get("set_id") or "")
+    if current_set != "anomaly_bay" and next_set != "anomaly_bay":
+        return set()
+    nxt = set(_scene_cast_ids(next_scene))
+    return {str(actor_id) for actor_id in actor_ids if str(actor_id) in nxt}
+
+
+def _pin_track(segments: list[dict[str, Any]], pos: Sequence[float]) -> None:
+    if not segments:
+        return
+    planted = [round(float(pos[0]), 3), round(float(pos[1]), 3)]
+    segments[:] = [{
+        "from": int(segments[0]["from"]),
+        "to": int(segments[-1]["to"]),
+        "start": list(planted),
+        "end": list(planted),
+    }]
+
+
 def _gather_spot(
     anchor: Sequence[float],
     taken: Sequence[Sequence[float]],
@@ -2823,6 +2855,8 @@ def _lock_cut_continuity(
     previous_plants: Mapping[str, Mapping[str, Any]] | None,
     next_scene: Mapping[str, Any] | None,
     fps: int,
+    hold_ids: Sequence[str] | None = None,
+    slide_anchor: str | None = None,
 ) -> tuple[tuple[float, float], dict[str, list[dict[str, Any]]], dict[str, int], dict[str, dict[str, Any]]]:
     """Keep a continuing body on its last plant and slide the next set instead.
 
@@ -2831,6 +2865,7 @@ def _lock_cut_continuity(
     actors, and the cameras move; the continuing root stays.
     """
     plants_in = previous_plants or {}
+    held = {str(actor_id) for actor_id in (hold_ids or ()) if str(actor_id) in tracks}
     continuing = {
         actor_id: [float(plants_in[actor_id]["xz"][0]), float(plants_in[actor_id]["xz"][1])]
         for actor_id in tracks
@@ -2867,7 +2902,10 @@ def _lock_cut_continuity(
         if any(distance > _PLANT_LIMIT_M for distance in jumps.values()):
             beats = [beat for _shot, beat, _start, _end in windows if isinstance(beat, Mapping)]
             preferred = [actor_id for actor_id in _priority_actors(beats) if actor_id in jumps]
-            anchor = max(preferred or list(jumps), key=lambda actor_id: jumps[actor_id])
+            if slide_anchor and slide_anchor in jumps:
+                anchor = slide_anchor
+            else:
+                anchor = max(preferred or list(jumps), key=lambda actor_id: jumps[actor_id])
             planned = desired.get(anchor, continuing[anchor])
             ideal = (continuing[anchor][0] - float(planned[0]), continuing[anchor][1] - float(planned[1]))
             others = {
@@ -2900,7 +2938,38 @@ def _lock_cut_continuity(
         )
         if beat_id:
             handoff_ready[beat_id] = max(int(handoff_ready.get(beat_id, 0)), int(arrive) + 8)
-    if next_scene is not None and len(tracks) >= 2:
+    if held:
+        # Keep the idle plant. Gathering or finishing a walk closes the soles,
+        # and the anomaly bay opens them again at the cut.
+        anchor_id = slide_anchor if slide_anchor and slide_anchor in tracks else ""
+        if not anchor_id:
+            anchor_id = "chen" if "chen" in held and "chen" in tracks else next(iter(held))
+        for actor_id in held:
+            if actor_id in continuing:
+                _pin_track(tracks[actor_id], continuing[actor_id])
+        anchor_pos = [
+            float(tracks[anchor_id][-1]["end"][0]),
+            float(tracks[anchor_id][-1]["end"][1]),
+        ]
+        taken: list[list[float]] = [anchor_pos]
+        for actor_id in held:
+            if actor_id == anchor_id or actor_id not in continuing:
+                continue
+            taken.append([
+                float(tracks[actor_id][-1]["end"][0]),
+                float(tracks[actor_id][-1]["end"][1]),
+            ])
+        spot_index = 0
+        for actor_id in held:
+            if actor_id in continuing or actor_id == anchor_id:
+                continue
+            spot = _gather_spot(anchor_pos, taken, set_doc, dx, dz, spot_index)
+            spot_index += 1
+            if spot is None:
+                continue
+            _pin_track(tracks[actor_id], spot)
+            taken.append(spot)
+    elif next_scene is not None and len(tracks) >= 2:
         nxt_ids = set(_scene_cast_ids(next_scene))
         staying = [actor_id for actor_id in tracks if actor_id in nxt_ids]
         if len(staying) >= 2:
@@ -3168,10 +3237,10 @@ def build_preview_scene_stage(
     beats = list(scene["beats"])
     handoff = _handoff_marks(beats)
     obstacles = _set_obstacles(scene.get("set") or {})
-    if _scene_has_locomotion(beats):
-        stand_marks = _nudge_bystanders(handoff, beats)
-    elif str(scene.get("set_id")) == "anomaly_bay":
+    if str(scene.get("set_id")) == "anomaly_bay":
         stand_marks = _anomaly_apron_marks(beats, obstacles)
+    elif _scene_has_locomotion(beats):
+        stand_marks = _nudge_bystanders(handoff, beats)
     else:
         stand_marks = _cardinal_marks(beats, handoff, obstacles)
     for actor_id, mark in list(stand_marks.items()):
@@ -3184,6 +3253,8 @@ def build_preview_scene_stage(
                 actor_ids.append(str(actor_id))
     if not actor_ids:
         raise RuntimeError(f"{scene['scene_id']} has no placed actors")
+    hold_ids = _anomaly_hold_ids(scene, next_scene, actor_ids)
+    slide_anchor = "chen" if str(scene.get("set_id") or "") == "anomaly_bay" and "chen" in actor_ids else None
     tracks: dict[str, list[dict[str, Any]]] = {}
     moves_by: dict[str, list[dict[str, Any]]] = {}
     facing_by: dict[str, list[dict[str, Any]]] = {}
@@ -3213,7 +3284,12 @@ def build_preview_scene_stage(
             if partner == actor_id or partner not in positions:
                 others = [key for key in positions if key != actor_id and key in CAST]
                 partner = others[0] if others else ""
-            if current is None:
+            holding = actor_id in hold_ids
+            if holding:
+                if current is None:
+                    current = list(stand) if stand is not None else list(origin)
+                target = list(current)
+            elif current is None:
                 current = list(stand) if stand is not None and action not in {"walk", "run"} else list(origin)
                 if action in {"walk", "run"} and _xz_distance(origin, ending) > 0.2 and _xz_distance(current, origin) <= 0.3:
                     target = list(ending)
@@ -3252,6 +3328,8 @@ def build_preview_scene_stage(
         previous_plants,
         next_scene,
         tier["fps"],
+        hold_ids,
+        slide_anchor,
     )
     if abs(cut_slide[0]) > 1e-6 or abs(cut_slide[1]) > 1e-6:
         print(

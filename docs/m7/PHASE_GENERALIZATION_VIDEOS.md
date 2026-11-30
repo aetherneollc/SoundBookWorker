@@ -1,6 +1,6 @@
 # M7 generalization videos
 
-Five STANDARD films were rendered after every actor received the motion-test persona and a foot-locked `performance_plan`. Scene cuts keep a continuing body on the previous plant and slide the next set under those feet. Three joined files are **QC PASS**. Two are **QC FAIL**.
+Five STANDARD films were rendered after every actor received the motion-test persona and a foot-locked `performance_plan`. Scene cuts keep a continuing body on the previous plant and slide the next set under those feet. All five joined files are **QC PASS**.
 
 Command:
 
@@ -17,8 +17,8 @@ Probe numbers are from the finished MP4s. QC status is the worst of the per-scen
 | `outputs/generalization/scifi_new_60s/scifi_new_60s.mp4` | `cinematic_scifi` | 60.0 s | 1280×720 | 24 | 19,063,383 | **PASS** | 0.0020 m/frame, 梅航 left, frame 1230 |
 | `outputs/generalization/urban_60s/urban_60s.mp4` | `stylized_urban` | 60.0 s | 1280×720 | 24 | 17,825,710 | **PASS** | 0.0010 m/frame, 郝川 left, frame 742 |
 | `outputs/generalization/historical_60s/historical_60s.mp4` | `stylized_historical` | 60.0 s | 1280×720 | 24 | 15,127,920 | **PASS** | 0.0141 m/frame, 沈无忌 left, frame 720 |
-| `outputs/generalization/scifi_remake_3m/scifi_remake_3m.mp4` | `cinematic_scifi` | 180.0 s | 1280×720 | 24 | 53,781,437 | **FAIL** | 0.1834 m/frame, 陈工 right, frame 3240 |
-| `outputs/generalization/full_episode_10m/full_episode_10m.mp4` | `cinematic_scifi` | 600.0 s | 1280×720 | 24 | 173,508,136 | **FAIL** | 0.5123 m/frame, 陈工 left, frame 9600 |
+| `outputs/generalization/scifi_remake_3m/scifi_remake_3m.mp4` | `cinematic_scifi` | 180.0 s | 1280×720 | 24 | 55,159,403 | **PASS** | 0.0063 m/frame, 周主任 left, frame 2160 |
+| `outputs/generalization/full_episode_10m/full_episode_10m.mp4` | `cinematic_scifi` | 600.0 s | 1280×720 | 24 | 187,703,697 | **PASS** | 0.0016 m/frame, 林岚 right, frame 7200 |
 
 Each file has an audio stream. The mux log for each take says 1 content track. That track is the suite room-tone loop. There is no spoken dialogue. Chinese captions from the suite beats are burned into the picture.
 
@@ -33,6 +33,7 @@ The previous STANDARD files failed `cinematic_stance_slide` inside scenes, up to
 - Facing is a fixed yaw. Tracking a moving partner was turning the body and stepping the soles to a new plant.
 - After a walk, if the idle plant is the same width as the walk plant, the next scene yaws and slides that one actor so both soles land on the previous feet. 沈无忌's cut in `historical_60s` is that case: 0.0141 m/frame, inside the 20 mm gate.
 - The med-lab handoff scenes still stand the giver and receiver 0.90 m apart before the prop moves. `full_episode_10m` scene 2 (`med_lab`, `diagnostic_wafer_s02`) is **QC PASS**, so the 15 mm cinematic hand check passed. `scifi_remake_3m` scene 2 (`spare_module`) is **QC PASS** as well.
+- A continuing actor who enters an anomaly bay, or who stays for the next anomaly-bay scene, is held on the idle plant. The walk that used to finish those scenes pinned a narrower stance (about 0.29–0.44 m) than the idle clip (about 0.625 m). One yaw and a root slide cannot put both soles inside 20 mm, so those walks are not taken. The bay slides under 陈工's plant, onto the apron in front of the core, and 林岚 stands beside him where the camera can see him.
 - `scifi_remake_3m` scene 4 (`anomaly_bay`) is **QC PASS**, including `subject_framing`. Both actors stay in frame in that film.
 
 Personas without an approved GLB still use an approved body. 诺拉 and 伊沃 use linlan. 郝川 uses chen. 沈无忌 uses director_zhou. 阿雅 uses linlan.
@@ -69,15 +70,13 @@ Joined `cinematic_stance_slide` passed. The largest planted step is **0.0010 m/f
 
 Joined `cinematic_stance_slide` passed. The largest planted step is **0.0141 m/frame** (14.1 mm), 沈无忌's left foot at frame 720, the cut into the second ruins scene. That is inside the 20 mm gate. The bronze seal is in scene 2, and that scene report is PASS.
 
-### `scifi_remake_3m` — FAIL
+### `scifi_remake_3m` — PASS
 
-180.0 s, four scenes. Every scene report is **PASS**. The joined file is **FAIL**.
+180.0 s, four scenes. Every scene report is **PASS**. The joined file is **PASS**.
 
-The only failing check is `cinematic_stance_slide` at frame 3240, the cut from the command deck into the anomaly bay. 陈工's right foot moves **0.1834 m/frame** and his left foot moves 0.1068 m/frame. He walked on the deck, the idle that follows closes his stance, and the bay opens on the wider idle plant. A single yaw and root slide cannot put both soles inside 20 mm.
+Joined `cinematic_stance_slide` passed. The largest planted step is **0.0063 m/frame**, 周主任's left foot at frame 2160. That sample spans the med-lab scene, which he sits out (1081 frames). Consecutive frames move at most 0.0010 m. 陈工 does not walk on the command deck, so the idle plant is still there at the cut. At frame 3240 both of his soles move **0.0000 m** and his pelvis moves 0.0130 m. The anomaly bay is slid under that plant. Both actors stay in frame on the apron. The spare-module handoff scene passed.
 
-`subject_framing` passed on the anomaly-bay scene. Both actors stay in frame there. The spare-module handoff scene passed.
-
-### `full_episode_10m` — FAIL
+### `full_episode_10m` — PASS
 
 600.0 s, six scene checkpoints, one joined MP4.
 
@@ -87,16 +86,14 @@ The only failing check is `cinematic_stance_slide` at frame 3240, the cut from t
 | `ep_m_*` | med_lab | 100.0 | **PASS** |
 | `ep_k_*` | command_deck | 100.0 | **PASS** |
 | `ep_r_*` | corridor | 100.0 | **PASS** |
-| `ep_b_*` | anomaly_bay | 100.0 | **FAIL** |
+| `ep_b_*` | anomaly_bay | 100.0 | **PASS** |
 | `ep_a_*` | anomaly_bay | 100.0 | **PASS** |
 
 - `diagnostic_wafer_s02` is in the med-lab scene. That scene report is **PASS**, so the 15 mm hand check passed.
-- The joined stance check's largest sample is **0.5123 m/frame**, 陈工's left foot at frame 9600. That frame is the cut from the corridor run into the anomaly bay. The same check also fails at frame 12000, the cut between the two anomaly-bay scenes. After the run, the stance closes; the next scene opens on the idle stride.
-- Scene 5 `subject_framing` fails. 陈工 is occluded in the opening of that bay (dynamic occlusion from frame 9630, and the subject-occluded samples that follow). The remake bay did not have this failure.
-- The joined file has a 1.25 s freeze warning. That warning is not what sets the status to FAIL.
+- The joined stance check's largest sample is **0.0016 m/frame**, 林岚's right foot at frame 7200. That sample spans the command-deck scene, where she is not on screen (2401 frames). Consecutive frames move at most 0.0010 m. At frame 9600, the cut into the first anomaly bay, 陈工's soles move **0.0000 m** and his pelvis moves 0.0042 m. The same is true at frame 12000, the cut between the two anomaly-bay scenes. He stays on the idle plant. The bay slides under him, and 林岚 stands on the apron beside him.
+- Scene 5 `subject_framing` passed. 陈工 is not occluded in that bay.
+- The joined report has no warnings.
 
 ## What this does not claim
 
-`scifi_new_60s`, `urban_60s`, and `historical_60s` passed `qc_delivered.json`. Their worst planted steps are 0.0020, 0.0010, and 0.0141 m/frame.
-
-`scifi_remake_3m` and `full_episode_10m` did not pass. Their worst planted steps are 0.1834 m/frame and 0.5123 m/frame. Both are cuts after a walk, where the closed post-walk stance and the next scene's idle stride are different shapes.
+All five films passed `qc_delivered.json`. Their worst planted steps are 0.0020, 0.0010, 0.0141, 0.0063, and 0.0016 m/frame.
