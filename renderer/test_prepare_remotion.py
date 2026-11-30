@@ -179,5 +179,82 @@ class PrepareRemotionTests(unittest.TestCase):
         self.assertTrue(_skip_cutout({'file': 'a.png', 'rover': {'action': 'idle'}}))
 
 
+    def test_life_cut_overlay_survives_and_after_src_is_filled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root / 'life.png'
+            after = root / 'after.png'
+            image.write_bytes(b'\x89PNG\r\n\x1a\nlife')
+            after.write_bytes(b'\x89PNG\r\n\x1a\nafter')
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'version': 1, 'variant': 'life', 'fps': 24,
+                'episode_number': 1, 'episode_title': '座位', 'language': 'zh',
+                'shots': [
+                    {'file': str(image), 'duration': 4, 'life': {
+                        'age_label': '', 'stage_index': 0, 'motion': 'cut', 'shot_kind': 'diagram',
+                        'disclosure': 'illustrative', 'text_layer': '100 个座位 / 102 份预订',
+                        'state_before': 'open', 'state_after': 'booked', 'after_file': str(after),
+                    }},
+                    {'file': str(image), 'duration': 4, 'life': {
+                        'age_label': '18岁', 'stage_index': 1, 'motion': 'state',
+                        'after_src': 'media/kept.png', 'after_file': str(after),
+                    }},
+                ],
+            }, ensure_ascii=False), encoding='utf-8')
+            output = root / 'props.json'
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                prepare(manifest, output)
+                props = json.loads(output.read_text(encoding='utf-8'))
+                after_copied = (root / 'public' / 'media' / 'after.png').is_file()
+            finally:
+                os.chdir(previous)
+
+        life = props['shots'][0]['life']
+        self.assertEqual(life['motion'], 'cut')
+        self.assertEqual(life['text_layer'], '100 个座位 / 102 份预订')
+        self.assertEqual(life['disclosure'], 'illustrative')
+        self.assertEqual(life['age_label'], '')
+        self.assertEqual(life['shot_kind'], 'diagram')
+        self.assertEqual(life['state_before'], 'open')
+        self.assertEqual(life['state_after'], 'booked')
+        self.assertEqual(life['after_src'], 'media/after.png')
+        self.assertEqual(life['after_file'], str(after))
+        self.assertTrue(after_copied)
+        kept = props['shots'][1]['life']
+        self.assertEqual(kept['after_src'], 'media/kept.png')
+        self.assertEqual(kept['age_label'], '18岁')
+
+    def test_life_skip_intro_yields_zero_intro_frames(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root / 'life.png'
+            image.write_bytes(b'\x89PNG\r\n\x1a\nlife')
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'version': 1, 'variant': 'life', 'fps': 24, 'skip_intro': True,
+                'episode_number': 1, 'episode_title': '30岁失业程序员的一生', 'language': 'zh',
+                'shots': [
+                    {'file': str(image), 'duration': 4, 'life': {'age_label': '0岁', 'stage_index': 0, 'mood': 'warm'}},
+                ],
+            }, ensure_ascii=False), encoding='utf-8')
+            output = root / 'props.json'
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                prepare(manifest, output)
+                props = json.loads(output.read_text(encoding='utf-8'))
+            finally:
+                os.chdir(previous)
+
+        self.assertEqual(props['variant'], 'life')
+        self.assertEqual(props['introFrames'], 0)
+        self.assertEqual(props['shots'][0]['from'], 0)
+        self.assertEqual(props['shots'][0]['life']['age_label'], '0岁')
+        self.assertEqual(props['ctaFrames'], 0)
+
+
 if __name__ == '__main__':
     unittest.main()

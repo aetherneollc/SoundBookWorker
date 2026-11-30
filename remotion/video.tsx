@@ -379,13 +379,18 @@ const CaptionLayer = ({captions, shots, width, height, variant}: {captions: Capt
     const fadeOutStart = Math.max(cue.from, cue.to - fadeOutFrames);
     const fadeOut = interpolate(frame, [fadeOutStart, Math.max(fadeOutStart + 1, cue.to)], [1, 0], {easing: Easing.in(Easing.cubic), ...clamp});
     const reveal = fadeIn * fadeOut;
-    return <div style={{position: 'absolute', left: width * .12, right: width * .12, bottom: height * .05,
+    const vertical = height > width;
+    const inset = vertical ? width * 0.08 : width * 0.12;
+    const bottomInset = vertical ? height * 0.18 : height * 0.05;
+    const fontSize = vertical ? Math.max(18, Math.round(height * 0.028)) : Math.max(24, Math.round(height * 0.034));
+    return <div style={{position: 'absolute', left: inset, right: inset, bottom: bottomInset,
       padding: '15px 34px', borderRadius: 999, background: 'rgba(48, 28, 16, 0.66)',
       border: '1px solid rgba(255, 236, 214, 0.16)', boxShadow: '0 10px 30px rgba(20, 10, 4, 0.22)',
       color: '#fff8ef', fontFamily: '"Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", sans-serif',
-      fontSize: Math.max(24, Math.round(height * 0.034)), fontWeight: 700, textAlign: 'center', lineHeight: 1.5,
+      fontSize, fontWeight: 700, textAlign: 'center', lineHeight: 1.5,
       letterSpacing: 0.4, textShadow: '0 1px 2px rgba(0,0,0,0.35)',
-      transform: `translateY(${(1 - reveal) * 10}px)`, opacity: reveal}}>{cue.text}</div>;
+      transform: `translateY(${(1 - reveal) * 10}px)`, opacity: reveal,
+      display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden'}}>{cue.text}</div>;
   }
   const reveal = spring({fps, frame: frame-cue.from, config: {damping: 20, stiffness: 200}});
   const storyPuppet = shots.some(shot => {
