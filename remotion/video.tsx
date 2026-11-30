@@ -27,7 +27,7 @@ type Card = {name: string; tagline?: string; url?: string; qr?: string; detail?:
 export type SoundBookProps = {width: number; height: number; fps: number; durationInFrames: number;
   introFrames: number; shots: Shot[]; audio: Track[]; captions: Caption[]; speech: Speech[];
   episodeNumber: number; title: string; language: string; cta: Card | null;
-  ctaFrom: number; ctaFrames: number; robotRig?: RobotRig | null; variant?: string};
+  ctaFrom: number; ctaFrames: number; robotRig?: RobotRig | null; variant?: string; lifeCut?: 'short' | 'long'};
 
 const font = '"Noto Sans CJK SC", "Noto Sans", sans-serif';
 const clamp = {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'} as const;
@@ -368,11 +368,17 @@ const MotionShot = ({shot, width, height, speech, robotRig}: {shot: Shot; width:
   </AbsoluteFill>;
 };
 
-const CaptionLayer = ({captions, shots, width, height, variant}: {captions: Caption[]; shots: Shot[]; width: number; height: number; variant?: string}) => {
+const CaptionLayer = ({captions, shots, width, height, variant, portraitEditorial}: {captions: Caption[]; shots: Shot[];
+  width: number; height: number; variant?: string; portraitEditorial: boolean}) => {
   const frame = useCurrentFrame(), {fps} = useVideoConfig();
   const cue = captions.find(c => frame >= c.from && frame < c.to);
   if (!cue) return null;
   if (variant === 'life') {
+    if (portraitEditorial) return <div style={{position: 'absolute', left: width * .073, right: width * .19, bottom: height * .235,
+      color: '#fffdf7', fontFamily: font, fontSize: Math.round(width * .048), lineHeight: 1.26,
+      fontWeight: 750, textAlign: 'center', textWrap: 'balance', overflowWrap: 'anywhere',
+      textShadow: '0 2px 3px #0b1428, 0 3px 8px #0b1428, 0 0 1px #0b1428', WebkitTextStroke: '1px #1118277a',
+      paintOrder: 'stroke fill', pointerEvents: 'none'}}>{cue.text}</div>;
     const fadeInFrames = Math.max(1, Math.round(fps * 0.35));
     const fadeOutFrames = Math.round(fps * 0.25);
     const fadeIn = interpolate(frame - cue.from, [0, fadeInFrames], [0, 1], {easing: Easing.out(Easing.cubic), ...clamp});
@@ -450,6 +456,7 @@ const EndCard = ({card, frames, variant}: {card: Card; frames: number; variant?:
 
 export const SoundBook = (props: SoundBookProps) => {
   const frame = useCurrentFrame();
+  const portraitEditorial = props.variant === 'life' && props.lifeCut === 'short' && props.height > props.width;
   return <AbsoluteFill style={{background: props.variant === 'life' ? '#24160f' : '#07101f'}}>
     {props.introFrames > 0 && <Sequence from={0} durationInFrames={props.introFrames}><Intro props={props} /></Sequence>}
     {props.shots.map((shot, shotArrayIdx) => {
@@ -463,12 +470,14 @@ export const SoundBook = (props: SoundBookProps) => {
         prevShot?.story_motion_phase === 0 &&
         prevShot?.scene_number === shot.scene_number;
       const isPuppetStory = Boolean(motion && (shot.plate || motion.actors?.some(a => Boolean(a.rig))));
-      const lifeLead = !shot.life || shot.life.transition === 'cut' ? 0
-        : (shotArrayIdx === 0 ? 0 : Math.min(Math.round(props.fps * 0.6), Math.max(0, shot.from - props.introFrames), Math.floor(shot.duration / 3)));
+      const lifeLead = !shot.life || shotArrayIdx === 0 || shot.life.transition === 'cut'
+        || (portraitEditorial && shot.life.transition !== 'dissolve') ? 0
+        : Math.min(Math.round(props.fps * (portraitEditorial ? .19 : .6)), Math.max(0, shot.from - props.introFrames), Math.floor(shot.duration / 3));
       const storyLead = shot.life || shot.cartoon || !motion || isPhaseContinuation || isPuppetStory ? 0 : Math.min(6, shot.from);
       const overlap = shot.life ? lifeLead : storyLead;
       return <Sequence key={`${shot.index}-${shot.from}`} from={shot.from - overlap} durationInFrames={shot.duration + overlap}>
-        {shot.life ? <LifeShot shot={shot} prevShot={prevShot} lead={lifeLead} width={props.width} height={props.height} />
+        {shot.life ? <LifeShot shot={shot} prevShot={prevShot} lead={lifeLead} width={props.width} height={props.height}
+          language={props.language} editorial={portraitEditorial} />
           : shot.cartoon ? <CartoonShot shot={{...shot, cartoon: shot.cartoon}} width={props.width} height={props.height} speech={props.speech || []} robotRig={props.robotRig} />
           : motion ? <StoryShot shot={{...shot, story_motion: motion}} prevShot={prevShot && prevShot.story_motion ? {...prevShot, story_motion: prevShot.story_motion} : undefined} nextShot={nextShot && nextShot.story_motion ? {...nextShot, story_motion: nextShot.story_motion} : undefined} lead={storyLead} width={props.width} height={props.height} speech={props.speech || []} robotRig={props.robotRig} />
           : shot.stage ? <StageShot shot={shot} width={props.width} height={props.height} speech={props.speech || []} robotRig={props.robotRig} />
@@ -478,7 +487,8 @@ export const SoundBook = (props: SoundBookProps) => {
     {props.cta && props.ctaFrames > 0 && <Sequence from={props.ctaFrom} durationInFrames={props.ctaFrames}>
       <EndCard card={props.cta} frames={props.ctaFrames} variant={props.variant} />
     </Sequence>}
-    <CaptionLayer captions={props.captions} shots={props.shots} width={props.width} height={props.height} variant={props.variant} />
+    <CaptionLayer captions={props.captions} shots={props.shots} width={props.width} height={props.height} variant={props.variant}
+      portraitEditorial={portraitEditorial} />
     {props.audio.map((track, i) => {
       const fadeIn = track.fade_in ?? 0;
       const fadeOut = track.fade_out ?? 0;

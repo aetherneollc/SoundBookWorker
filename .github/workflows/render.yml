@@ -406,6 +406,9 @@ jobs:
       - name: Render MP4 with Remotion
         if: ${{ steps.renderer.outputs.mode == 'remotion' }}
         run: npm run render
+      - name: Verify encoded FromArt portrait
+        if: ${{ steps.renderer.outputs.mode == 'remotion' }}
+        run: python tools/qc_fromart_portrait.py manifest.json output.mp4
       - name: Upload result
         if: ${{ !inputs.qa_mode }}
         env:

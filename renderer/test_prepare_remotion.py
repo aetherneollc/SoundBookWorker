@@ -5,7 +5,10 @@ import unittest
 import wave
 from pathlib import Path
 
+from PIL import Image
+
 from renderer.layer_shots import _skip_cutout
+from renderer.life_framing import inspect_life_plate
 from renderer.prepare_remotion import ensure_stage_contract, prepare
 
 
@@ -254,6 +257,80 @@ class PrepareRemotionTests(unittest.TestCase):
         self.assertEqual(props['shots'][0]['from'], 0)
         self.assertEqual(props['shots'][0]['life']['age_label'], '0岁')
         self.assertEqual(props['ctaFrames'], 0)
+
+    def test_portrait_life_aligns_detected_matte_across_both_states(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            before = root / 'before.png'
+            after = root / 'after.png'
+            with Image.new('RGB', (360, 640)) as plate:
+                plate.paste('#ad5334', (30, 205, 330, 435))
+                plate.save(before)
+            with Image.new('RGBA', (360, 640), (100, 90, 80, 0)) as plate:
+                plate.paste('#43af84', (32, 206, 329, 433))
+                plate.save(after)
+
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'version': 1, 'variant': 'life', 'width': 1080, 'height': 1920,
+                'fromart_export': {'cut': 'short'}, 'skip_intro': True,
+                'shots': [{'file': str(before), 'duration': 2, 'life': {
+                    'motion': 'state', 'after_file': str(after), 'focus_x': .37, 'framing': 'close',
+                }}],
+            }), encoding='utf-8')
+            output = root / 'props.json'
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                prepare(manifest, output)
+                props = json.loads(output.read_text(encoding='utf-8'))
+            finally:
+                os.chdir(previous)
+
+        self.assertEqual((props['width'], props['height'], props['lifeCut']), (1080, 1920, 'short'))
+        life = props['shots'][0]['life']
+        self.assertEqual(life['plate'], life['after_plate'])
+        self.assertGreaterEqual(life['plate']['left'], 32)
+        self.assertGreaterEqual(life['plate']['top'], 206)
+        self.assertLessEqual(life['plate']['right'], 329)
+        self.assertLessEqual(life['plate']['bottom'], 433)
+        self.assertEqual(life['focus_x'], .37)
+        self.assertEqual(life['framing'], 'close')
+
+    def test_dark_scene_with_no_hard_matte_keeps_its_framing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            picture = Path(tmp) / 'scene.png'
+            with Image.new('RGB', (320, 560)) as plate:
+                for x in range(320):
+                    shade = min(64, x // 4)
+                    plate.paste((shade, shade, shade + 6), (x, 0, x + 1, 560))
+                plate.paste('#766958', (4, 180, 48, 280))
+                plate.save(picture)
+            framing = inspect_life_plate(picture)
+
+        self.assertEqual(framing, dict(width=320, height=560, left=0, top=0, right=320, bottom=560))
+
+    def test_portrait_life_rejects_missing_declared_after_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            before = root / 'before.png'
+            with Image.new('RGB', (360, 640), '#ad5334') as plate:
+                plate.save(before)
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'version': 1, 'variant': 'life', 'width': 1080, 'height': 1920,
+                'fromart_export': {'cut': 'short'}, 'skip_intro': True,
+                'shots': [{'file': str(before), 'duration': 2, 'life': {
+                    'motion': 'state', 'after_key': 'missing-after.png',
+                }}],
+            }), encoding='utf-8')
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                with self.assertRaisesRegex(ValueError, 'Portrait Life shot 1 has no readable after-state image'):
+                    prepare(manifest, root / 'props.json')
+            finally:
+                os.chdir(previous)
 
 
 if __name__ == '__main__':
