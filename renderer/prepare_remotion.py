@@ -5,6 +5,7 @@ import json, math, os, re, shutil, subprocess, sys
 from pathlib import Path
 try:
     from calibrate_plate import calibrate_plate_file
+    from life_framing import align_life_plate_pair, inspect_life_plate
     from render import media_duration, subtitle_chunks, write_intro_chime
     from rig_characters import resolve_slot_view_angle, rig_character_master
     from voice_cues import speech_cues
@@ -14,6 +15,7 @@ try:
     )
 except ImportError:  # ``python -m unittest`` imports this file as part of the package.
     from renderer.calibrate_plate import calibrate_plate_file
+    from renderer.life_framing import align_life_plate_pair, inspect_life_plate
     from renderer.render import media_duration, subtitle_chunks, write_intro_chime
     from renderer.rig_characters import resolve_slot_view_angle, rig_character_master
     from renderer.voice_cues import speech_cues
@@ -217,6 +219,15 @@ def prepare(manifest: Path, output: Path) -> None:
     side_rig_json_cache: dict[str, str] = {}
     robot_rig_cache: dict[str, dict] = {}
     plate_metrics_cache: dict[str, dict] = {}
+    life_plates: dict[Path, dict[str, int] | None] = {}
+    life_cut = (doc.get('fromart_export') or {}).get('cut') if isinstance(doc.get('fromart_export'), dict) else None
+
+    def life_plate(media_path: str) -> dict[str, int] | None:
+        path = Path(media_path).resolve()
+        if path not in life_plates:
+            life_plates[path] = inspect_life_plate(path)
+        return life_plates[path]
+
     rig_cache_root = Path(os.environ.get('SOUNDBOOK_RIG_CACHE', 'media/rigs'))
     char_by_id: dict[str, dict] = {}
     char_by_name: dict[str, dict] = {}
@@ -436,10 +447,22 @@ def prepare(manifest: Path, output: Path) -> None:
                 life_meta['is_stage_start'] = i == 0 or stage_index != prev_stage_index
             prev_stage_index = stage_index
             # motion=state reads after_src. Copy after_file only when the public path is not already set.
-            if not life_meta.get('after_src'):
-                after_file = life_meta.get('after_file')
-                if after_file and Path(str(after_file)).is_file():
-                    life_meta['after_src'] = source({'file': str(after_file)}, public)
+            after_file = life_meta.get('after_file')
+            if not life_meta.get('after_src') and after_file and Path(str(after_file)).is_file():
+                life_meta['after_src'] = source({'file': str(after_file)}, public)
+            if height > width:
+                before_plate = life_plate(str(Path('public') / src)) if src else None
+                after_plate = life_plate(str(Path('public') / life_meta['after_src'])) if life_meta.get('after_src') else None
+                if life_cut == 'short' and not before_plate:
+                    raise ValueError(f'Portrait Life shot {i + 1} has no readable source image')
+                if life_cut == 'short' and (life_meta.get('after_key') or life_meta.get('after_src')) and not after_plate:
+                    raise ValueError(f'Portrait Life shot {i + 1} has no readable after-state image')
+                if before_plate and after_plate and life_meta.get('motion') == 'state':
+                    before_plate, after_plate = align_life_plate_pair(before_plate, after_plate)
+                if before_plate:
+                    life_meta['plate'] = before_plate
+                if after_plate:
+                    life_meta['after_plate'] = after_plate
             prepared['life'] = life_meta
         timeline.append(prepared)
         cursor_frame += duration_frames
@@ -489,6 +512,8 @@ def prepare(manifest: Path, output: Path) -> None:
              **({'robotRig': global_robot_rig} if global_robot_rig else {})}
     if doc.get('variant'):
         props['variant'] = str(doc['variant'])
+    if doc.get('variant') == 'life' and life_cut in ('short', 'long'):
+        props['lifeCut'] = life_cut
     output.write_text(json.dumps(props, ensure_ascii=False), encoding='utf-8')
     print(f"Prepared {len(timeline)} shots, {len(audio)} audio tracks, {len(captions)} captions, {props['durationInFrames']} frames")
 
