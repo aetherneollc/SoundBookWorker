@@ -916,6 +916,15 @@ _BODY_FALLBACK = {
     "director_zhou": "director_zhou",
     "dr_su": "dr_su",
 }
+# Same idle styles the motion tests pin to. The body id is the persona that exists on disk.
+_IDLE_STYLE = {
+    "linlan": "alert_idle",
+    "chen": "professional_idle",
+    "director_zhou": "professional_idle",
+    "dr_su": "conversation_idle",
+}
+_PLANT_LIMIT_M = 0.020
+_PERFORMANCE: Any | None = None
 PROOFS: tuple[dict[str, str], ...] = (
     {
         "png": "proof_urban_office.png",
@@ -1804,8 +1813,10 @@ def _travel_target(
     if action in {"walk", "run"} and _xz_distance(origin, ending) > 0.2:
         if _xz_distance(current, origin) <= 0.3:
             return [float(ending[0]), float(ending[1])]
+        # Already at the destination. Walking back to the origin and home
+        # again closes the stance, and the next scene opens it.
         if _xz_distance(current, ending) <= 0.3:
-            return [float(origin[0]), float(origin[1])]
+            return [float(current[0]), float(current[1])]
         return [float(ending[0]), float(ending[1])]
     if _xz_distance(current, origin) > 0.2:
         return [float(origin[0]), float(origin[1])]
@@ -2158,6 +2169,7 @@ def _build_story_props(
     fps: int,
     total_frames: int,
     scene_number: int,
+    handoff_ready: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
     from renderer.m7.performance_director import PerformanceDirector
 
@@ -2179,6 +2191,11 @@ def _build_story_props(
         if event == "handoff" and speaker and listener:
             duration = min(int(round(4.8 * fps)), max(48, (end - start) - int(0.5 * fps)))
             begin = start + int(round(0.6 * fps))
+            ready = int((handoff_ready or {}).get(str(beat.get("beat_id") or ""), 0) or 0)
+            if ready > begin:
+                begin = ready
+            if begin + duration > end:
+                duration = max(48, end - begin)
             if begin + duration > end:
                 begin = max(start, end - duration)
             planned = director.build_handoff_timeline(
@@ -2237,7 +2254,894 @@ def _build_story_props(
     return props
 
 
-def build_preview_scene_stage(compiled: Mapping[str, Any], scene: Mapping[str, Any]) -> dict[str, Any]:
+def _performance_director() -> Any:
+    global _PERFORMANCE
+    if _PERFORMANCE is None:
+        from renderer.m7.performance_director import PerformanceDirector
+
+        _PERFORMANCE = PerformanceDirector(fps=FPS)
+    return _PERFORMANCE
+
+
+def _persona_key(actor_id: str) -> str:
+    return _BODY_FALLBACK.get(actor_id, "linlan")
+
+
+def _intent_for(
+    actor_id: str,
+    windows: Sequence[tuple[Any, Mapping[str, Any] | None, int, int]],
+) -> tuple[str, str, str, str | None]:
+    """Standing dialogue intent. Action verbs change the plant and jump the cut.
+
+    Foot lock still comes from the plan's locomotion block. The prop timeline,
+    not this verb, owns the handoff.
+    """
+    partner = ""
+    prop_id = ""
+    spoke = False
+    heard = False
+    for _shot, beat, _start, _end in windows:
+        if not isinstance(beat, Mapping):
+            continue
+        positions = beat.get("actor_positions") or {}
+        if actor_id not in positions:
+            continue
+        speaker = str(beat.get("speaker") or "")
+        listener = str(beat.get("listener") or "")
+        event = beat.get("prop_event") if isinstance(beat.get("prop_event"), Mapping) else {}
+        named = str((event or {}).get("prop_id") or "")
+        if named:
+            prop_id = named
+        if speaker == actor_id:
+            spoke = True
+            partner = listener or partner
+        elif listener == actor_id:
+            heard = True
+            partner = speaker or partner
+    if spoke:
+        return "dialogue_speak", partner, prop_id, "speaker"
+    if heard or partner:
+        return "dialogue_listen", partner, prop_id, None
+    return "idle_observe", partner, prop_id, None
+
+
+def _foot_locked_plan(
+    actor_id: str,
+    windows: Sequence[tuple[Any, Mapping[str, Any] | None, int, int]],
+    *,
+    duration_s: float,
+    scene_id: str,
+    shot_id: str,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The motion-test contract: a real persona plus trajectory foot lock.
+
+    Character3D only builds the performance rig when `persona` or
+    `performance_plan` is present. Without that rig the stance pin never runs.
+    """
+    director = _performance_director()
+    key = _persona_key(actor_id)
+    defaults = director.persona_defaults(key)
+    intent, partner, prop_id, role = _intent_for(actor_id, windows)
+    plan = director.plan(
+        actor_id,
+        intent,
+        persona_id=key,
+        duration_s=max(0.75, float(duration_s)),
+        target_id=prop_id or partner or "scene_focus",
+        partner_id=partner or None,
+        prop_id=prop_id or None,
+        shot_id=shot_id or "master",
+        scene_id=scene_id or "scene",
+        intensity=0.75,
+        role=role,
+    )
+    plan["locomotion"] = {
+        "translation_source": "trajectory",
+        "foot_lock": True,
+        # A short turn step walks the soles from the clip plant to the bind
+        # rest. The next scene starts on the clip plant again, so that step
+        # is a cut slide. Keep the pin on the clip plant.
+        "turn_step_deg": 90.0,
+    }
+    return defaults, plan
+
+
+def _numeric_list(value: Any, size: int) -> bool:
+    return (
+        isinstance(value, list)
+        and len(value) >= size
+        and all(isinstance(item, (int, float)) and not isinstance(item, bool) for item in value[:size])
+    )
+
+
+def _shift_vec3(values: list[float], dx: float, dz: float) -> None:
+    values[0] = round(float(values[0]) + dx, 3)
+    values[2] = round(float(values[2]) + dz, 3)
+
+
+def _shift_vec2_xz(values: list[float], dx: float, dz: float) -> None:
+    values[0] = round(float(values[0]) + dx, 3)
+    values[1] = round(float(values[1]) + dz, 3)
+
+
+_SCENE_XYZ_KEYS = frozenset({
+    "pos", "position", "center", "look_at", "min", "max", "start_pos",
+})
+
+
+def _shift_scene_xz(node: Any, dx: float, dz: float) -> None:
+    """Move a set in XZ. Sizes, directions, and heights stay where they are."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key in _SCENE_XYZ_KEYS and _numeric_list(value, 3):
+                _shift_vec3(value, dx, dz)
+            elif key == "preferred_look_xz" and _numeric_list(value, 2):
+                _shift_vec2_xz(value, dx, dz)
+            elif key == "points" and isinstance(value, list):
+                for point in value:
+                    if _numeric_list(point, 2):
+                        _shift_vec2_xz(point, dx, dz)
+                    elif _numeric_list(point, 3):
+                        _shift_vec3(point, dx, dz)
+            elif (
+                key == "corridor_max_z"
+                and isinstance(value, (int, float))
+                and not isinstance(value, bool)
+            ):
+                node[key] = round(float(value) + dz, 3)
+            elif (
+                key == "x"
+                and "wall" in node
+                and isinstance(value, (int, float))
+                and not isinstance(value, bool)
+            ):
+                node[key] = round(float(value) + dx, 3)
+            else:
+                _shift_scene_xz(value, dx, dz)
+    elif isinstance(node, list):
+        for item in node:
+            _shift_scene_xz(item, dx, dz)
+
+
+def _shift_shot_xz(shot: dict[str, Any], dx: float, dz: float) -> None:
+    seen: set[int] = set()
+
+    def shift(value: Any) -> None:
+        if _numeric_list(value, 3) and id(value) not in seen:
+            seen.add(id(value))
+            _shift_vec3(value, dx, dz)
+
+    for camera in shot.get("cameras") or []:
+        if not isinstance(camera, dict):
+            continue
+        for key in ("pos", "pos_to", "look_at", "look_to"):
+            shift(camera.get(key))
+    plan = shot.get("camera")
+    if not isinstance(plan, dict):
+        return
+    for frame in plan.get("keyframes") or []:
+        if not isinstance(frame, dict):
+            continue
+        for key in ("pos", "look_at"):
+            shift(frame.get(key))
+
+
+def _shift_actor_path(actor: dict[str, Any], dx: float, dz: float) -> None:
+    start = actor.get("start") if isinstance(actor.get("start"), dict) else None
+    pos = start.get("pos") if isinstance(start, dict) else None
+    if _numeric_list(pos, 2):
+        _shift_vec2_xz(pos, dx, dz)
+    for move in actor.get("moves") or []:
+        if not isinstance(move, dict):
+            continue
+        for point in move.get("points") or []:
+            if _numeric_list(point, 2):
+                _shift_vec2_xz(point, dx, dz)
+
+
+def _shift_built_stage(stage: dict[str, Any], dx: float, dz: float) -> None:
+    """Rigid XZ move of a finished stage. Gaps between actors stay put."""
+    if abs(dx) < 1e-6 and abs(dz) < 1e-6:
+        return
+    _shift_scene_xz(stage.get("set"), dx, dz)
+    _shift_scene_xz(stage.get("lighting_rig"), dx, dz)
+    _shift_scene_xz(stage.get("shot_lighting"), dx, dz)
+    _shift_scene_xz(stage.get("props"), dx, dz)
+    for shot in stage.get("shots") or []:
+        if isinstance(shot, dict):
+            _shift_shot_xz(shot, dx, dz)
+            _shift_scene_xz(shot.get("shot_lighting"), dx, dz)
+    for actor in (stage.get("actors") or {}).values():
+        if isinstance(actor, dict):
+            _shift_actor_path(actor, dx, dz)
+
+
+def _xz_add(pos: Sequence[float], dx: float, dz: float) -> list[float]:
+    return [round(float(pos[0]) + dx, 3), round(float(pos[1]) + dz, 3)]
+
+
+def _scene_cast_ids(scene: Mapping[str, Any]) -> list[str]:
+    ids: list[str] = []
+    for beat in scene.get("beats") or []:
+        if not isinstance(beat, Mapping):
+            continue
+        for actor_id in beat.get("actor_positions") or {}:
+            if actor_id in CAST and str(actor_id) not in ids:
+                ids.append(str(actor_id))
+    return ids
+
+
+def _priority_actors(beats: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Actors whose mark has to stay tied to a prop or the core."""
+    ids: list[str] = []
+    for beat in beats:
+        action = str(beat.get("action") or "")
+        if action not in {"handoff", "install", "use", "inspect", "reveal"}:
+            continue
+        for key in ("speaker", "listener"):
+            actor_id = str(beat.get(key) or "")
+            if action != "handoff" and key == "listener":
+                continue
+            if actor_id in CAST and actor_id not in ids:
+                ids.append(actor_id)
+    return ids
+
+
+def _plant_inside(set_doc: Mapping[str, Any], xz: Sequence[float], dx: float, dz: float) -> bool:
+    low, high = _room_limits(set_doc)
+    shifted_low = [low[0] + dx, low[1], low[2] + dz]
+    shifted_high = [high[0] + dx, high[1], high[2] + dz]
+    clamped = _clamp_xz(xz, shifted_low, shifted_high)
+    if _xz_distance(clamped, xz) > 0.02:
+        return False
+    obstacles = _set_obstacles(set_doc)
+    shifted = [
+        ([box[0][0] + dx, box[0][1], box[0][2] + dz], [box[1][0] + dx, box[1][1], box[1][2] + dz])
+        for box in obstacles
+    ]
+    return not _mark_blocked(xz, shifted, 0.40)
+
+
+def _start_camera_ok(
+    set_doc: Mapping[str, Any],
+    positions: Mapping[str, Sequence[float]],
+    dx: float,
+    dz: float,
+) -> bool:
+    if len(positions) < 1:
+        return True
+    low, high = _room_limits(set_doc)
+    shifted_low = [low[0] + dx, low[1], low[2] + dz]
+    shifted_high = [high[0] + dx, high[1], high[2] + dz]
+    points: list[list[float]] = []
+    chests: list[list[float]] = []
+    for actor_id, xz in positions.items():
+        height = float(CAST.get(actor_id, {}).get("height_m", 1.7))
+        points.append([round(float(xz[0]), 3), round(height * 0.92, 3), round(float(xz[1]), 3)])
+        points.append([round(float(xz[0]), 3), round(height * 0.48, 3), round(float(xz[1]), 3)])
+        chests.append([round(float(xz[0]), 3), round(height * 0.72, 3), round(float(xz[1]), 3)])
+    obstacles = _set_obstacles(set_doc)
+    shifted = [
+        ([box[0][0] + dx, box[0][1], box[0][2] + dz], [box[1][0] + dx, box[1][1], box[1][2] + dz])
+        for box in obstacles
+    ]
+    frames = [chests]
+    fitted = _fit_camera(points, shifted_low, shifted_high, frames, shifted)
+    if not isinstance(fitted, dict):
+        return False
+    if len(chests) >= 2 and not _actors_side_by_side(fitted["pos"], fitted["look"], float(fitted["fov"]), frames):
+        return False
+    worst = _worst_ndc(fitted["pos"], fitted["look"], float(fitted["fov"]), points)
+    if worst > 0.90:
+        return False
+    return not _view_blocked(fitted["pos"], frames, shifted)
+
+
+def _choose_set_slide(
+    set_doc: Mapping[str, Any],
+    plants: Mapping[str, Sequence[float]],
+    others: Mapping[str, Sequence[float]],
+    ideal: tuple[float, float],
+) -> tuple[float, float]:
+    """Slide the set toward the previous plant without leaving a body in a wall."""
+
+    def starts(dx: float, dz: float) -> dict[str, list[float]]:
+        placed = {actor_id: [float(pos[0]), float(pos[1])] for actor_id, pos in plants.items()}
+        for actor_id, pos in others.items():
+            placed[actor_id] = _xz_add(pos, dx, dz)
+        return placed
+
+    def clear(dx: float, dz: float) -> bool:
+        return all(_plant_inside(set_doc, pos, dx, dz) for pos in plants.values())
+
+    def framed(dx: float, dz: float) -> bool:
+        return clear(dx, dz) and _start_camera_ok(set_doc, starts(dx, dz), dx, dz)
+
+    if framed(*ideal):
+        return (round(ideal[0], 3), round(ideal[1], 3))
+    best: tuple[float, float, float] | None = None
+    for dx in _sample_axis(-8.0, 8.0, 0.5):
+        for dz in _sample_axis(-8.0, 8.0, 0.5):
+            if not clear(dx, dz):
+                continue
+            score = math.hypot(dx - ideal[0], dz - ideal[1])
+            if best is None or score < best[0]:
+                best = (score, dx, dz)
+    if best is not None and framed(best[1], best[2]):
+        return (round(best[1], 3), round(best[2], 3))
+    nearest: list[tuple[float, float, float]] = []
+    for dx in _sample_axis(-8.0, 8.0, 0.5):
+        for dz in _sample_axis(-8.0, 8.0, 0.5):
+            if clear(dx, dz):
+                nearest.append((math.hypot(dx - ideal[0], dz - ideal[1]), dx, dz))
+    nearest.sort()
+    for _score, dx, dz in nearest[:12]:
+        if framed(dx, dz):
+            return (round(dx, 3), round(dz, 3))
+    if best is not None:
+        return (round(best[1], 3), round(best[2], 3))
+    return (round(ideal[0], 3), round(ideal[1], 3))
+
+
+def _sample_axis(low: float, high: float, step: float) -> list[float]:
+    values: list[float] = []
+    cursor = low
+    while cursor <= high + 1e-6:
+        values.append(round(cursor, 3))
+        cursor += step
+    return values
+
+
+def _clip_segments_before(
+    segments: Sequence[Mapping[str, Any]],
+    frame: int,
+    pos_at_frame: Sequence[float],
+) -> list[dict[str, Any]]:
+    kept: list[dict[str, Any]] = []
+    for segment in segments:
+        start = int(segment["from"])
+        end = int(segment["to"])
+        if end <= frame:
+            kept.append({
+                "from": start,
+                "to": end,
+                "start": [float(segment["start"][0]), float(segment["start"][1])],
+                "end": [float(segment["end"][0]), float(segment["end"][1])],
+            })
+            continue
+        if start < frame:
+            kept.append({
+                "from": start,
+                "to": int(frame),
+                "start": [float(segment["start"][0]), float(segment["start"][1])],
+                "end": [float(pos_at_frame[0]), float(pos_at_frame[1])],
+            })
+        break
+    return kept
+
+
+def _splice_travel(
+    segments: list[dict[str, Any]],
+    dest: Sequence[float],
+    fps: int,
+    move_start: int,
+    *,
+    settle_frames: int,
+    horizon: int | None = None,
+) -> int:
+    """Walk to `dest` and stand through `horizon`. Returns the arrival frame.
+
+    Segments that begin at or after the horizon stay in order, shifted so they
+    start from the new plant instead of the mark this walk replaced.
+    """
+    if not segments:
+        return int(move_start)
+    scene_end = int(segments[-1]["to"])
+    end_frame = scene_end if horizon is None else max(int(move_start) + 8, min(scene_end, int(horizon)))
+    move_start = max(int(segments[0]["from"]), int(move_start))
+    if move_start >= end_frame - 4:
+        return end_frame
+    origin = _xz_at(segments, move_start, segments[0]["start"])
+    goal = [float(dest[0]), float(dest[1])]
+    if _xz_distance(origin, goal) <= 0.08:
+        return move_start
+    dist = _xz_distance(origin, goal)
+    needed = max(6, int(math.ceil((dist / _WALK_MPS + _WALK_RAMP_S) * fps)) + 2)
+    room = end_frame - move_start - max(8, int(settle_frames))
+    if room < 6:
+        return move_start
+    needed = min(needed, room)
+    move, arrived = _pace_leg(origin, goal, move_start, move_start + needed, fps)
+    if move is None:
+        return move_start
+    arrive = int(move["to"])
+    tail = [
+        {
+            "from": int(segment["from"]),
+            "to": int(segment["to"]),
+            "start": [float(segment["start"][0]), float(segment["start"][1])],
+            "end": [float(segment["end"][0]), float(segment["end"][1])],
+        }
+        for segment in segments
+        if int(segment["from"]) >= end_frame
+    ]
+    rewritten = _clip_segments_before(segments, move_start, origin)
+    rewritten.append({
+        "from": int(move_start),
+        "to": arrive,
+        "start": [float(origin[0]), float(origin[1])],
+        "end": [float(arrived[0]), float(arrived[1])],
+    })
+    if arrive < end_frame:
+        rewritten.append({
+            "from": arrive,
+            "to": end_frame,
+            "start": [float(arrived[0]), float(arrived[1])],
+            "end": [float(arrived[0]), float(arrived[1])],
+        })
+    if tail:
+        jump = [float(arrived[0]) - float(tail[0]["start"][0]), float(arrived[1]) - float(tail[0]["start"][1])]
+        for segment in tail:
+            segment["start"] = _xz_add(segment["start"], jump[0], jump[1])
+            segment["end"] = _xz_add(segment["end"], jump[0], jump[1])
+        rewritten.extend(tail)
+    segments[:] = rewritten
+    return arrive
+
+
+def _moves_from_segments(segments: Sequence[Mapping[str, Any]], fps: int) -> list[dict[str, Any]]:
+    moves: list[dict[str, Any]] = []
+    for segment in segments:
+        move, _arrived = _pace_leg(
+            segment["start"],
+            segment["end"],
+            int(segment["from"]),
+            int(segment["to"]),
+            fps,
+        )
+        if move is not None:
+            moves.append(move)
+    return moves
+
+
+def _rewrite_tracks_for_plants(
+    tracks: dict[str, list[dict[str, Any]]],
+    continuing: Mapping[str, Sequence[float]],
+    dx: float,
+    dz: float,
+) -> None:
+    for actor_id, segments in tracks.items():
+        if actor_id not in continuing:
+            for segment in segments:
+                segment["start"] = _xz_add(segment["start"], dx, dz)
+                segment["end"] = _xz_add(segment["end"], dx, dz)
+            continue
+        cursor = [float(continuing[actor_id][0]), float(continuing[actor_id][1])]
+        rewritten: list[dict[str, Any]] = []
+        for segment in segments:
+            moved = _xz_distance(segment["start"], segment["end"]) > 0.12
+            if moved:
+                dest = _xz_add(segment["end"], dx, dz)
+                rewritten.append({
+                    "from": int(segment["from"]),
+                    "to": int(segment["to"]),
+                    "start": list(cursor),
+                    "end": dest,
+                })
+                cursor = dest
+            else:
+                rewritten.append({
+                    "from": int(segment["from"]),
+                    "to": int(segment["to"]),
+                    "start": list(cursor),
+                    "end": list(cursor),
+                })
+        tracks[actor_id] = rewritten
+
+
+def _yaw_at_frame(
+    actor_id: str,
+    frame: int,
+    segments: Sequence[Mapping[str, Any]],
+    facing: Sequence[Mapping[str, Any]],
+    tracks: Mapping[str, Sequence[Mapping[str, Any]]],
+    fallback: float,
+) -> float:
+    pos = _xz_at(segments, frame, segments[0]["start"])
+    for segment in segments:
+        if int(segment["from"]) <= frame < int(segment["to"]) and _xz_distance(segment["start"], segment["end"]) > 0.08:
+            return _yaw_xz(segment["start"], segment["end"])
+    best: Mapping[str, Any] | None = None
+    best_from = -1
+    for entry in facing:
+        start = int(entry.get("from", 0))
+        end = int(entry["to"]) if "to" in entry else 10**9
+        if frame < start or frame >= end:
+            continue
+        if start >= best_from:
+            best = entry
+            best_from = start
+    if best is None:
+        return float(fallback)
+    target = str(best.get("target") or "")
+    if target in tracks:
+        other = _xz_at(tracks[target], frame, tracks[target][0]["start"])
+        if _xz_distance(pos, other) > 0.05:
+            return _yaw_xz(pos, other)
+    if "yaw_deg" in best:
+        return float(best["yaw_deg"])
+    return float(fallback)
+
+
+def _partner_yaw(
+    actor_id: str,
+    segments: Sequence[Mapping[str, Any]],
+    tracks: Mapping[str, Sequence[Mapping[str, Any]]],
+) -> float:
+    end = segments[-1]["end"]
+    others = [key for key in tracks if key != actor_id]
+    if not others:
+        return 180.0
+    return _yaw_xz(end, tracks[others[0]][-1]["end"])
+
+
+def _needs_gather(spread: float, next_scene: Mapping[str, Any]) -> bool:
+    if str(next_scene.get("set_id") or "") == "anomaly_bay":
+        return spread > 2.2
+    low, high = _room_limits(next_scene.get("set") or {})
+    span = min(float(high[0]) - float(low[0]), float(high[2]) - float(low[2]))
+    return spread > max(1.6, span - 2.4)
+
+
+def _gather_spot(
+    anchor: Sequence[float],
+    taken: Sequence[Sequence[float]],
+    set_doc: Mapping[str, Any],
+    dx: float,
+    dz: float,
+    index: int,
+) -> list[float] | None:
+    distances = (1.15, 1.45, 1.8, 2.1)
+    directions = ((1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0), (0.7, 0.7), (-0.7, 0.7))
+    # Prefer the apron side used when a third actor stands on the minus-X side.
+    ordered = directions[index % len(directions):] + directions[: index % len(directions)]
+    for dist in distances:
+        for ox, oz in ordered:
+            cand = [round(float(anchor[0]) + ox * dist, 3), round(float(anchor[1]) + oz * dist, 3)]
+            if any(_xz_distance(cand, other) < 0.95 for other in taken):
+                continue
+            if _plant_inside(set_doc, cand, dx, dz):
+                return cand
+    return None
+
+
+def _lock_cut_continuity(
+    tracks: dict[str, list[dict[str, Any]]],
+    facing_by: dict[str, list[dict[str, Any]]],
+    windows: Sequence[tuple[Any, Mapping[str, Any] | None, int, int]],
+    set_doc: Mapping[str, Any],
+    previous_plants: Mapping[str, Mapping[str, Any]] | None,
+    next_scene: Mapping[str, Any] | None,
+    fps: int,
+) -> tuple[tuple[float, float], dict[str, list[dict[str, Any]]], dict[str, int], dict[str, dict[str, Any]]]:
+    """Keep a continuing body on its last plant and slide the next set instead.
+
+    The joined stance check compares planted feet across the cut. Moving the
+    actor onto the next mark is the multi-metre slide. The set, the new
+    actors, and the cameras move; the continuing root stays.
+    """
+    plants_in = previous_plants or {}
+    continuing = {
+        actor_id: [float(plants_in[actor_id]["xz"][0]), float(plants_in[actor_id]["xz"][1])]
+        for actor_id in tracks
+        if actor_id in plants_in and isinstance(plants_in[actor_id].get("xz"), (list, tuple))
+    }
+    desired = {
+        actor_id: [float(segments[0]["start"][0]), float(segments[0]["start"][1])]
+        for actor_id, segments in tracks.items()
+        if segments
+    }
+    handoff_marks: dict[str, tuple[list[float], int, int, str]] = {}
+    for _shot, beat, start, end in windows:
+        if not isinstance(beat, Mapping):
+            continue
+        action = str(beat.get("action") or "")
+        event = beat.get("prop_event") if isinstance(beat.get("prop_event"), Mapping) else {}
+        if action != "handoff" and str((event or {}).get("event") or "") != "handoff":
+            continue
+        beat_id = str(beat.get("beat_id") or "")
+        for actor_id in (str(beat.get("speaker") or ""), str(beat.get("listener") or "")):
+            if actor_id in tracks:
+                handoff_marks[actor_id] = (
+                    _xz_at(tracks[actor_id], int(start), tracks[actor_id][0]["start"]),
+                    int(start),
+                    int(end),
+                    beat_id,
+                )
+    dx, dz = 0.0, 0.0
+    if continuing:
+        jumps = {
+            actor_id: _xz_distance(desired.get(actor_id, pos), pos)
+            for actor_id, pos in continuing.items()
+        }
+        if any(distance > _PLANT_LIMIT_M for distance in jumps.values()):
+            beats = [beat for _shot, beat, _start, _end in windows if isinstance(beat, Mapping)]
+            preferred = [actor_id for actor_id in _priority_actors(beats) if actor_id in jumps]
+            anchor = max(preferred or list(jumps), key=lambda actor_id: jumps[actor_id])
+            planned = desired.get(anchor, continuing[anchor])
+            ideal = (continuing[anchor][0] - float(planned[0]), continuing[anchor][1] - float(planned[1]))
+            others = {
+                actor_id: pos
+                for actor_id, pos in desired.items()
+                if actor_id not in continuing
+            }
+            dx, dz = _choose_set_slide(set_doc, continuing, others, ideal)
+            _rewrite_tracks_for_plants(tracks, continuing, dx, dz)
+        for actor_id, spec in plants_in.items():
+            if actor_id not in facing_by or "yaw_deg" not in spec:
+                continue
+            # Frame 0 uses the yaw the previous plant was built with.
+            facing_by[actor_id].append({
+                "from": 0,
+                "to": 1,
+                "yaw_deg": round(float(spec["yaw_deg"]), 2),
+            })
+    handoff_ready: dict[str, int] = {}
+    for actor_id, (mark, beat_start, beat_end, beat_id) in handoff_marks.items():
+        target = _xz_add(mark, dx, dz)
+        earliest = 8 if int(beat_start) < 8 else int(beat_start)
+        arrive = _splice_travel(
+            tracks[actor_id],
+            target,
+            fps,
+            earliest,
+            settle_frames=12,
+            horizon=int(beat_end),
+        )
+        if beat_id:
+            handoff_ready[beat_id] = max(int(handoff_ready.get(beat_id, 0)), int(arrive) + 8)
+    if next_scene is not None and len(tracks) >= 2:
+        nxt_ids = set(_scene_cast_ids(next_scene))
+        staying = [actor_id for actor_id in tracks if actor_id in nxt_ids]
+        if len(staying) >= 2:
+            ends = {
+                actor_id: [float(tracks[actor_id][-1]["end"][0]), float(tracks[actor_id][-1]["end"][1])]
+                for actor_id in staying
+            }
+            spread = max(
+                _xz_distance(ends[left], ends[right])
+                for left in staying
+                for right in staying
+                if left < right
+            )
+            if _needs_gather(spread, next_scene):
+                nxt_beats = [beat for beat in next_scene.get("beats") or [] if isinstance(beat, Mapping)]
+                anchor = next(
+                    (actor_id for actor_id in _priority_actors(nxt_beats) if actor_id in ends),
+                    max(staying, key=lambda actor_id: _xz_distance(tracks[actor_id][0]["start"], tracks[actor_id][-1]["end"])),
+                )
+                taken = [ends[anchor]]
+                spot_index = 0
+                for actor_id in staying:
+                    if actor_id == anchor:
+                        continue
+                    spot = _gather_spot(ends[anchor], taken, set_doc, dx, dz, spot_index)
+                    spot_index += 1
+                    if spot is None:
+                        continue
+                    end_frame = int(tracks[actor_id][-1]["to"])
+                    dist = _xz_distance(ends[actor_id], spot)
+                    needed = max(8, int(math.ceil((dist / _WALK_MPS + _WALK_RAMP_S) * fps)) + 2)
+                    move_start = max(8, end_frame - needed - 48)
+                    _splice_travel(tracks[actor_id], spot, fps, move_start, settle_frames=48)
+                    taken.append(spot)
+    moves = {actor_id: _moves_from_segments(segments, fps) for actor_id, segments in tracks.items()}
+    plants: dict[str, dict[str, Any]] = {}
+    for actor_id, segments in tracks.items():
+        if not segments:
+            continue
+        fallback = _partner_yaw(actor_id, segments, tracks)
+        # Feet stay on the plant built at the start yaw, unless a walk
+        # replants them along the last step.
+        yaw = fallback
+        for segment in reversed(segments):
+            if _xz_distance(segment["start"], segment["end"]) > 0.12:
+                yaw = _yaw_xz(segment["start"], segment["end"])
+                break
+        plants[actor_id] = {
+            "xz": [round(float(segments[-1]["end"][0]), 3), round(float(segments[-1]["end"][1]), 3)],
+            "yaw_deg": round(float(yaw), 2),
+        }
+    return (dx, dz), moves, handoff_ready, plants
+
+
+def _telemetry_rows(path: Path) -> list[dict[str, Any]]:
+    if not path.is_file():
+        return []
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    raw = payload.get("frames", []) if isinstance(payload, dict) else payload
+    if isinstance(raw, dict):
+        raw = list(raw.values())
+    return [row for row in raw if isinstance(row, dict)]
+
+
+def _planted_feet(actor: Mapping[str, Any]) -> dict[str, tuple[float, float]]:
+    feet: dict[str, tuple[float, float]] = {}
+    for side in ("left", "right"):
+        pos = actor.get(f"{side}_foot")
+        if not isinstance(pos, (list, tuple)) or len(pos) < 3:
+            continue
+        try:
+            height = float(pos[1])
+            xz = (float(pos[0]), float(pos[2]))
+        except (TypeError, ValueError):
+            continue
+        if height <= 0.030 + 1e-6:
+            feet[side] = xz
+    return feet
+
+
+def _pelvis_xz(actor: Mapping[str, Any]) -> tuple[float, float] | None:
+    pos = actor.get("pelvis")
+    if not isinstance(pos, (list, tuple)) or len(pos) < 3:
+        return None
+    try:
+        return (float(pos[0]), float(pos[2]))
+    except (TypeError, ValueError):
+        return None
+
+
+def _sample_plants(row: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    actors = row.get("actors") if isinstance(row.get("actors"), Mapping) else {}
+    sampled: dict[str, dict[str, Any]] = {}
+    for actor_id, spec in actors.items():
+        if not isinstance(spec, Mapping):
+            continue
+        feet = _planted_feet(spec)
+        if not feet:
+            continue
+        sampled[str(actor_id)] = {"feet": feet, "pelvis": _pelvis_xz(spec)}
+    return sampled
+
+
+def _cut_shift(
+    previous: Mapping[str, Mapping[str, Any]],
+    current: Mapping[str, Mapping[str, Any]],
+) -> tuple[float, float] | None:
+    """Translation that lands this scene's first plants on the previous ones.
+
+    A single slide has to work for every continuing actor. If the stance
+    shapes disagree, sliding the body cannot put both feet inside 20 mm.
+    """
+    deltas: list[tuple[float, float]] = []
+    for actor_id, before in previous.items():
+        after = current.get(actor_id)
+        if after is None:
+            continue
+        prev_feet = before.get("feet") if isinstance(before.get("feet"), Mapping) else {}
+        next_feet = after.get("feet") if isinstance(after.get("feet"), Mapping) else {}
+        matched = False
+        for side in ("left", "right"):
+            if side not in prev_feet or side not in next_feet:
+                continue
+            matched = True
+            deltas.append((
+                prev_feet[side][0] - next_feet[side][0],
+                prev_feet[side][1] - next_feet[side][1],
+            ))
+        if not matched:
+            continue
+    if not deltas:
+        return None
+    mean_x = sum(item[0] for item in deltas) / len(deltas)
+    mean_z = sum(item[1] for item in deltas) / len(deltas)
+    residual = max(math.hypot(item[0] - mean_x, item[1] - mean_z) for item in deltas)
+    shift = math.hypot(mean_x, mean_z)
+    print(
+        f"cut feet/pelvis offset {shift:.4f} m, residual {residual:.4f} m",
+        flush=True,
+    )
+    if shift <= 0.012 or shift > 0.45 or residual > 0.018:
+        return None
+    return (round(mean_x, 3), round(mean_z, 3))
+
+
+def _rotate_xz(point: tuple[float, float], origin: Sequence[float], theta: float) -> tuple[float, float]:
+    dx = point[0] - float(origin[0])
+    dz = point[1] - float(origin[1])
+    cosine = math.cos(theta)
+    sine = math.sin(theta)
+    return (
+        float(origin[0]) + cosine * dx - sine * dz,
+        float(origin[1]) + sine * dx + cosine * dz,
+    )
+
+
+def _actor_pose_corrections(
+    previous: Mapping[str, Mapping[str, Any]],
+    current: Mapping[str, Mapping[str, Any]],
+    stage: Mapping[str, Any],
+) -> dict[str, tuple[float, float, float]]:
+    """Yaw plus a small slide so a fresh idle plant lands on the previous feet.
+
+    A walk ends on a different sole angle than the idle clip. Rotating that
+    actor, then sliding the root a couple of centimetres, puts both soles
+    back inside the 20 mm gate. Actors who already match are left alone.
+    """
+    actors = stage.get("actors") if isinstance(stage.get("actors"), Mapping) else {}
+    corrections: dict[str, tuple[float, float, float]] = {}
+    for actor_id, before in previous.items():
+        after = current.get(actor_id)
+        spec = actors.get(actor_id) if isinstance(actors, Mapping) else None
+        if after is None or not isinstance(spec, Mapping):
+            continue
+        prev_feet = before.get("feet") if isinstance(before.get("feet"), Mapping) else {}
+        next_feet = after.get("feet") if isinstance(after.get("feet"), Mapping) else {}
+        if "left" not in prev_feet or "right" not in prev_feet:
+            continue
+        if "left" not in next_feet or "right" not in next_feet:
+            continue
+        start = spec.get("start") if isinstance(spec.get("start"), Mapping) else {}
+        origin = start.get("pos")
+        if not _numeric_list(origin, 2):
+            continue
+        prev_l, prev_r = prev_feet["left"], prev_feet["right"]
+        next_l, next_r = next_feet["left"], next_feet["right"]
+        prev_angle = math.atan2(prev_r[1] - prev_l[1], prev_r[0] - prev_l[0])
+        next_angle = math.atan2(next_r[1] - next_l[1], next_r[0] - next_l[0])
+        theta = prev_angle - next_angle
+        rotated_l = _rotate_xz(next_l, origin, theta)
+        rotated_r = _rotate_xz(next_r, origin, theta)
+        prev_mid = ((prev_l[0] + prev_r[0]) * 0.5, (prev_l[1] + prev_r[1]) * 0.5)
+        rot_mid = ((rotated_l[0] + rotated_r[0]) * 0.5, (rotated_l[1] + rotated_r[1]) * 0.5)
+        slide = (prev_mid[0] - rot_mid[0], prev_mid[1] - rot_mid[1])
+        left_err = math.hypot(rotated_l[0] + slide[0] - prev_l[0], rotated_l[1] + slide[1] - prev_l[1])
+        right_err = math.hypot(rotated_r[0] + slide[0] - prev_r[0], rotated_r[1] + slide[1] - prev_r[1])
+        if max(left_err, right_err) > 0.018:
+            continue
+        if abs(theta) < math.radians(0.5) and math.hypot(*slide) <= 0.012:
+            continue
+        # Godot's positive yaw is opposite this XZ angle, so the applied
+        # heading is negated. The slide is still the world move after +theta.
+        corrections[str(actor_id)] = (slide[0], slide[1], -math.degrees(theta))
+    return corrections
+
+
+def _apply_actor_pose(stage: dict[str, Any], actor_id: str, dx: float, dz: float, dyaw: float) -> None:
+    spec = stage["actors"][actor_id]
+    _shift_actor_path(spec, dx, dz)
+    start = spec.get("start") if isinstance(spec.get("start"), dict) else None
+    if isinstance(start, dict) and "yaw_deg" in start:
+        start["yaw_deg"] = round(float(start["yaw_deg"]) + dyaw, 2)
+    for entry in spec.get("facing") or []:
+        if isinstance(entry, dict) and "yaw_deg" in entry:
+            entry["yaw_deg"] = round(float(entry["yaw_deg"]) + dyaw, 2)
+
+
+def assemble_preview_stages(compiled: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Build every scene so a cut can gather feet before the next set is placed."""
+    scenes = list(compiled["scenes"])
+    stages: list[dict[str, Any]] = []
+    plants: dict[str, Any] = {}
+    for index, scene in enumerate(scenes):
+        nxt = scenes[index + 1] if index + 1 < len(scenes) else None
+        stage = build_preview_scene_stage(
+            compiled,
+            scene,
+            previous_plants=plants,
+            next_scene=nxt,
+        )
+        plants = copy.deepcopy((stage.get("meta") or {}).get("plants") or {})
+        stages.append(stage)
+    return stages
+
+
+def build_preview_scene_stage(
+    compiled: Mapping[str, Any],
+    scene: Mapping[str, Any],
+    previous_plants: Mapping[str, Mapping[str, Any]] | None = None,
+    next_scene: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     """One STANDARD stage. Cameras are refit so both actors stay inside the frame."""
     tier = _preview_tier()
     source_fps = int(compiled.get("fps") or FPS)
@@ -2325,10 +3229,6 @@ def build_preview_scene_stage(compiled: Mapping[str, Any], scene: Mapping[str, A
             if move is not None:
                 moves.append(move)
             segments.append({"from": start, "to": end, "start": list(current), "end": list(arrived)})
-            if partner and move is not None and int(move["to"]) < end:
-                facing.append({"from": int(move["to"]), "to": end, "target": partner})
-            elif partner and move is None:
-                facing.append({"from": start, "to": end, "target": partner})
             emotions.append({
                 "from": start,
                 "to": end,
@@ -2344,6 +3244,20 @@ def build_preview_scene_stage(compiled: Mapping[str, Any], scene: Mapping[str, A
         emotions_by[actor_id] = emotions
     if not tracks:
         raise RuntimeError(f"{scene['scene_id']} produced no actors")
+    cut_slide, moves_by, handoff_ready, cut_plants = _lock_cut_continuity(
+        tracks,
+        facing_by,
+        windows,
+        scene.get("set") or {},
+        previous_plants,
+        next_scene,
+        tier["fps"],
+    )
+    if abs(cut_slide[0]) > 1e-6 or abs(cut_slide[1]) > 1e-6:
+        print(
+            f"cut {scene.get('scene_id')} slides the set by ({cut_slide[0]:.3f}, {cut_slide[1]:.3f})",
+            flush=True,
+        )
     actors: dict[str, Any] = {}
     stand_ins: list[dict[str, str]] = []
     for actor_id, segments in tracks.items():
@@ -2354,25 +3268,57 @@ def build_preview_scene_stage(compiled: Mapping[str, Any], scene: Mapping[str, A
             stand_ins.append({"actor_id": actor_id, "body": body_id})
         others = [key for key in tracks if key != actor_id]
         start_yaw = 180.0
-        if others:
+        if previous_plants and actor_id in previous_plants and "yaw_deg" in previous_plants[actor_id]:
+            start_yaw = float(previous_plants[actor_id]["yaw_deg"])
+        elif others:
             start_yaw = _yaw_xz(segments[0]["start"], tracks[others[0]][0]["start"])
-        elif moves_by[actor_id]:
+        elif moves_by.get(actor_id):
             start_yaw = _yaw_xz(segments[0]["start"], moves_by[actor_id][0]["points"][0])
+        facing_by[actor_id] = [{
+            "from": 0,
+            "to": cursor,
+            "yaw_deg": round(float(start_yaw), 2),
+        }]
+        plant_yaw = float(start_yaw)
+        for segment in reversed(segments):
+            if _xz_distance(segment["start"], segment["end"]) > 0.12:
+                plant_yaw = _yaw_xz(segment["start"], segment["end"])
+                break
+        cut_plants[actor_id] = {
+            "xz": [round(float(segments[-1]["end"][0]), 3), round(float(segments[-1]["end"][1]), 3)],
+            "yaw_deg": round(float(plant_yaw), 2),
+        }
+        persona_key = _persona_key(actor_id)
+        defaults, plan = _foot_locked_plan(
+            actor_id,
+            windows,
+            duration_s=cursor / float(tier["fps"]),
+            scene_id=str(scene.get("set_id") or "scene"),
+            shot_id=str(shots[0].get("id") or "master"),
+        )
         actors[actor_id] = {
             "name": CAST[actor_id]["name"],
             "persona_id": actor_id,
+            "persona": persona_key,
             "source": "approved_stand_in" if stand_in else "approved",
             "model": model,
             "stand_in_body": body_id if stand_in else "",
             "height_m": heights[actor_id],
-            "gait": "casual",
+            "gait": str(defaults["runtime_gait"]),
+            "posture_profile": copy.deepcopy(defaults["posture"]),
+            "gesture_cadence_s": defaults["gesture_cadence_s"],
+            "idle_timing_s": defaults["idle_timing_s"],
+            "idle_style": _IDLE_STYLE.get(persona_key, "professional_idle"),
+            "performance_plan": plan,
+            "performance_plans": [plan],
+            "persona_defaults": defaults,
             "start": {"pos": [round(float(segments[0]["start"][0]), 3), round(float(segments[0]["start"][1]), 3)], "yaw_deg": start_yaw},
-            "moves": moves_by[actor_id],
+            "moves": moves_by.get(actor_id) or [],
             "facing": facing_by[actor_id],
             "emotions": emotions_by[actor_id],
-            # Idle playback is held near the minimum so planted feet stay inside
-            # the 20 mm stance gate. Locomotion overrides this while a move is active.
-            "clips": [{"from": 0, "to": cursor, "clip": "idle", "speed": 0.05}],
+            # Hold the idle clip on its first pose. Advancing it lifts a sole,
+            # the pin releases, and the replant does not match the next scene.
+            "clips": [{"from": 0, "to": cursor, "clip": "idle", "speed": 0.0}],
             "look": {"costume_id": f"{actor_id}_m7_primary", "preserve_materials": True},
             "capabilities": {"tier": "TIER_A", "has_fingers": True, "blendshapes": True},
             "animation": {
@@ -2391,6 +3337,11 @@ def build_preview_scene_stage(compiled: Mapping[str, Any], scene: Mapping[str, A
     profile = str(scene.get("lighting_profile") or "")
     dark = profile in _DARK_PRESETS
     _lift_rig(set_doc.get("lighting_rig"), dark=dark)
+    if abs(cut_slide[0]) > 1e-6 or abs(cut_slide[1]) > 1e-6:
+        _shift_scene_xz(set_doc, cut_slide[0], cut_slide[1])
+        for shot in shots:
+            _shift_scene_xz(shot.get("shot_lighting"), cut_slide[0], cut_slide[1])
+        room_low, room_high = _room_limits(set_doc)
     holds: list[dict[str, Any]] = []
     for shot, beat, start, end in windows:
         points = _sample_points(tracks, heights, start, end)
@@ -2456,7 +3407,14 @@ def build_preview_scene_stage(compiled: Mapping[str, Any], scene: Mapping[str, A
         _lift_rig(rig, dark=dark)
     for shot in shots:
         _lift_rig(shot.get("shot_lighting"), dark=dark)
-    props = _build_story_props(windows, tracks, tier["fps"], cursor, int(scene["scene_number"]))
+    props = _build_story_props(
+        windows,
+        tracks,
+        tier["fps"],
+        cursor,
+        int(scene["scene_number"]),
+        handoff_ready=handoff_ready,
+    )
     return {
         "version": 1,
         "renderer": "godot3d",
@@ -2494,6 +3452,8 @@ def build_preview_scene_stage(compiled: Mapping[str, Any], scene: Mapping[str, A
             "stand_ins": stand_ins,
             "shot_ids": [str(shot["id"]) for shot in shots],
             "source_fps": source_fps,
+            "plants": cut_plants,
+            "set_slide": {"dx": cut_slide[0], "dz": cut_slide[1]},
         },
     }
 
@@ -2894,15 +3854,43 @@ def render_suite_preview(compiled: Mapping[str, Any], out_dir: Path) -> dict[str
     suite_dir = Path(out_dir) / suite_id
     suite_dir.mkdir(parents=True, exist_ok=True)
     tier = _preview_tier()
-    scene_stages: list[dict[str, Any]] = []
+    scene_stages = assemble_preview_stages(compiled)
     scene_rows: list[dict[str, Any]] = []
     trimmed: list[Path] = []
     telemetry_rows: list[dict[str, Any]] = []
     offset = 0
-    for scene in compiled["scenes"]:
-        stage = build_preview_scene_stage(compiled, scene)
+    previous_plants_row: dict[str, dict[str, Any]] = {}
+    for scene, stage in zip(compiled["scenes"], scene_stages):
         scene_dir = suite_dir / "scenes" / f"{int(scene['scene_number']):02d}_{scene['set_id']}"
         result = _render_godot_scene(stage, scene_dir)
+        rows = _telemetry_rows(scene_dir / "qc_telemetry.json")
+        if previous_plants_row and rows:
+            ordered = sorted(rows, key=lambda row: int(row.get("frame", 0)))
+            current = _sample_plants(ordered[0])
+            correction = _cut_shift(previous_plants_row, current)
+            pose = {} if correction is not None else _actor_pose_corrections(previous_plants_row, current, stage)
+            if correction is not None:
+                print(
+                    f"cut {scene.get('scene_id')} nudges the planted body by "
+                    f"({correction[0]:.3f}, {correction[1]:.3f})",
+                    flush=True,
+                )
+                _shift_built_stage(stage, correction[0], correction[1])
+                result = _render_godot_scene(stage, scene_dir)
+                rows = _telemetry_rows(scene_dir / "qc_telemetry.json")
+            elif pose:
+                for actor_id, (dx, dz, dyaw) in pose.items():
+                    print(
+                        f"cut {scene.get('scene_id')} turns {actor_id} by {dyaw:.2f} deg "
+                        f"and slides ({dx:.3f}, {dz:.3f})",
+                        flush=True,
+                    )
+                    _apply_actor_pose(stage, actor_id, dx, dz, dyaw)
+                result = _render_godot_scene(stage, scene_dir)
+                rows = _telemetry_rows(scene_dir / "qc_telemetry.json")
+        if rows:
+            ordered = sorted(rows, key=lambda row: int(row.get("frame", 0)))
+            previous_plants_row = _sample_plants(ordered[-1])
         picture = scene_dir / "picture.mp4"
         _trim_movie(
             scene_dir / "silent.avi",
@@ -2916,7 +3904,6 @@ def render_suite_preview(compiled: Mapping[str, Any], out_dir: Path) -> dict[str
         _clear_stills(review)
         extract_review_frames(picture, review, _review_frames(stage))
         scene_report = _run_qc(scene_dir / "stage3d.json", scene_dir / "qc_telemetry.json", review, scene_dir / "qc_report.json", None)
-        scene_stages.append(stage)
         trimmed.append(picture)
         telemetry_rows.extend(_shift_telemetry(scene_dir / "qc_telemetry.json", offset))
         scene_rows.append({
