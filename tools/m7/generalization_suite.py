@@ -1651,8 +1651,58 @@ def _scene_has_locomotion(beats: Sequence[Mapping[str, Any]]) -> bool:
     return any(str(beat.get("action") or "") in {"walk", "run"} for beat in beats)
 
 
-def _cardinal_marks(beats: Sequence[Mapping[str, Any]], handoff: Mapping[str, Sequence[float]]) -> dict[str, list[float]]:
-    """Park a static pair on the north-south axis so the idle settle does not skate the feet."""
+def _ordered_actor_ids(beats: Sequence[Mapping[str, Any]]) -> list[str]:
+    ids: list[str] = []
+    for beat in beats:
+        for actor_id in (beat.get("actor_positions") or {}):
+            if actor_id in CAST and str(actor_id) not in ids:
+                ids.append(str(actor_id))
+    return ids
+
+
+def _mark_blocked(
+    xz: Sequence[float],
+    obstacles: Sequence[tuple[Sequence[float], Sequence[float]]],
+    padding: float = 0.35,
+) -> bool:
+    """True when a standing mark sits inside an obstacle footprint."""
+    x, z = float(xz[0]), float(xz[1])
+    for low, high in obstacles:
+        if float(high[1]) - float(low[1]) < 0.45:
+            continue
+        if (float(low[0]) - padding) <= x <= (float(high[0]) + padding) and (float(low[2]) - padding) <= z <= (float(high[2]) + padding):
+            return True
+    return False
+
+
+def _park_clear(
+    mid: Sequence[float],
+    taken: Sequence[Sequence[float]],
+    obstacles: Sequence[tuple[Sequence[float], Sequence[float]]],
+) -> list[float]:
+    """A bystander mark at least 1.05 m from the pair and outside obstacle footprints."""
+    for dist in (1.45, 1.9, 2.4, 2.9):
+        for dx, dz in ((dist, 0.0), (-dist, 0.0), (0.0, dist), (0.0, -dist)):
+            cand = [round(float(mid[0]) + dx, 3), round(float(mid[1]) + dz, 3)]
+            if any(_xz_distance(cand, other) < 1.05 for other in taken):
+                continue
+            if _mark_blocked(cand, obstacles, 0.40):
+                continue
+            return cand
+    return [round(float(mid[0]) + 1.45, 3), round(float(mid[1]), 3)]
+
+
+def _cardinal_marks(
+    beats: Sequence[Mapping[str, Any]],
+    handoff: Mapping[str, Sequence[float]],
+    obstacles: Sequence[tuple[Sequence[float], Sequence[float]]] = (),
+) -> dict[str, list[float]]:
+    """Park a static pair on the north-south axis so the idle settle does not skate the feet.
+
+    The facing pair is the handoff giver and receiver when the beat has one.
+    Pairing by cast order leaves the receiver 1.3 m off to the side, and the
+    hold then misses the 15 mm hand gate.
+    """
     positions: dict[str, list[float]] = {}
     for beat in beats:
         for actor_id, pos in (beat.get("actor_positions") or {}).items():
@@ -1663,7 +1713,11 @@ def _cardinal_marks(beats: Sequence[Mapping[str, Any]], handoff: Mapping[str, Se
     ids = list(positions)
     if len(ids) < 2:
         return {actor_id: list(pos) for actor_id, pos in positions.items()}
-    first, second = ids[0], ids[1]
+    pair = [actor_id for actor_id in ids if actor_id in handoff]
+    if len(pair) >= 2:
+        first, second = pair[0], pair[1]
+    else:
+        first, second = ids[0], ids[1]
     left, right = positions[first], positions[second]
     dist = max(_HANDOFF_GAP_M if first in handoff and second in handoff else 0.0, _xz_distance(left, right))
     if first in handoff and second in handoff:
@@ -1673,9 +1727,41 @@ def _cardinal_marks(beats: Sequence[Mapping[str, Any]], handoff: Mapping[str, Se
         first: [round(mid[0], 3), round(mid[1] - dist * 0.5, 3)],
         second: [round(mid[0], 3), round(mid[1] + dist * 0.5, 3)],
     }
-    for extra in ids[2:]:
-        marks[extra] = [round(mid[0] + 1.35, 3), round(mid[1], 3)]
+    for extra in ids:
+        if extra in marks:
+            continue
+        beside = [round(mid[0] + 1.35, 3), round(mid[1], 3)]
+        if _mark_blocked(beside, obstacles, 0.35):
+            beside = _park_clear(mid, list(marks.values()), obstacles)
+        marks[extra] = beside
     return marks
+
+
+def _anomaly_apron_marks(
+    beats: Sequence[Mapping[str, Any]],
+    obstacles: Sequence[tuple[Sequence[float], Sequence[float]]],
+) -> dict[str, list[float]]:
+    """Stand the bay cast on the entry side of the core so neither body is inside it.
+
+    North-south marks through the anchor midpoint plant one actor in
+    ``hero_anomaly_core`` (about 2.2 m across, front face near z=0.5). Godot
+    then reports that actor occluded for the whole shot.
+    """
+    ids = _ordered_actor_ids(beats)
+    front_z = 1.70
+    for low, high in obstacles:
+        height = float(high[1]) - float(low[1])
+        center_x = (float(low[0]) + float(high[0])) * 0.5
+        if height < 2.2 or abs(center_x) > 1.6:
+            continue
+        front_z = round(float(high[2]) + 1.20, 3)
+        break
+    gap = 1.15
+    origin = -gap * max(len(ids) - 1, 0) / 2.0
+    return {
+        actor_id: [round(origin + index * gap, 3), front_z]
+        for index, actor_id in enumerate(ids)
+    }
 
 
 def _nudge_bystanders(
@@ -2175,11 +2261,15 @@ def build_preview_scene_stage(compiled: Mapping[str, Any], scene: Mapping[str, A
         windows.append((shot, beat, cursor, cursor + frames))
         cursor += frames
     room_low, room_high = _room_limits(scene.get("set") or {})
-    handoff = _handoff_marks(list(scene["beats"]))
-    if _scene_has_locomotion(list(scene["beats"])):
-        stand_marks = _nudge_bystanders(handoff, list(scene["beats"]))
+    beats = list(scene["beats"])
+    handoff = _handoff_marks(beats)
+    obstacles = _set_obstacles(scene.get("set") or {})
+    if _scene_has_locomotion(beats):
+        stand_marks = _nudge_bystanders(handoff, beats)
+    elif str(scene.get("set_id")) == "anomaly_bay":
+        stand_marks = _anomaly_apron_marks(beats, obstacles)
     else:
-        stand_marks = _cardinal_marks(list(scene["beats"]), handoff)
+        stand_marks = _cardinal_marks(beats, handoff, obstacles)
     for actor_id, mark in list(stand_marks.items()):
         stand_marks[actor_id] = _clamp_xz(mark, room_low, room_high)
     actor_ids: list[str] = []
