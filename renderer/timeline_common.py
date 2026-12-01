@@ -54,11 +54,138 @@ def intro_lead_seconds(doc: dict) -> float:
     return 0
 
 
+def _append_line_captions(
+    captions: list[dict],
+    track: dict,
+    start: float,
+    fps: int,
+) -> None:
+    duration = float(track['_duration'])
+    chunks = subtitle_chunks(str(track.get('caption_text', '')), str(track.get('speaker', '')))
+    total = sum(max(1, len(chunk.replace(' ', ''))) for chunk in chunks) or 1
+    offset = 0.0
+    for chunk in chunks:
+        length = duration * max(1, len(chunk.replace(' ', ''))) / total
+        captions.append({
+            'from': frame(start + offset, fps),
+            'to': frame(start + offset + length, fps),
+            'text': chunk,
+        })
+        offset += length
+
+
+def _authored_shot_lengths(scene_shots: list[dict]) -> list[float]:
+    return [max(.25, float(shot.get('duration', 4))) for shot in scene_shots]
+
+
+def _scheduled_voice_starts(voices: list[dict]) -> list[float] | None:
+    """Absolute starts, when the manifest actually scheduled the lines.
+
+    A voice-locked life export parks every local TTS line at ``start_ms: 0``
+    because the file does not exist yet. That is not a schedule. A real one
+    has increasing non-zero starts.
+    """
+    if len(voices) < 2:
+        return None
+    starts: list[float] = []
+    for track in voices:
+        raw = track.get('start_ms')
+        if raw is None:
+            return None
+        starts.append(max(0.0, float(raw) / 1000))
+    if max(starts) <= 0 or max(starts) - min(starts) < 0.05:
+        return None
+    if any(later < earlier - 0.02 for earlier, later in zip(starts, starts[1:])):
+        return None
+    return starts
+
+
+def _fit_shots(scene_shots: list[dict], authored: list[float], scene_duration: float) -> None:
+    """Keep authored shot lengths, or scale them up when the voice runs longer."""
+    planned = sum(authored) or 1
+    if scene_duration <= planned + 0.05:
+        for shot, duration in zip(scene_shots, authored):
+            shot['duration'] = duration
+        return
+    for shot, duration in zip(scene_shots, authored):
+        shot['duration'] = max(.25, scene_duration * duration / planned)
+
+
+def _pack_scene_to_voice(
+    scene_voices: list[dict],
+    scene_shots: list[dict],
+    captions: list[dict],
+    *,
+    cursor: float,
+    fps: int,
+) -> float:
+    """The historical voice lock: measured lines, 0.28s gaps, shots follow audio."""
+    local = 0.0
+    for track in scene_voices:
+        duration = track['_duration']
+        track['start_ms'] = round((cursor + local) * 1000)
+        _append_line_captions(captions, track, cursor + local, fps)
+        local += duration + .28
+    scene_duration = max(.25, local - .28 + .65)
+    if len(scene_voices) == len(scene_shots) and len(scene_shots) > 1:
+        for index, (shot, track) in enumerate(zip(scene_shots, scene_voices)):
+            shot['duration'] = track['_duration'] + (.65 if index == len(scene_shots) - 1 else .28)
+    else:
+        planned = sum(max(.25, float(shot.get('duration', 4))) for shot in scene_shots) or 1
+        for shot in scene_shots:
+            shot['duration'] = max(.25, scene_duration * max(.25, float(shot.get('duration', 4))) / planned)
+    return scene_duration
+
+
+def _hold_authored_scene(
+    scene_voices: list[dict],
+    scene_shots: list[dict],
+    captions: list[dict],
+    *,
+    cursor: float,
+    fps: int,
+) -> float | None:
+    """Keep a long life scene on its authored span when the voice is faster.
+
+    Returns the scene length, or None when the recorded lines do not fit and
+    the caller should pack to the audio instead. Explicit ``start_ms`` values
+    are kept. Lines that all arrived at 0 are spread across the same span.
+    """
+    authored = _authored_shot_lengths(scene_shots)
+    authored_sum = sum(authored) or 0.25
+    scheduled = _scheduled_voice_starts(scene_voices)
+    tail = 0.65
+    if scheduled is not None:
+        for track, start in zip(scene_voices, scheduled):
+            _append_line_captions(captions, track, start, fps)
+        last_end = max(start + float(track['_duration']) for track, start in zip(scene_voices, scheduled))
+        scene_duration = max(authored_sum, last_end - cursor + tail)
+        _fit_shots(scene_shots, authored, scene_duration)
+        return scene_duration
+    audio_sum = sum(float(track['_duration']) for track in scene_voices)
+    gaps = len(scene_voices) - 1
+    packed = audio_sum + 0.28 * gaps
+    if authored_sum <= packed + tail + 0.05:
+        return None
+    gap = 0.28 if gaps == 0 else (authored_sum - tail - audio_sum) / gaps
+    if gaps and gap < 0.28:
+        return None
+    local = 0.0
+    for index, track in enumerate(scene_voices):
+        track['start_ms'] = round((cursor + local) * 1000)
+        _append_line_captions(captions, track, cursor + local, fps)
+        local += float(track['_duration']) + (gap if index < gaps else 0)
+    _fit_shots(scene_shots, authored, authored_sum)
+    return authored_sum
+
+
 def build_voice_locked_timeline(
     doc: dict,
     shots: list[dict],
     tracks: list[dict],
     fps: int,
+    *,
+    hold_authored_span: bool = False,
 ) -> tuple[float, list[dict]]:
     """Lock shot durations and voice ``start_ms`` to the recorded lines.
 
@@ -66,6 +193,11 @@ def build_voice_locked_timeline(
     ``tracks`` (``start_ms`` and a private ``_duration``). Returns
     ``(intro_seconds, captions)``. When the manifest is not voice-locked, shot
     durations stay as authored and captions come from the SRT, if one exists.
+
+    ``hold_authored_span`` is the long life cut. The control plane already
+    wrote shot lengths that fill the 120–240s window, then asked for a
+    voice lock. Measured Edge lines are often shorter than that plan. Holding
+    the span keeps the cut; packing would drop the shots the manifest sent.
     """
     intro_seconds = intro_lead_seconds(doc)
     captions: list[dict] = []
@@ -83,31 +215,14 @@ def build_voice_locked_timeline(
             scene_shots = [shot for shot in shots if int(shot.get('scene_number', 0)) == scene]
             if not scene_voices:
                 continue
-            local = 0.0
-            for track in scene_voices:
-                duration = track['_duration']
-                track['start_ms'] = round((cursor + local) * 1000)
-                chunks = subtitle_chunks(str(track.get('caption_text', '')), str(track.get('speaker', '')))
-                total = sum(max(1, len(chunk.replace(' ', ''))) for chunk in chunks)
-                offset = 0.0
-                for chunk in chunks:
-                    length = duration * max(1, len(chunk.replace(' ', ''))) / total
-                    captions.append({
-                        'from': frame(cursor + local + offset, fps),
-                        'to': frame(cursor + local + offset + length, fps),
-                        'text': chunk,
-                    })
-                    offset += length
-                local += duration + .28
-            scene_duration = max(.25, local - .28 + .65)
-            if len(scene_voices) == len(scene_shots) and len(scene_shots) > 1:
-                for index, (shot, track) in enumerate(zip(scene_shots, scene_voices)):
-                    shot['duration'] = track['_duration'] + (.65 if index == len(scene_shots) - 1 else .28)
-            else:
-                planned = sum(max(.25, float(shot.get('duration', 4))) for shot in scene_shots) or 1
-                for shot in scene_shots:
-                    shot['duration'] = max(.25, scene_duration * max(.25, float(shot.get('duration', 4))) / planned)
-            cursor += scene_duration
+            held = _hold_authored_scene(
+                scene_voices, scene_shots, captions, cursor=cursor, fps=fps,
+            ) if hold_authored_span else None
+            if held is None:
+                held = _pack_scene_to_voice(
+                    scene_voices, scene_shots, captions, cursor=cursor, fps=fps,
+                )
+            cursor += held
     elif doc.get('subtitle'):
         captions = parse_srt(Path(doc['subtitle']['file']), intro_seconds, fps)
     return intro_seconds, captions
