@@ -46,8 +46,8 @@ def matte_edges(frame: np.ndarray) -> dict[str, float]:
 
 
 def inspect(video_path: Path, width: int, height: int) -> dict:
-    if width <= 0 or height <= 0 or width * 16 != height * 9:
-        raise ValueError(f"FromArt short must request 9:16, got {width}x{height}")
+    if width <= 0 or height <= 0 or max(width, height) * 9 != min(width, height) * 16:
+        raise ValueError(f"FromArt frame must use 9:16 or 16:9, got {width}x{height}")
 
     capture = cv2.VideoCapture(str(video_path))
     try:
@@ -61,7 +61,7 @@ def inspect(video_path: Path, width: int, height: int) -> dict:
         sar_num = int(capture.get(cv2.CAP_PROP_SAR_NUM))
         sar_den = int(capture.get(cv2.CAP_PROP_SAR_DEN))
         if sar_num > 0 and sar_den > 0 and sar_num != sar_den:
-            raise ValueError(f"FromArt short requires square pixels, got SAR {sar_num}:{sar_den}")
+            raise ValueError(f"FromArt requires square pixels, got SAR {sar_num}:{sar_den}")
         fps = capture.get(cv2.CAP_PROP_FPS)
         frames = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
         if fps <= 0 or frames <= 0:
@@ -102,7 +102,7 @@ def main() -> None:
     args = parser.parse_args()
     document = json.loads(args.manifest.read_text(encoding="utf-8-sig"))
     export = document.get("fromart_export") or {}
-    if document.get("variant") != "life" or export.get("cut") != "short":
+    if document.get("variant") != "life":
         return
     try:
         print("FromArt portrait QC:", json.dumps(inspect(args.video, int(document["width"]), int(document["height"]))))

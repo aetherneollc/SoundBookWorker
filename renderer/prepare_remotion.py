@@ -478,9 +478,9 @@ def prepare(manifest: Path, output: Path) -> None:
             if height > width:
                 before_plate = life_plate(str(Path('public') / src)) if src else None
                 after_plate = life_plate(str(Path('public') / life_meta['after_src'])) if life_meta.get('after_src') else None
-                if life_cut == 'short' and not before_plate:
+                if height > width and not before_plate:
                     raise ValueError(f'Portrait Life shot {i + 1} has no readable source image')
-                if life_cut == 'short' and (life_meta.get('after_key') or life_meta.get('after_src')) and not after_plate:
+                if height > width and (life_meta.get('after_key') or life_meta.get('after_src')) and not after_plate:
                     raise ValueError(f'Portrait Life shot {i + 1} has no readable after-state image')
                 if before_plate and after_plate and life_meta.get('motion') == 'state':
                     before_plate, after_plate = align_life_plate_pair(before_plate, after_plate)
