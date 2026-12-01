@@ -456,7 +456,7 @@ const EndCard = ({card, frames, variant}: {card: Card; frames: number; variant?:
 
 export const SoundBook = (props: SoundBookProps) => {
   const frame = useCurrentFrame();
-  const portraitEditorial = props.variant === 'life' && props.lifeCut === 'short' && props.height > props.width;
+  const portraitEditorial = props.variant === 'life' && props.height > props.width;
   return <AbsoluteFill style={{background: props.variant === 'life' ? '#24160f' : '#07101f'}}>
     {props.introFrames > 0 && <Sequence from={0} durationInFrames={props.introFrames}><Intro props={props} /></Sequence>}
     {props.shots.map((shot, shotArrayIdx) => {
