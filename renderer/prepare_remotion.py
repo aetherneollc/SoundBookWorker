@@ -6,6 +6,7 @@ from pathlib import Path
 try:
     from calibrate_plate import calibrate_plate_file
     from life_framing import align_life_plate_pair, inspect_life_plate
+    from life_plate import cover_life_plate_file
     from render import media_duration, subtitle_chunks, write_intro_chime
     from rig_characters import resolve_slot_view_angle, rig_character_master
     from voice_cues import speech_cues
@@ -16,6 +17,7 @@ try:
 except ImportError:  # ``python -m unittest`` imports this file as part of the package.
     from renderer.calibrate_plate import calibrate_plate_file
     from renderer.life_framing import align_life_plate_pair, inspect_life_plate
+    from renderer.life_plate import cover_life_plate_file
     from renderer.render import media_duration, subtitle_chunks, write_intro_chime
     from renderer.rig_characters import resolve_slot_view_angle, rig_character_master
     from renderer.voice_cues import speech_cues
@@ -35,6 +37,17 @@ def source(item: dict, public: Path) -> str:
     if path != target.resolve():
         shutil.copy2(path, target)
     return f'media/{target.name}'
+
+
+def publish_life_plate(item: dict, public: Path) -> str:
+    """Publish a life plate, covering a baked-in provider mark when one is present."""
+    path = Path(item['file']).resolve()
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    target = public / path.name
+    if cover_life_plate_file(path, target):
+        return f'media/{target.name}'
+    return source(item, public)
 
 
 def _prepare_char_rig(rig_json_str: str, public: Path, cache: dict[str, dict], view_slot: str | None = None) -> dict | None:
@@ -272,13 +285,25 @@ def prepare(manifest: Path, output: Path) -> None:
     tracks = [dict(track) for track in doc.get('audio_tracks', [])]
     if doc.get('audio'):
         tracks.append({**doc['audio'], 'start_ms': 0, 'volume': 1, '_full_length': True})
-    intro_seconds, captions = build_voice_locked_timeline(doc, shots, tracks, fps)
+    # A long life cut already carries shot lengths inside 120–240s. Voice lock
+    # still places the measured lines, but it must not shrink that span when
+    # Edge finishes faster than the plan.
+    hold_authored_span = doc.get('variant') == 'life' and life_cut == 'long'
+    intro_seconds, captions = build_voice_locked_timeline(
+        doc, shots, tracks, fps, hold_authored_span=hold_authored_span,
+    )
     intro_frames = frame(intro_seconds, fps)
     timeline = []; cursor_frame = intro_frames
     prev_stage_index = None
     for i, shot in enumerate(shots):
         duration_frames = shot_duration_frames(shot.get('duration', 4), fps)
-        src = source(shot, public) if shot.get('file') and Path(str(shot['file'])).is_file() else ''
+        plate_file = shot.get('file') and Path(str(shot['file'])).is_file()
+        if plate_file and doc.get('variant') == 'life':
+            src = publish_life_plate(shot, public)
+        elif plate_file:
+            src = source(shot, public)
+        else:
+            src = ''
         prepared = {**shot, 'src': src, 'from': cursor_frame,
                     'duration': duration_frames, 'index': i}
 
@@ -449,7 +474,7 @@ def prepare(manifest: Path, output: Path) -> None:
             # motion=state reads after_src. Copy after_file only when the public path is not already set.
             after_file = life_meta.get('after_file')
             if not life_meta.get('after_src') and after_file and Path(str(after_file)).is_file():
-                life_meta['after_src'] = source({'file': str(after_file)}, public)
+                life_meta['after_src'] = publish_life_plate({'file': str(after_file)}, public)
             if height > width:
                 before_plate = life_plate(str(Path('public') / src)) if src else None
                 after_plate = life_plate(str(Path('public') / life_meta['after_src'])) if life_meta.get('after_src') else None
