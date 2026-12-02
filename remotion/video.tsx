@@ -20,8 +20,10 @@ type Shot = {src: string; from: number; duration: number; index: number; camera?
   label?: string; fact_card?: string; section?: string; layers?: LayerSet; stage?: Stage; plate?: StoryPlate; scene_number?: number;
   technical_overlay?: boolean; rover?: {action: RoverAction; speaker: string; rig?: RobotRig}; storyboard?: string; storyboard_phase?: number;
   cartoon?: CartoonPlan; cartoon_phase?: number; story_motion?: StoryMotion; story_motion_phase?: number; life?: LifeMeta};
-type Track = {src: string; from: number; volume: number; loop: boolean; fade_in?: number; fade_out?: number};
-type Caption = {from: number; to: number; text: string};
+type Track = {src: string; from: number; volume: number; loop: boolean; fade_in?: number; fade_out?: number;
+  role?: string; kind?: string; to?: number; duration?: number; durationInFrames?: number};
+type CaptionWord = {text: string; from?: number; to?: number; start?: number; end?: number};
+type Caption = {from: number; to: number; text: string; words?: CaptionWord[]};
 type Speech = {from: number; to: number; value: string; speaker: string; scene_number: number};
 type Card = {name: string; tagline?: string; url?: string; qr?: string; detail?: string; footnote?: string};
 export type SoundBookProps = {width: number; height: number; fps: number; durationInFrames: number;
@@ -368,36 +370,247 @@ const MotionShot = ({shot, width, height, speech, robotRig}: {shot: Shot; width:
   </AbsoluteFill>;
 };
 
-const CaptionLayer = ({captions, shots, width, height, variant, portraitEditorial}: {captions: Caption[]; shots: Shot[];
-  width: number; height: number; variant?: string; portraitEditorial: boolean}) => {
+const CJK_LETTER = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+const PUNCT_TOKEN = /^[,.;:!?，。！？、；：…—\-–~～·'"“”‘’()（）[\]【】]+$/;
+const SPEECH_ROLES = new Set(['speech', 'voice', 'dialogue', 'dialog', 'narration', 'narrator', 'tts', 'vocal', '语音', '旁白', '对白']);
+const BGM_ROLES = new Set(['bgm', 'music', 'bed', 'score', 'ambience', 'ambient', 'underscore', '配乐']);
+const SFX_ROLES = new Set(['sfx', 'fx', 'foley', 'effect', 'effects', '音效']);
+type TimedWord = {text: string; from: number; to: number};
+type FrameWindow = {from: number; to: number};
+
+const isPunctToken = (token: string) => PUNCT_TOKEN.test(token);
+const isMostlyCjk = (text: string) => {
+  let cjk = 0, latin = 0;
+  for (const ch of text) {
+    if (CJK_LETTER.test(ch)) cjk += 1;
+    else if (/[A-Za-z0-9]/.test(ch)) latin += 1;
+  }
+  return cjk > 0 && cjk >= latin;
+};
+const cjkUnits = (token: string) => {
+  let count = 0;
+  for (const ch of token) if (CJK_LETTER.test(ch)) count += 1;
+  return count;
+};
+const tokenWeight = (token: string) => {
+  const units = cjkUnits(token);
+  if (units > 0 && units === [...token].length) return units;
+  if (isPunctToken(token)) return 0.25;
+  const letters = [...token].filter(ch => /[A-Za-z0-9]/.test(ch)).length;
+  return Math.max(1, letters * 0.55);
+};
+const splitTokens = (text: string) => {
+  const trimmed = text.replace(/\s+/g, ' ').trim();
+  if (!trimmed) return [];
+  if (isMostlyCjk(trimmed)) return [...trimmed.replace(/\s+/g, '')];
+  return trimmed.split(' ').filter(Boolean);
+};
+const distributeWords = (text: string, from: number, to: number): TimedWord[] => {
+  const tokens = splitTokens(text);
+  if (!tokens.length || to <= from) return [];
+  const weights = tokens.map(tokenWeight);
+  const total = weights.reduce((sum, weight) => sum + weight, 0) || 1;
+  const span = to - from;
+  let consumed = 0;
+  let cursor = from;
+  const words: TimedWord[] = [];
+  tokens.forEach((token, index) => {
+    consumed += weights[index];
+    const at = index === tokens.length - 1 ? to : from + Math.round(span * consumed / total);
+    const end = Math.max(cursor, Math.min(to, at));
+    if (end > cursor) words.push({text: token, from: cursor, to: end});
+    cursor = end;
+  });
+  if (words.length) words[words.length - 1].to = to;
+  return words.filter(word => word.to > word.from);
+};
+const groupPages = (words: TimedWord[], cjk: boolean): TimedWord[][] => {
+  const pages: TimedWord[][] = [];
+  let index = 0;
+  while (index < words.length) {
+    let count = 0;
+    let spoken = 0;
+    const limit = cjk ? 6 : 3;
+    const earliestBreak = cjk ? 2 : 1;
+    while (index + count < words.length) {
+      const token = words[index + count].text;
+      const add = cjk
+        ? Math.max(cjkUnits(token), isPunctToken(token) ? 0 : [...token].length)
+        : (isPunctToken(token) ? 0 : 1);
+      if (spoken >= earliestBreak && spoken + add > limit) break;
+      count += 1;
+      spoken += add;
+      if (spoken >= earliestBreak && /[。！？!?…]$/.test(token)) break;
+      if (!cjk && spoken >= 1 && /[.!?]$/.test(token)) break;
+      if (spoken >= 2 && /[，、；;：:,]$/.test(token)) break;
+      if (spoken >= limit) break;
+    }
+    const take = Math.max(1, count);
+    pages.push(words.slice(index, index + take));
+    index += take;
+  }
+  if (cjk && pages.length >= 2) {
+    const last = pages[pages.length - 1];
+    const prev = pages[pages.length - 2];
+    const units = (page: TimedWord[]) => page.reduce((sum, word) => sum + (isPunctToken(word.text) ? 0 : Math.max(1, cjkUnits(word.text))), 0);
+    while (units(last) > 0 && units(last) < 2 && units(prev) > 2) {
+      const moved = prev.pop();
+      if (!moved) break;
+      last.unshift(moved);
+    }
+    if (prev.length && units(last) > 0 && units(last) < 2 && units(prev) + units(last) <= 6) {
+      pages[pages.length - 2] = prev.concat(last);
+      pages.pop();
+    }
+  }
+  return pages;
+};
+const usesCueSeconds = (word: CaptionWord) =>
+  typeof word.start === 'number' && typeof word.end === 'number' && word.end > word.start;
+const usesCueFrames = (word: CaptionWord) =>
+  typeof word.from === 'number' && typeof word.to === 'number' && word.to > word.from;
+const timedWords = (cue: Caption, fps: number): TimedWord[] => {
+  const parsed: TimedWord[] = [];
+  const span = Math.max(0, cue.to - cue.from);
+  const words = cue.words ?? [];
+  // Frame pairs are cue-relative when every `to` fits in the cue. A relative
+  // `from` may be larger than `cue.from`; that must not flip the word to absolute.
+  // Seconds in start/end are always cue-relative and win when both shapes exist.
+  const frameWords = words.filter(word => usesCueFrames(word) && !usesCueSeconds(word));
+  const relativeFrames = frameWords.length > 0 && frameWords.every(word =>
+    typeof word.to === 'number' && word.to <= span + 1);
+  for (const word of words) {
+    const text = word.text?.trim();
+    if (!text) continue;
+    if (usesCueSeconds(word)) {
+      const start = cue.from + Math.round(word.start! * fps);
+      parsed.push({text, from: start, to: Math.max(start + 1, cue.from + Math.round(word.end! * fps))});
+      continue;
+    }
+    if (usesCueFrames(word)) {
+      parsed.push(relativeFrames
+        ? {text, from: cue.from + word.from!, to: cue.from + word.to!}
+        : {text, from: word.from!, to: word.to!});
+    }
+  }
+  return parsed.length ? parsed : distributeWords(cue.text, cue.from, cue.to);
+};
+const selectPage = (pages: TimedWord[][], frame: number) => {
+  if (!pages.length) return null;
+  if (frame < pages[0][0].from) return pages[0];
+  for (const page of pages) {
+    if (frame >= page[0].from && frame < page[page.length - 1].to) return page;
+  }
+  return pages[pages.length - 1];
+};
+const activeWordIndex = (page: TimedWord[], frame: number) => {
+  let started = -1;
+  for (let index = 0; index < page.length; index += 1) {
+    const word = page[index];
+    if (isPunctToken(word.text)) continue;
+    if (frame >= word.from && frame < word.to) return index;
+    if (frame >= word.from) started = index;
+  }
+  return started;
+};
+
+// Life only. Words come from caption.words when prepare forwards them; otherwise
+// the cue text is split by the same token weights synthesize uses as a fallback.
+const LifeTikTokCaption = ({cue, frame, fps, width, height}: {cue: Caption; frame: number; fps: number;
+  width: number; height: number}) => {
+  const words = timedWords(cue, fps);
+  const cjk = isMostlyCjk(words.map(word => word.text).join('') || cue.text);
+  const page = selectPage(groupPages(words, cjk), frame);
+  const enter = spring({fps, frame: Math.max(0, frame - (page?.[0]?.from ?? cue.from)),
+    config: {damping: 12, stiffness: 180, mass: 0.55}});
+  if (!page?.length) return null;
+  const fontSize = Math.round(width * 0.07);
+  const stroke = Math.max(4, Math.round(fontSize * 0.09));
+  const half = fontSize * 0.62;
+  const bandTop = height * 0.58 + half;
+  const bandBottom = height * 0.66 - half;
+  const center = bandTop <= bandBottom ? Math.min(bandBottom, Math.max(bandTop, height * 0.62)) : height * 0.62;
+  const hot = activeWordIndex(page, frame);
+  const lift = (1 - enter) * Math.max(8, Math.round(fontSize * 0.18));
+  return <div style={{position: 'absolute', left: width * 0.05, right: width * 0.05, top: center,
+    transform: `translateY(-50%) translateY(${lift}px) scale(${0.94 + 0.06 * enter})`,
+    display: 'flex', justifyContent: 'center', flexWrap: 'wrap', columnGap: cjk ? 0 : '0.28em',
+    textAlign: 'center', pointerEvents: 'none',
+    fontFamily: '"Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", sans-serif',
+    fontWeight: 900, fontSize, lineHeight: 1.15}}>
+    {page.map((word, index) => <span key={`${word.from}-${index}`} style={{
+      color: index === hot ? '#FFD84A' : '#fff', display: 'inline-block',
+      WebkitTextStroke: `${stroke}px #000`, paintOrder: 'stroke fill',
+      textShadow: `0 ${Math.round(stroke * 0.65)}px 0 #000, 0 0 ${stroke}px #000`,
+      transform: index === hot ? 'translateY(-0.06em) scale(1.06)' : undefined,
+    }}>{word.text}</span>)}
+  </div>;
+};
+
+const trackRole = (track: Track): 'speech' | 'bgm' | 'sfx' | '' => {
+  const tokens = `${track.role ?? ''} ${track.kind ?? ''}`.toLowerCase().split(/[^a-z0-9\u4e00-\u9fff]+/).filter(Boolean);
+  if (tokens.some(token => SFX_ROLES.has(token))) return 'sfx';
+  if (tokens.some(token => SPEECH_ROLES.has(token))) return 'speech';
+  if (tokens.some(token => BGM_ROLES.has(token))) return 'bgm';
+  return '';
+};
+const isDuckedBgm = (track: Track) => track.loop && trackRole(track) !== 'sfx' && trackRole(track) !== 'speech';
+const speechEndFrame = (track: Track) => {
+  if (typeof track.to === 'number' && Number.isFinite(track.to)) return track.to;
+  const duration = track.duration ?? track.durationInFrames;
+  if (typeof duration === 'number' && Number.isFinite(duration)) return track.from + duration;
+  return null;
+};
+const mergeWindows = (windows: FrameWindow[]) => {
+  const sorted = windows.filter(item => item.to > item.from).sort((a, b) => a.from - b.from || a.to - b.to);
+  const merged: FrameWindow[] = [];
+  for (const item of sorted) {
+    const last = merged[merged.length - 1];
+    if (last && item.from <= last.to) last.to = Math.max(last.to, item.to);
+    else merged.push({from: item.from, to: item.to});
+  }
+  return merged;
+};
+// Speech roles with a duration win. Current props have neither, so caption cues
+// are the voice windows. Non-loop tracks are never windows and never ducked.
+const speechWindows = (tracks: Track[], captions: Caption[]) => {
+  const explicit: FrameWindow[] = [];
+  for (const track of tracks) {
+    if (trackRole(track) !== 'speech') continue;
+    const end = speechEndFrame(track);
+    if (end != null && end > track.from) explicit.push({from: track.from, to: end});
+  }
+  if (explicit.length) return mergeWindows(explicit);
+  return mergeWindows(captions.map(cue => ({from: cue.from, to: cue.to})));
+};
+const bgmDuckedVolume = (volume: number) => {
+  const proportional = volume * (0.07 / 0.21);
+  // Life beds near 0.21 land on 0.07. Hold that target through 0.25 so the old
+  // 0.24 cutoff does not jump to about 0.083, then ease back onto the same ratio.
+  if (volume >= 0.18 && volume <= 0.25) return Math.min(volume, 0.07);
+  if (volume > 0.25 && volume <= 0.4) {
+    const blend = (volume - 0.25) / 0.15;
+    return Math.min(volume, 0.07 + (proportional - 0.07) * blend);
+  }
+  return proportional;
+};
+const duckAmount = (frame: number, windows: FrameWindow[], fps: number) => {
+  const attack = Math.max(1, Math.round(fps * 0.08));
+  const release = Math.max(1, Math.round(fps * 0.2));
+  let amount = 0;
+  for (const window of windows) {
+    if (frame >= window.from && frame < window.to) amount = Math.max(amount, Math.min(1, (frame - window.from + 1) / attack));
+    else if (frame >= window.to && frame < window.to + release) amount = Math.max(amount, 1 - (frame - window.to) / release);
+  }
+  return Math.min(1, Math.max(0, amount));
+};
+
+const CaptionLayer = ({captions, shots, width, height, variant}: {captions: Caption[]; shots: Shot[];
+  width: number; height: number; variant?: string}) => {
   const frame = useCurrentFrame(), {fps} = useVideoConfig();
   const cue = captions.find(c => frame >= c.from && frame < c.to);
   if (!cue) return null;
-  if (variant === 'life') {
-    if (portraitEditorial) return <div style={{position: 'absolute', left: width * .073, right: width * .19, bottom: height * .235,
-      color: '#fffdf7', fontFamily: font, fontSize: Math.round(width * .048), lineHeight: 1.26,
-      fontWeight: 750, textAlign: 'center', textWrap: 'balance', overflowWrap: 'anywhere',
-      textShadow: '0 2px 3px #0b1428, 0 3px 8px #0b1428, 0 0 1px #0b1428', WebkitTextStroke: '1px #1118277a',
-      paintOrder: 'stroke fill', pointerEvents: 'none'}}>{cue.text}</div>;
-    const fadeInFrames = Math.max(1, Math.round(fps * 0.35));
-    const fadeOutFrames = Math.round(fps * 0.25);
-    const fadeIn = interpolate(frame - cue.from, [0, fadeInFrames], [0, 1], {easing: Easing.out(Easing.cubic), ...clamp});
-    const fadeOutStart = Math.max(cue.from, cue.to - fadeOutFrames);
-    const fadeOut = interpolate(frame, [fadeOutStart, Math.max(fadeOutStart + 1, cue.to)], [1, 0], {easing: Easing.in(Easing.cubic), ...clamp});
-    const reveal = fadeIn * fadeOut;
-    const vertical = height > width;
-    const inset = vertical ? width * 0.08 : width * 0.12;
-    const bottomInset = vertical ? height * 0.18 : height * 0.05;
-    const fontSize = vertical ? Math.max(18, Math.round(height * 0.028)) : Math.max(24, Math.round(height * 0.034));
-    return <div style={{position: 'absolute', left: inset, right: inset, bottom: bottomInset,
-      padding: '15px 34px', borderRadius: 999, background: 'rgba(48, 28, 16, 0.66)',
-      border: '1px solid rgba(255, 236, 214, 0.16)', boxShadow: '0 10px 30px rgba(20, 10, 4, 0.22)',
-      color: '#fff8ef', fontFamily: '"Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", sans-serif',
-      fontSize, fontWeight: 700, textAlign: 'center', lineHeight: 1.5,
-      letterSpacing: 0.4, textShadow: '0 1px 2px rgba(0,0,0,0.35)',
-      transform: `translateY(${(1 - reveal) * 10}px)`, opacity: reveal,
-      display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden'}}>{cue.text}</div>;
-  }
+  if (variant === 'life') return <LifeTikTokCaption cue={cue} frame={frame} fps={fps} width={width} height={height} />;
   const reveal = spring({fps, frame: frame-cue.from, config: {damping: 20, stiffness: 200}});
   const storyPuppet = shots.some(shot => {
     const motion = shot.story_motion;
@@ -457,6 +670,7 @@ const EndCard = ({card, frames, variant}: {card: Card; frames: number; variant?:
 export const SoundBook = (props: SoundBookProps) => {
   const frame = useCurrentFrame();
   const portraitEditorial = props.variant === 'life' && props.height > props.width;
+  const duckWindows = props.variant === 'life' ? speechWindows(props.audio, props.captions) : [];
   return <AbsoluteFill style={{background: props.variant === 'life' ? '#24160f' : '#07101f'}}>
     {props.introFrames > 0 && <Sequence from={0} durationInFrames={props.introFrames}><Intro props={props} /></Sequence>}
     {props.shots.map((shot, shotArrayIdx) => {
@@ -487,26 +701,32 @@ export const SoundBook = (props: SoundBookProps) => {
     {props.cta && props.ctaFrames > 0 && <Sequence from={props.ctaFrom} durationInFrames={props.ctaFrames}>
       <EndCard card={props.cta} frames={props.ctaFrames} variant={props.variant} />
     </Sequence>}
-    <CaptionLayer captions={props.captions} shots={props.shots} width={props.width} height={props.height} variant={props.variant}
-      portraitEditorial={portraitEditorial} />
+    <CaptionLayer captions={props.captions} shots={props.shots} width={props.width} height={props.height} variant={props.variant} />
     {props.audio.map((track, i) => {
       const fadeIn = track.fade_in ?? 0;
       const fadeOut = track.fade_out ?? 0;
       const shaped = fadeIn > 0 || fadeOut > 0;
       const fadeInFrames = Math.round(fadeIn * props.fps);
       const fadeOutFrames = Math.round(fadeOut * props.fps);
+      // Life loop beds duck under speech. Story and cartoon audio stay on the
+      // authored curve. Non-loop SFX never enter this branch.
+      const duck = props.variant === 'life' && isDuckedBgm(track);
+      const dynamic = shaped || duck;
       // <Audio> from= starts a Sequence. volume(f) receives the local media frame
       // (0 at `from`; startsAt is 0 when from >= 0). Looping defaults to "repeat",
       // which wraps f every file loop, so a composition-length fade must opt into "extend".
       const audible = Math.max(1, props.durationInFrames - track.from);
       const fadeOutStart = Math.max(0, audible - fadeOutFrames);
       return <Audio key={i} src={staticFile(track.src)} from={track.from} loop={track.loop}
-        {...(shaped && track.loop ? {loopVolumeCurveBehavior: 'extend' as const} : {})}
-        volume={shaped ? (f) => {
+        {...(dynamic && track.loop ? {loopVolumeCurveBehavior: 'extend' as const} : {})}
+        volume={dynamic ? (f) => {
           let gain = 1;
           if (fadeInFrames > 0) gain *= interpolate(f, [0, fadeInFrames], [0, 1], {easing: Easing.inOut(Easing.sin), ...clamp});
           if (fadeOutFrames > 0) gain *= interpolate(f, [fadeOutStart, Math.max(fadeOutStart + 1, audible)], [1, 0], {easing: Easing.inOut(Easing.sin), ...clamp});
-          return track.volume * gain;
+          if (!duck) return track.volume * gain;
+          const amount = duckAmount(track.from + f, duckWindows, props.fps);
+          const level = track.volume + (bgmDuckedVolume(track.volume) - track.volume) * amount;
+          return level * gain;
         } : track.volume} />;
     })}
   </AbsoluteFill>;

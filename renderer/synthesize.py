@@ -7,6 +7,10 @@
 * ``moss`` — MOSS-TTS-Nano, kept for episodes that already pin that engine
 
 Set ``SOUNDBOOK_TTS_ENGINE=edge`` or ``moss`` to override the manifest locally or in CI.
+
+Edge lines also get a ``<wav-stem>.words.json`` sidecar. ``Communicate.stream()``
+is asked for ``WordBoundary`` events; when those events are missing the sidecar
+still gets a token-weight estimate. A timing failure never blocks the wav.
 """
 from __future__ import annotations
 
@@ -59,11 +63,20 @@ _ZH_EDGE = {
     "lingyu": "zh-CN-XiaochenNeural",
 }
 _EN_EDGE = {
-    "nathan": "en-US-AndrewNeural",
+    "nathan": "en-US-AndrewMultilingualNeural",
     "adam": "en-US-BrianNeural",
-    "ava": "en-US-AriaNeural",
+    "ava": "en-US-AvaMultilingualNeural",
     "bella": "en-US-JennyNeural",
 }
+# Classic neural voices used when the multilingual short names are not installed.
+_MULTILINGUAL_FALLBACK = {
+    "en-US-AndrewMultilingualNeural": "en-US-AndrewNeural",
+    "en-US-AvaMultilingualNeural": "en-US-AriaNeural",
+}
+_EDGE_TICKS_PER_SECOND = 10_000_000
+_TIMING_TOKEN = re.compile(
+    r"[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)?|[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]|[^\s]"
+)
 _JA_FEMALE = {"saki": "ja-JP-NanamiNeural", "soyo": "ja-JP-NanamiNeural"}
 _KO_FEMALE = {"xiaoyu", "yuewen", "lingyu", "longxiaochun", "longanyang", "林岚"}
 _CROSS_EDGE = {**_ZH_EDGE, **_EN_EDGE, **_JA_FEMALE}
@@ -194,7 +207,62 @@ def _lookup_voice(table: dict[str, str], voice: str) -> str | None:
     return table.get(hyphenless)
 
 
-def resolve_edge_voice(voice: str, language: str, speaker: str = "") -> str:
+def prefers_multilingual_alias(voice: str, _language: str = "") -> bool:
+    """True when this request may resolve to Andrew/Ava Multilingual."""
+    requested = (voice or "").strip()
+    if requested in _MULTILINGUAL_FALLBACK:
+        return True
+    if re.search(r"Neural$", requested):
+        return False
+    # Nathan/Ava are multilingual aliases in every language slot.
+    return _voice_key(requested) in {"nathan", "ava"}
+
+
+def degrade_unsupported_voice(voice: str, available: set[str] | None) -> str:
+    """Keep a multilingual voice when the catalog is unknown or lists it.
+
+    ``available is None`` means the catalog was not loaded. An empty catalog
+    or a catalog that omits the multilingual short name drops to the classic
+    neural voice so synthesis still has a free Edge voice to call.
+    """
+    fallback = _MULTILINGUAL_FALLBACK.get(voice)
+    if not fallback or available is None or voice in available:
+        return voice
+    return fallback
+
+
+def edge_voice_names() -> set[str] | None:
+    """Short names from ``edge_tts.list_voices()``, or None when the catalog is unreachable."""
+    try:
+        import edge_tts
+    except ImportError:
+        return None
+    try:
+        rows = asyncio.run(edge_tts.list_voices())
+    except Exception:
+        return None
+    names: set[str] = set()
+    for row in rows or []:
+        if isinstance(row, dict):
+            short = str(row.get("ShortName") or row.get("Name") or "").strip()
+        else:
+            short = str(getattr(row, "short_name", "") or row).strip()
+        if short:
+            names.add(short)
+    return names
+
+
+def resolve_edge_voice(
+    voice: str,
+    language: str,
+    speaker: str = "",
+    available: set[str] | None = None,
+) -> str:
+    """Map a MOSS name, Aliyun name, character name, or Edge name to an Edge voice."""
+    return degrade_unsupported_voice(_map_edge_voice(voice, language, speaker), available)
+
+
+def _map_edge_voice(voice: str, language: str, speaker: str = "") -> str:
     """Map a MOSS name, Aliyun name, character name, or Edge name to an Edge voice."""
     requested = (voice or "").strip()
     if re.search(r"Neural$", requested):
@@ -280,28 +348,544 @@ def convert_speech_wav(source: Path, destination: Path, speaker: str = "") -> No
     temporary.replace(destination)
 
 
-def write_edge_mp3(text: str, voice: str, rate: str, destination: Path) -> None:
+def word_timing_sidecar(audio: Path) -> Path:
+    """JSON beside a speech wav: ``line-abc.wav`` -> ``line-abc.words.json``."""
+    return audio.with_name(f"{audio.stem}.words.json")
+
+
+def _boundary_seconds(value: object) -> float:
+    """``Communicate.stream`` offsets are 100-nanosecond ticks."""
+    try:
+        ticks = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0.0
+    if ticks < 0:
+        return 0.0
+    return ticks / _EDGE_TICKS_PER_SECOND
+
+
+def boundaries_to_words(events: list[dict]) -> list[dict]:
+    """Turn WordBoundary stream events into ``{text, start, end}`` seconds."""
+    words: list[dict] = []
+    for event in events:
+        if str(event.get("type") or "") not in {"WordBoundary", "wordBoundary"}:
+            continue
+        text = str(event.get("text") or "").strip()
+        if not text:
+            continue
+        start = _boundary_seconds(event.get("offset"))
+        duration = _boundary_seconds(event.get("duration"))
+        words.append({"text": text, "start": round(start, 4), "end": round(start + max(0.0, duration), 4)})
+    return words
+
+
+def _timing_weight(token: str) -> float:
+    if re.fullmatch(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", token):
+        return 1.0
+    if re.fullmatch(r"[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)?", token):
+        return max(1.0, len(token) * 0.6)
+    return 0.25
+
+
+def iter_timing_tokens(text: str) -> list[tuple[str, float]]:
+    """Spoken tokens and relative weights. CJK characters share weight; punctuation is light."""
+    return [(match.group(0), _timing_weight(match.group(0))) for match in _TIMING_TOKEN.finditer(text or "")]
+
+
+def _match_key(text: str) -> str:
+    """Letters and CJK only, so punctuation and case do not block a word match."""
+    chars: list[str] = []
+    for char in text or "":
+        if re.fullmatch(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]", char) or char.isalnum():
+            chars.append(char.casefold())
+    return "".join(chars)
+
+
+def distribute_token_timings(text: str, duration: float) -> list[dict]:
+    """Spread ``duration`` seconds across tokens when Edge sends no word events."""
+    duration = max(0.0, float(duration))
+    tokens = iter_timing_tokens(text)
+    if not tokens or duration <= 0:
+        return []
+    total = sum(weight for _, weight in tokens) or 1.0
+    cursor = 0.0
+    words: list[dict] = []
+    for index, (token, weight) in enumerate(tokens):
+        end = duration if index == len(tokens) - 1 else cursor + duration * weight / total
+        words.append({"text": token, "start": round(cursor, 4), "end": round(max(cursor, end), 4)})
+        cursor = end
+    words[-1]["end"] = round(duration, 4)
+    if words[-1]["end"] < words[-1]["start"]:
+        words[-1]["end"] = words[-1]["start"]
+    return words
+
+
+def estimate_speech_seconds(text: str, language: str) -> float:
+    """Duration guess used only when the wav header cannot be read."""
+    tokens = iter_timing_tokens(text)
+    if not tokens:
+        return 0.4
+    lang = (language or "zh").split("-")[0].lower()
+    if lang in {"zh", "ja", "ko"}:
+        units = sum(weight for _, weight in tokens)
+        return max(0.4, units * 0.18)
+    return max(0.4, len(tokens) * 0.32)
+
+
+def align_word_timings(
+    words: list[dict],
+    wav_duration: float,
+    raw_duration: float | None = None,
+) -> list[dict]:
+    """Shift Edge offsets for leading silence trim, then fit them inside the wav."""
+    if wav_duration <= 0 or not words:
+        return []
+    shift = 0.0
+    if raw_duration and raw_duration > wav_duration + 0.02:
+        first = max(0.0, float(words[0].get("start") or 0))
+        shift = min(first, raw_duration - wav_duration)
+    aligned: list[dict] = []
+    for word in words:
+        text = str(word.get("text") or "").strip()
+        if not text or "start" not in word or "end" not in word:
+            continue
+        try:
+            raw_start = float(word["start"])
+            raw_end = float(word["end"])
+        except (TypeError, ValueError):
+            continue
+        start = max(0.0, raw_start - shift)
+        end = max(start, raw_end - shift)
+        aligned.append({"text": text, "start": start, "end": end})
+    if not aligned:
+        return []
+    last = aligned[-1]["end"]
+    if last > wav_duration and last > 0:
+        scale = wav_duration / last
+        for word in aligned:
+            word["start"] = max(0.0, word["start"] * scale)
+            word["end"] = min(wav_duration, max(word["start"], word["end"] * scale))
+    else:
+        for word in aligned:
+            word["end"] = min(wav_duration, word["end"])
+            if word["start"] >= wav_duration:
+                word["start"] = wav_duration
+    cleaned: list[dict] = []
+    for word in aligned:
+        start = round(float(word["start"]), 4)
+        end = round(float(word["end"]), 4)
+        if end <= start:
+            end = round(min(wav_duration, start + 0.02), 4)
+        if end <= start or start >= wav_duration:
+            continue
+        cleaned.append({"text": word["text"], "start": start, "end": end})
+    return cleaned
+
+
+def caption_words_in_window(words: list[dict], start: float, end: float) -> list[dict]:
+    """Spoken words owned by ``[start, end)``, with times relative to ``start``.
+
+    Ownership follows the word's midpoint, not a clipped overlap. A word whose
+    middle sits in the next subtitle chunk stays with that chunk, even when its
+    head crosses this window. Returned ``start``/``end`` keep the real bounds
+    (they may extend outside the window) so a later aligner can leave pauses
+    where Edge measured them.
+    """
+    if end <= start:
+        return []
+    selected: list[dict] = []
+    for word in words or []:
+        text = str(word.get("text") or "").strip()
+        if not text:
+            continue
+        try:
+            word_start = float(word.get("start"))
+            word_end = float(word.get("end"))
+        except (TypeError, ValueError):
+            continue
+        if word_end <= word_start:
+            continue
+        midpoint = (word_start + word_end) / 2.0
+        if midpoint < start or midpoint >= end:
+            continue
+        selected.append({
+            "text": text,
+            "start": round(word_start - start, 4),
+            "end": round(word_end - start, 4),
+        })
+    selected.sort(key=lambda item: (float(item["start"]), float(item["end"])))
+    return selected
+
+
+def _place_tokens_on_span(tokens: list[tuple[str, float]], start: float, end: float) -> list[dict]:
+    """Lay tokens inside one real word. The outer bounds stay on that word."""
+    if not tokens or end <= start:
+        return []
+    if len(tokens) == 1:
+        return [{"text": tokens[0][0], "start": round(start, 4), "end": round(end, 4)}]
+    total = sum(max(weight, 0.01) for _, weight in tokens) or 1.0
+    cursor = float(start)
+    placed: list[dict] = []
+    for index, (token, weight) in enumerate(tokens):
+        if index == len(tokens) - 1:
+            token_end = float(end)
+        else:
+            token_end = cursor + (float(end) - float(start)) * max(weight, 0.01) / total
+        token_end = max(cursor, token_end)
+        placed.append({"text": token, "start": round(cursor, 4), "end": round(token_end, 4)})
+        cursor = token_end
+    placed[-1]["end"] = round(float(end), 4)
+    if placed[-1]["end"] < placed[-1]["start"]:
+        placed[-1]["end"] = placed[-1]["start"]
+    return placed
+
+
+def _pull_unmatched_punct(
+    tokens: list[tuple[str, float]],
+    index: int,
+) -> tuple[list[tuple[str, float]], int]:
+    pulled: list[tuple[str, float]] = []
+    while index < len(tokens) and not _match_key(tokens[index][0]):
+        pulled.append(tokens[index])
+        index += 1
+    return pulled, index
+
+
+def _match_caption_groups(
+    tokens: list[tuple[str, float]],
+    spoken: list[dict],
+) -> list[tuple[list[tuple[str, float]], float, float]] | None:
+    """Pair caption tokens to spoken words when the normalized text agrees.
+
+    CJK is consumed one caption character at a time, so one Edge word can
+    cover several characters without giving those characters the pause that
+    belongs between words. Punctuation stays inside the neighboring word.
+    """
+    groups: list[tuple[list[tuple[str, float]], float, float]] = []
+    leading, index = _pull_unmatched_punct(tokens, 0)
+    matched = 0
+    for word in spoken:
+        key = _match_key(str(word.get("text") or ""))
+        if not key:
+            continue
+        consumed: list[tuple[str, float]] = []
+        built = ""
+        while index < len(tokens) and len(built) < len(key):
+            part = _match_key(tokens[index][0])
+            if not part or not key.startswith(built + part):
+                return None
+            consumed.append(tokens[index])
+            built += part
+            index += 1
+        if built != key or not consumed:
+            return None
+        trailing, index = _pull_unmatched_punct(tokens, index)
+        groups.append((leading + consumed + trailing, float(word["start"]), float(word["end"])))
+        leading = []
+        matched += 1
+    if matched == 0 or index != len(tokens):
+        return None
+    return groups
+
+
+def _allocate_unmatched_tokens(tokens: list[tuple[str, float]], spoken: list[dict]) -> list[dict]:
+    """Put unmatched caption tokens inside real word spans, never across a pause."""
+    spans = [(float(word["start"]), float(word["end"])) for word in spoken if float(word["end"]) > float(word["start"])]
+    if not tokens or not spans:
+        return []
+    durations = [max(0.0, end - start) for start, end in spans]
+    if sum(durations) <= 0:
+        durations = [1.0] * len(spans)
+    weights = [max(weight, 0.01) for _, weight in tokens]
+    total_weight = sum(weights) or 1.0
+    total_duration = sum(durations) or 1.0
+    edges: list[float] = []
+    consumed_duration = 0.0
+    for duration in durations:
+        consumed_duration += total_weight * duration / total_duration
+        edges.append(consumed_duration)
+    edges[-1] = total_weight
+    groups: list[list[tuple[str, float]]] = [[] for _ in spans]
+    word_index = 0
+    consumed = 0.0
+    for token, weight in tokens:
+        piece = max(weight, 0.01)
+        midpoint = consumed + piece / 2.0
+        while word_index < len(spans) - 1 and midpoint > edges[word_index] + 1e-9:
+            word_index += 1
+        groups[word_index].append((token, piece))
+        consumed += piece
+    placed: list[dict] = []
+    for group, (start, end) in zip(groups, spans):
+        placed.extend(_place_tokens_on_span(group, start, end))
+    return placed
+
+
+def align_caption_tokens(
+    caption_text: str,
+    spoken_words: list[dict] | None,
+    start: float,
+    end: float,
+) -> list[dict]:
+    """Place caption tokens on the spoken words inside one cue.
+
+    ``start``/``end`` are seconds from the beginning of the wav. Returned
+    times are relative to ``start``. When the caption matches the spoken
+    words (case and punctuation ignored; CJK one character at a time), each
+    token keeps that word's real start and end. Otherwise tokens are shared
+    across those word spans only, so the silence between words stays empty.
+    A word whose midpoint belongs to the next chunk is not used here.
+    """
+    window = float(end) - float(start)
+    if window <= 0:
+        return []
+    fallback = distribute_token_timings(caption_text, window)
+    owned = caption_words_in_window(spoken_words or [], start, end)
+    if not owned:
+        return fallback
+    tokens = iter_timing_tokens(caption_text)
+    if not tokens:
+        return []
+    matched = _match_caption_groups(tokens, owned)
+    if matched is not None:
+        placed: list[dict] = []
+        for group, word_start, word_end in matched:
+            placed.extend(_place_tokens_on_span(group, word_start, word_end))
+        return placed or fallback
+    placed = _allocate_unmatched_tokens(tokens, owned)
+    return placed or fallback
+
+
+def _probe_duration_seconds(path: Path) -> float | None:
+    if not path.is_file():
+        return None
+    if path.suffix.lower() == ".wav":
+        try:
+            import wave
+
+            with wave.open(str(path), "rb") as audio:
+                rate = audio.getframerate()
+                if rate <= 0:
+                    return None
+                return audio.getnframes() / rate
+        except Exception:
+            return None
+    try:
+        proc = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=20,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        proc = None
+    if proc is not None and proc.returncode == 0:
+        try:
+            value = float((proc.stdout or "").strip())
+        except ValueError:
+            value = 0.0
+        if value > 0:
+            return value
+    if path.suffix.lower() == ".mp3":
+        try:
+            size = path.stat().st_size
+        except OSError:
+            return None
+        if size >= 128:
+            # Edge writes audio-24khz-48kbitrate-mono-mp3. Byte length is a fallback clock.
+            return size / 6000
+    return None
+
+
+def _read_sidecar(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    words = data.get("words")
+    if not isinstance(words, list) or not words:
+        return None
+    return data
+
+
+def publish_word_timings(
+    audio: Path,
+    *,
+    text: str,
+    voice: str,
+    language: str,
+    audio_rel: str,
+    fresh_words: list[dict] | None,
+    fresh_source: str | None = None,
+    raw_duration: float | None = None,
+    rate: str = "",
+) -> dict | None:
+    """Write the sidecar. Never raises: a timing problem must not discard the wav.
+
+    ``fresh_words is None`` means the wav was already on disk. An existing
+    sidecar is kept. A missing one is filled with token weights.
+    """
+    try:
+        sidecar = word_timing_sidecar(audio)
+        if fresh_words is None:
+            existing = _read_sidecar(sidecar)
+            if existing:
+                return existing
+        duration = _probe_duration_seconds(audio) or estimate_speech_seconds(text, language)
+        source = "token-weight"
+        words: list[dict] = []
+        if fresh_words:
+            words = align_word_timings(fresh_words, duration, raw_duration)
+            if words:
+                source = fresh_source or "edge-word-boundary"
+        if not words:
+            words = distribute_token_timings(text, duration)
+            source = "token-weight"
+        payload = {
+            "version": 1,
+            "text": text,
+            "voice": voice,
+            "language": language,
+            "audio": audio_rel,
+            "source": source,
+            "rate": rate,
+            "duration": round(float(duration), 4),
+            "words": words,
+        }
+        sidecar.parent.mkdir(parents=True, exist_ok=True)
+        sidecar.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        return payload
+    except Exception as exc:
+        print(f"Word timing sidecar skipped: {exc}", flush=True)
+        return None
+
+
+def _coerce_edge_result(produced: object) -> tuple[list[dict], float | None]:
+    """Accept the stream tuple, a bare word list, or a mocked ``None``."""
+    if isinstance(produced, tuple) and len(produced) == 2 and isinstance(produced[0], list):
+        raw = produced[1]
+        duration = float(raw) if isinstance(raw, (int, float)) and raw > 0 else None
+        return produced[0], duration
+    if isinstance(produced, list):
+        return produced, None
+    return [], None
+
+
+def _exception_text(exc: BaseException) -> str:
+    """Type names and messages, including the chained cause Edge wrapped."""
+    parts = [type(exc).__name__, str(exc)]
+    seen = {id(exc)}
+    current = exc
+    for _ in range(4):
+        cause = current.__cause__ or current.__context__
+        if not isinstance(cause, BaseException) or id(cause) in seen:
+            break
+        seen.add(id(cause))
+        parts.append(type(cause).__name__)
+        parts.append(str(cause))
+        current = cause
+    return " ".join(parts).lower()
+
+
+def _no_audio_received(exc: BaseException) -> bool:
+    text = _exception_text(exc)
+    return "noaudioreceived" in text or "no audio was received" in text
+
+
+def _voice_unsupported(exc: BaseException) -> bool:
+    text = _exception_text(exc)
+    markers = (
+        "invalid voice",
+        "voice not found",
+        "unknown voice",
+        "unsupported voice",
+        "is not supported",
+        "no such voice",
+        "cannot find voice",
+        "noaudioreceived",
+        "no audio was received",
+    )
+    return any(marker in text for marker in markers)
+
+
+async def _stream_edge_mp3(text: str, voice: str, rate: str, destination: Path) -> list[dict]:
+    import edge_tts
+
+    try:
+        communicate = edge_tts.Communicate(text, voice, rate=rate, boundary="WordBoundary")
+    except TypeError:
+        communicate = edge_tts.Communicate(text, voice, rate=rate)
+        await communicate.save(str(destination))
+        return []
+    audio = bytearray()
+    events: list[dict] = []
+    async for chunk in communicate.stream():
+        if not isinstance(chunk, dict):
+            continue
+        kind = chunk.get("type")
+        if kind == "audio" and chunk.get("data"):
+            audio.extend(chunk["data"])
+        elif kind in {"WordBoundary", "wordBoundary"}:
+            events.append(chunk)
+    if len(audio) < 128:
+        raise RuntimeError("edge-tts returned an empty audio file")
+    destination.write_bytes(bytes(audio))
+    return boundaries_to_words(events)
+
+
+def write_edge_mp3(text: str, voice: str, rate: str, destination: Path) -> tuple[list[dict], float | None]:
+    """Write the mp3 Edge already produced, and return word timings when the stream has them.
+
+    A metadata failure falls back to ``Communicate.save`` so the audio path
+    stays the one this renderer already shipped. ``NoAudioReceived`` is not a
+    metadata failure: swallowing it would hide the only signal that this
+    voice produced no audio. Empty timings mean the caller should estimate
+    by token weight.
+    """
+    try:
+        words = asyncio.run(_stream_edge_mp3(text, voice, rate, destination))
+        if destination.is_file() and destination.stat().st_size >= 128:
+            return words, _probe_duration_seconds(destination)
+    except Exception as exc:
+        if _no_audio_received(exc):
+            raise
+    if destination.exists():
+        destination.unlink()
     import edge_tts
 
     communicate = edge_tts.Communicate(text, voice, rate=rate)
     asyncio.run(communicate.save(str(destination)))
+    return [], _probe_duration_seconds(destination)
 
 
-def synthesize_edge_file(text: str, voice: str, rate: str, destination: Path, speaker: str = "") -> None:
-    """Synthesize one line, retrying the network call up to three times."""
+def synthesize_edge_file(
+    text: str,
+    voice: str,
+    rate: str,
+    destination: Path,
+    speaker: str = "",
+) -> tuple[list[dict], float | None]:
+    """Synthesize one line, retrying the network call up to three times.
+
+    Returns ``(word_timings, raw_mp3_seconds)``. The wav is still required to
+    pass the same size check as before; timings may be empty.
+    """
     last_error: Exception | None = None
     mp3 = destination.with_suffix(".mp3")
     for attempt in range(1, EDGE_ATTEMPTS + 1):
         try:
             if mp3.exists():
                 mp3.unlink()
-            write_edge_mp3(text, voice, rate, mp3)
+            words, raw_duration = _coerce_edge_result(write_edge_mp3(text, voice, rate, mp3))
             if not mp3.is_file() or mp3.stat().st_size < 128:
                 raise RuntimeError("edge-tts returned an empty audio file")
+            if raw_duration is None:
+                raw_duration = _probe_duration_seconds(mp3)
             convert_speech_wav(mp3, destination, speaker)
             if not destination.is_file() or destination.stat().st_size < MIN_WAV_BYTES:
                 raise RuntimeError("converted speech is empty")
-            return
+            return words, raw_duration
         except Exception as exc:
             last_error = exc
             if destination.exists():
@@ -312,7 +896,8 @@ def synthesize_edge_file(text: str, voice: str, rate: str, destination: Path, sp
         finally:
             if mp3.exists():
                 mp3.unlink()
-    raise RuntimeError(f"Edge neural TTS failed after {EDGE_ATTEMPTS} attempts: {last_error}")
+    detail = f"{type(last_error).__name__}: {last_error}" if last_error else "unknown error"
+    raise RuntimeError(f"Edge neural TTS failed after {EDGE_ATTEMPTS} attempts: {detail}") from last_error
 
 
 def active_tts_engine(doc: dict) -> str:
@@ -377,20 +962,130 @@ def _write_manifest(manifest_path: Path, doc: dict) -> None:
     manifest_path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
 
 
+def _edge_cache_path(output_dir: Path, language: str, voice: str, text: str) -> Path:
+    return output_dir / f"line-{speech_cache_id(f'edge:{language}', voice, text)}.wav"
+
+
+def render_edge_line(
+    output_dir: Path,
+    language: str,
+    voice: str,
+    text: str,
+    rate: str,
+    speaker: str,
+) -> tuple[str, Path, list[dict] | None, float | None, str | None]:
+    """Synthesize one cached line.
+
+    On a cache hit the word list is ``None`` (keep or create the sidecar
+    without calling Edge). After a fresh render the list may be empty; the
+    source string tells the sidecar writer which clock to trust.
+    """
+    output = _edge_cache_path(output_dir, language, voice, text)
+    if _usable(output):
+        return voice, output, None, None, None
+    try:
+        words, raw_duration = synthesize_edge_file(text, voice, rate, output, speaker)
+    except RuntimeError as exc:
+        fallback = _MULTILINGUAL_FALLBACK.get(voice)
+        if not fallback or fallback == voice or not _voice_unsupported(exc):
+            raise
+        print(f"Edge voice {voice} is unavailable ({exc}), using {fallback}", flush=True)
+        voice = fallback
+        output = _edge_cache_path(output_dir, language, voice, text)
+        if _usable(output):
+            return voice, output, None, None, None
+        try:
+            words, raw_duration = synthesize_edge_file(text, voice, rate, output, speaker)
+        except RuntimeError as fallback_error:
+            raise RuntimeError(f"{fallback_error} | original: {exc}") from exc
+    source = "edge-word-boundary" if words else "token-weight"
+    return voice, output, words, raw_duration, source
+
+
+def _store_line_timing(
+    record: dict,
+    *,
+    file_key: str,
+    pointer_key: str,
+    words_key: str,
+    audio: Path,
+    text: str,
+    voice: str,
+    language: str,
+    rate: str,
+    fresh_words: list[dict] | None,
+    fresh_source: str | None,
+    raw_duration: float | None,
+    mark_speech: bool,
+) -> None:
+    record[file_key] = _manifest_path(audio)
+    if mark_speech:
+        record.setdefault("role", "speech")
+    payload = publish_word_timings(
+        audio,
+        text=text,
+        voice=voice,
+        language=language,
+        audio_rel=_manifest_path(audio),
+        fresh_words=fresh_words,
+        fresh_source=fresh_source,
+        raw_duration=raw_duration,
+        rate=rate,
+    )
+    if not payload:
+        return
+    record[pointer_key] = _manifest_path(word_timing_sidecar(audio))
+    words = payload.get("words")
+    if isinstance(words, list):
+        record[words_key] = words
+
+
 def synthesize_edge(manifest_path: Path, doc: dict) -> None:
     language = str(doc.get("language") or "zh")
     default_voice = DEFAULT_VOICE.get(language, "Weiguo")
     output_dir = Path("media/tts")
     output_dir.mkdir(parents=True, exist_ok=True)
     rate = str(doc.get("tts_rate") or "").strip() or edge_rate(language)
+    requested_voices = [str(doc.get("intro_tts_voice") or default_voice)]
+    for track in doc.get("audio_tracks", []):
+        requested_voices.append(str(track.get("tts_voice") or default_voice))
+    available = (
+        edge_voice_names()
+        if any(prefers_multilingual_alias(item, language) for item in requested_voices)
+        else None
+    )
 
     def edge_voice(requested: str, speaker: str) -> str:
-        return resolve_edge_voice(requested or default_voice, language, speaker)
+        return resolve_edge_voice(requested or default_voice, language, speaker, available)
+
+    def bind_intro(voice: str, text: str) -> str:
+        used, output, fresh_words, raw_duration, source = render_edge_line(
+            output_dir, language, voice, text, rate, "片头",
+        )
+        _store_line_timing(
+            doc, file_key="intro_voice_file", pointer_key="intro_word_timings_file",
+            words_key="intro_word_timings", audio=output, text=text, voice=used,
+            language=language, rate=rate, fresh_words=fresh_words, fresh_source=source,
+            raw_duration=raw_duration, mark_speech=False,
+        )
+        return used
+
+    def bind_track(track: dict, voice: str, text: str, speaker: str) -> tuple[str, Path]:
+        used, output, fresh_words, raw_duration, source = render_edge_line(
+            output_dir, language, voice, text, rate, speaker,
+        )
+        _store_line_timing(
+            track, file_key="file", pointer_key="word_timings_file", words_key="word_timings",
+            audio=output, text=text, voice=used, language=language, rate=rate,
+            fresh_words=fresh_words, fresh_source=source, raw_duration=raw_duration,
+            mark_speech=True,
+        )
+        return used, output
 
     intro_text = normalize_tts_text(str(doc.get("intro_tts_text") or ""), language)
     intro_speaker = "片头"
     intro_voice = edge_voice(str(doc.get("intro_tts_voice") or default_voice), intro_speaker)
-    intro_output = output_dir / f"line-{speech_cache_id(f'edge:{language}', intro_voice, intro_text)}.wav"
+    intro_output = _edge_cache_path(output_dir, language, intro_voice, intro_text)
     tracks = []
     for track in doc.get("audio_tracks", []):
         text = normalize_tts_text(str(track.get("tts_text") or ""), language)
@@ -398,32 +1093,28 @@ def synthesize_edge(manifest_path: Path, doc: dict) -> None:
             continue
         speaker = str(track.get("speaker") or "")
         voice = edge_voice(str(track.get("tts_voice") or default_voice), speaker)
-        output = output_dir / f"line-{speech_cache_id(f'edge:{language}', voice, text)}.wav"
+        output = _edge_cache_path(output_dir, language, voice, text)
         tracks.append((track, voice, text, speaker, output))
 
     missing_intro = bool(intro_text) and not _usable(intro_output)
     missing_lines = [item for item in tracks if not _usable(item[4])]
     if not missing_intro and not missing_lines:
         if intro_text:
-            doc["intro_voice_file"] = _manifest_path(intro_output)
-        for track, _voice, _text, _speaker, output in tracks:
-            track["file"] = _manifest_path(output)
+            bind_intro(intro_voice, intro_text)
+        for track, voice, text, speaker, _output in tracks:
+            bind_track(track, voice, text, speaker)
         _write_manifest(manifest_path, doc)
         print(f"Edge cache linked: {len(tracks)} speech tracks", flush=True)
         return
 
     if intro_text:
-        if missing_intro:
-            synthesize_edge_file(intro_text, intro_voice, rate, intro_output, intro_speaker)
-        doc["intro_voice_file"] = _manifest_path(intro_output)
-        print(f"Edge intro: {len(intro_text)} characters, voice {intro_voice}", flush=True)
+        used_intro = bind_intro(intro_voice, intro_text)
+        print(f"Edge intro: {len(intro_text)} characters, voice {used_intro}", flush=True)
     count = 0
-    for track, voice, text, speaker, output in tracks:
+    for track, voice, text, speaker, _output in tracks:
         count += 1
-        if not _usable(output):
-            synthesize_edge_file(text, voice, rate, output, speaker)
-        track["file"] = _manifest_path(output)
-        print(f"Edge speech {count}: {len(text)} characters, voice {voice}, {output.stat().st_size} bytes", flush=True)
+        used, output = bind_track(track, voice, text, speaker)
+        print(f"Edge speech {count}: {len(text)} characters, voice {used}, {output.stat().st_size} bytes", flush=True)
     if count == 0:
         raise RuntimeError("Edge render has no spoken lines")
     _write_manifest(manifest_path, doc)

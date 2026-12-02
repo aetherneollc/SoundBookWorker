@@ -1,17 +1,27 @@
 import json
 import os
+import sys
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 from unittest import mock
 
 from renderer.synthesize import (
+    align_caption_tokens,
+    align_word_timings,
+    boundaries_to_words,
+    caption_words_in_window,
+    distribute_token_timings,
     edge_audio_filter,
     edge_ffmpeg_command,
     normalize_tts_text,
+    publish_word_timings,
     resolve_edge_voice,
     speech_cache_id,
     synthesize,
+    word_timing_sidecar,
+    write_edge_mp3,
 )
 
 
@@ -96,9 +106,9 @@ class EdgeVoiceTests(unittest.TestCase):
             ('Yuewen', 'zh', ''): 'zh-CN-XiaoyiNeural',
             ('longanyang', 'zh', ''): 'zh-CN-XiaoyiNeural',
             ('Lingyu', 'zh', ''): 'zh-CN-XiaochenNeural',
-            ('Nathan', 'en', ''): 'en-US-AndrewNeural',
+            ('Nathan', 'en', ''): 'en-US-AndrewMultilingualNeural',
             ('Adam', 'en', ''): 'en-US-BrianNeural',
-            ('Ava', 'en', ''): 'en-US-AriaNeural',
+            ('Ava', 'en', ''): 'en-US-AvaMultilingualNeural',
             ('Bella', 'en', ''): 'en-US-JennyNeural',
             ('Saki', 'ja', ''): 'ja-JP-NanamiNeural',
             ('Soyo', 'ja', ''): 'ja-JP-NanamiNeural',
@@ -109,6 +119,15 @@ class EdgeVoiceTests(unittest.TestCase):
         }
         for (voice, language, speaker), expected in cases.items():
             self.assertEqual(resolve_edge_voice(voice, language, speaker), expected, voice)
+
+    def test_multilingual_aliases_fall_back_only_when_the_catalog_omits_them(self):
+        listed = {'en-US-AndrewMultilingualNeural', 'en-US-AvaMultilingualNeural'}
+        self.assertEqual(resolve_edge_voice('Nathan', 'en', '', listed), 'en-US-AndrewMultilingualNeural')
+        self.assertEqual(resolve_edge_voice('Ava', 'en', '', listed), 'en-US-AvaMultilingualNeural')
+        self.assertEqual(resolve_edge_voice('Nathan', 'en', '', {'en-US-AndrewNeural'}), 'en-US-AndrewNeural')
+        self.assertEqual(resolve_edge_voice('Ava', 'en', '', set()), 'en-US-AriaNeural')
+        self.assertEqual(resolve_edge_voice('Junhao', 'zh', '陈工', {'en-US-AndrewNeural'}), 'zh-CN-YunxiNeural')
+        self.assertEqual(resolve_edge_voice('en-US-AndrewNeural', 'en', '', set()), 'en-US-AndrewNeural')
 
     def test_robot_speaker_uses_a_clear_voice_and_a_gentle_eq(self):
         self.assertEqual(resolve_edge_voice('Weiguo', 'zh', '阿拓 AT-1'), 'zh-CN-YunjianNeural')
@@ -222,6 +241,7 @@ class EdgeSynthesizeTests(unittest.TestCase):
                 os.chdir(root)
                 with mock.patch('renderer.synthesize.write_edge_mp3', side_effect=flaky_save), \
                      mock.patch('renderer.synthesize.convert_speech_wav', side_effect=fake_convert), \
+                     mock.patch('renderer.synthesize.edge_voice_names', side_effect=AssertionError('catalog')), \
                      mock.patch('renderer.synthesize.time.sleep'):
                     synthesize(manifest)
             finally:
@@ -300,6 +320,524 @@ class MossCompatibilityTests(unittest.TestCase):
         self.assertEqual(calls[-1], {'text': '准备出发。', 'voice': 'Weiguo', 'output_audio_path': Path('out.wav')})
         self.assertTrue(any(call.get('enable_wetext') is True for call in calls))
         self.assertTrue(any(call.get('enable_wetext') is False for call in calls))
+
+
+def _pcm_wav(path: Path, seconds: float = 0.5, rate: int = 24000) -> None:
+    frames = int(seconds * rate)
+    with wave.open(str(path), 'wb') as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        handle.writeframes(b'\x00\x00' * frames)
+
+
+class WordTimingTests(unittest.TestCase):
+    def test_word_boundary_ticks_become_seconds(self):
+        words = boundaries_to_words([
+            {'type': 'audio', 'data': b'nope'},
+            {'type': 'WordBoundary', 'offset': 5_000_000, 'duration': 3_000_000, 'text': 'Hello'},
+            {'type': 'SentenceBoundary', 'offset': 1, 'duration': 1, 'text': 'ignored'},
+            {'type': 'WordBoundary', 'offset': 9_000_000, 'duration': 4_000_000, 'text': 'there'},
+        ])
+        self.assertEqual(words, [
+            {'text': 'Hello', 'start': 0.5, 'end': 0.8},
+            {'text': 'there', 'start': 0.9, 'end': 1.3},
+        ])
+
+    def test_token_weights_cover_the_line_and_keep_punctuation_light(self):
+        zh = distribute_token_timings('你好', 1)
+        self.assertEqual([word['text'] for word in zh], ['你', '好'])
+        self.assertAlmostEqual(zh[0]['end'] - zh[0]['start'], 0.5, places=3)
+        self.assertAlmostEqual(zh[-1]['end'], 1, places=4)
+        weighted = distribute_token_timings('你，好', 2.25)
+        self.assertEqual([word['text'] for word in weighted], ['你', '，', '好'])
+        self.assertAlmostEqual(weighted[1]['end'] - weighted[1]['start'], 0.25, places=3)
+        self.assertGreater(weighted[0]['end'] - weighted[0]['start'], weighted[1]['end'] - weighted[1]['start'])
+        english = distribute_token_timings('Hi there', 4.2)
+        self.assertEqual([word['text'] for word in english], ['Hi', 'there'])
+        self.assertGreater(english[1]['end'] - english[1]['start'], english[0]['end'] - english[0]['start'])
+        self.assertAlmostEqual(english[-1]['end'], 4.2, places=4)
+
+    def test_alignment_removes_leading_trim_and_stays_inside_the_wav(self):
+        aligned = align_word_timings(
+            [{'text': 'Hello', 'start': 0.5, 'end': 0.8}, {'text': 'there', 'start': 0.9, 'end': 1.4}],
+            1.6,
+            2.0,
+        )
+        self.assertAlmostEqual(aligned[0]['start'], 0.1, places=4)
+        self.assertAlmostEqual(aligned[0]['end'], 0.4, places=4)
+        self.assertLessEqual(aligned[-1]['end'], 1.6)
+        scaled = align_word_timings([{'text': '长', 'start': 0.0, 'end': 2.0}], 1.0, None)
+        self.assertAlmostEqual(scaled[0]['end'], 1.0, places=4)
+
+    def test_caption_window_keeps_the_word_that_belongs_to_this_chunk(self):
+        spoken = [
+            {'text': 'A', 'start': 0.0, 'end': 0.4},
+            {'text': 'T', 'start': 0.4, 'end': 0.9},
+            {'text': 'next', 'start': 0.8, 'end': 1.6},
+        ]
+        # A ends before the window's midpoint test: its middle is at 0.2, so the
+        # previous chunk owns it. T's middle is inside. next's middle is at 1.2,
+        # which belongs to the following chunk even though the word overlaps 0.8.
+        clipped = caption_words_in_window(spoken, 0.3, 0.8)
+        self.assertEqual([word['text'] for word in clipped], ['T'])
+        self.assertAlmostEqual(clipped[0]['start'], 0.1, places=4)
+        self.assertAlmostEqual(clipped[0]['end'], 0.6, places=4)
+        later = caption_words_in_window(spoken, 0.8, 1.6)
+        self.assertEqual([word['text'] for word in later], ['next'])
+        self.assertAlmostEqual(later[0]['start'], 0.0, places=4)
+        self.assertAlmostEqual(later[0]['end'], 0.8, places=4)
+        fitted = align_caption_tokens('你好', spoken, 0.0, 1.0)
+        self.assertEqual([word['text'] for word in fitted], ['你', '好'])
+        self.assertGreaterEqual(fitted[0]['start'], 0.0)
+        self.assertLessEqual(fitted[-1]['end'], 0.9)
+
+    def test_real_word_boundaries_keep_the_pause(self):
+        spoken = [
+            {'text': '你', 'start': 0.10, 'end': 0.40},
+            {'text': '好', 'start': 2.00, 'end': 2.30},
+        ]
+        fitted = align_caption_tokens('你好', spoken, 0.0, 3.0)
+        self.assertEqual(fitted, [
+            {'text': '你', 'start': 0.1, 'end': 0.4},
+            {'text': '好', 'start': 2.0, 'end': 2.3},
+        ])
+        # The silence between the two Edge words is 1.60s. Spreading tokens
+        # across the first-to-last envelope would start 好 at 1.20 and shrink
+        # that gap to 0.80s, with no empty time left between the tokens.
+        spoken_gap = spoken[1]['start'] - spoken[0]['end']
+        kept_gap = fitted[1]['start'] - fitted[0]['end']
+        self.assertAlmostEqual(spoken_gap, 1.6, places=4)
+        self.assertAlmostEqual(kept_gap, spoken_gap, places=4)
+        self.assertGreater(kept_gap, 1.0)
+
+    def test_cjk_characters_share_a_word_but_not_the_pause_after_it(self):
+        spoken = [
+            {'text': '准备', 'start': 0.30, 'end': 0.70},
+            {'text': '出发', 'start': 0.80, 'end': 1.20},
+        ]
+        fitted = align_caption_tokens('准备出发', spoken, 0.0, 1.5)
+        self.assertEqual([word['text'] for word in fitted], ['准', '备', '出', '发'])
+        self.assertAlmostEqual(fitted[0]['start'], 0.30, places=4)
+        self.assertAlmostEqual(fitted[1]['end'], 0.70, places=4)
+        self.assertAlmostEqual(fitted[2]['start'], 0.80, places=4)
+        self.assertAlmostEqual(fitted[3]['end'], 1.20, places=4)
+        self.assertAlmostEqual(fitted[2]['start'] - fitted[1]['end'], 0.10, places=4)
+
+    def test_case_and_punctuation_do_not_fill_the_pause(self):
+        spoken = [
+            {'text': 'Hello', 'start': 0.20, 'end': 0.50},
+            {'text': 'there', 'start': 1.20, 'end': 1.60},
+        ]
+        fitted = align_caption_tokens('Hello, THERE', spoken, 0.0, 2.0)
+        self.assertEqual([word['text'] for word in fitted], ['Hello', ',', 'THERE'])
+        self.assertAlmostEqual(fitted[0]['start'], 0.20, places=4)
+        self.assertLessEqual(fitted[1]['end'], 0.50)
+        self.assertAlmostEqual(fitted[2]['start'], 1.20, places=4)
+        self.assertAlmostEqual(fitted[2]['end'], 1.60, places=4)
+        self.assertGreaterEqual(fitted[2]['start'] - fitted[1]['end'], 0.70)
+
+    def test_unmatched_tokens_stay_inside_real_words(self):
+        spoken = [
+            {'text': 'Alpha', 'start': 0.0, 'end': 0.3},
+            {'text': 'Beta', 'start': 2.0, 'end': 2.4},
+        ]
+        fitted = align_caption_tokens('你好', spoken, 0.0, 3.0)
+        self.assertEqual([word['text'] for word in fitted], ['你', '好'])
+        self.assertAlmostEqual(fitted[0]['start'], 0.0, places=4)
+        self.assertAlmostEqual(fitted[0]['end'], 0.3, places=4)
+        self.assertAlmostEqual(fitted[1]['start'], 2.0, places=4)
+        self.assertAlmostEqual(fitted[1]['end'], 2.4, places=4)
+        self.assertAlmostEqual(fitted[1]['start'] - fitted[0]['end'], 1.7, places=4)
+
+    def test_chunk_does_not_take_the_next_chunks_word(self):
+        spoken = [
+            {'text': 'one', 'start': 0.25, 'end': 0.50},
+            {'text': 'two', 'start': 1.0, 'end': 2.0},
+        ]
+        first = align_caption_tokens('one', spoken, 0.0, 1.5)
+        self.assertEqual([word['text'] for word in first], ['one'])
+        self.assertAlmostEqual(first[0]['start'], 0.25, places=4)
+        self.assertAlmostEqual(first[0]['end'], 0.50, places=4)
+        second = align_caption_tokens('two', spoken, 1.5, 3.0)
+        self.assertEqual([word['text'] for word in second], ['two'])
+        self.assertAlmostEqual(second[0]['start'], -0.5, places=4)
+        self.assertAlmostEqual(second[0]['end'], 0.5, places=4)
+
+    def test_stream_collects_word_boundary_events(self):
+        class Communicate:
+            def __init__(self, text, voice, rate='+0%', boundary='SentenceBoundary'):
+                if boundary != 'WordBoundary':
+                    raise AssertionError(boundary)
+
+            async def stream(self):
+                yield {'type': 'audio', 'data': b'ID3' + bytes(180)}
+                yield {'type': 'WordBoundary', 'offset': 5_000_000, 'duration': 3_000_000, 'text': 'Hello'}
+
+            async def save(self, path):
+                raise AssertionError(path)
+
+        module = mock.Mock()
+        module.Communicate = Communicate
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / 'line.mp3'
+            with mock.patch.dict(sys.modules, {'edge_tts': module}):
+                words, _duration = write_edge_mp3('Hello', 'en-US-AndrewMultilingualNeural', '+14%', destination)
+            self.assertEqual(words[0]['text'], 'Hello')
+            self.assertAlmostEqual(words[0]['start'], 0.5, places=4)
+            self.assertAlmostEqual(words[0]['end'], 0.8, places=4)
+            self.assertGreaterEqual(destination.stat().st_size, 128)
+
+    def test_stream_keeps_audio_when_word_events_are_missing(self):
+        class Communicate:
+            def __init__(self, text, voice, rate='+0%', boundary='SentenceBoundary'):
+                self.boundary = boundary
+
+            async def stream(self):
+                if self.boundary != 'WordBoundary':
+                    raise AssertionError(self.boundary)
+                yield {'type': 'audio', 'data': b'ID3' + bytes(200)}
+
+            async def save(self, path):
+                raise AssertionError(path)
+
+        module = mock.Mock()
+        module.Communicate = Communicate
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / 'line.mp3'
+            with mock.patch.dict(sys.modules, {'edge_tts': module}):
+                words, _duration = write_edge_mp3('你好', 'zh-CN-YunxiNeural', '+12%', destination)
+            self.assertEqual(words, [])
+            self.assertGreaterEqual(destination.stat().st_size, 128)
+
+    def test_stream_failure_falls_back_to_save(self):
+        class Communicate:
+            def __init__(self, text, voice, rate='+0%', boundary='SentenceBoundary'):
+                self.boundary = boundary
+                self.saved = False
+
+            async def stream(self):
+                raise RuntimeError('metadata down')
+                yield {}
+
+            async def save(self, path):
+                self.saved = True
+                Path(path).write_bytes(b'ID3' + bytes(300))
+
+        module = mock.Mock()
+        module.Communicate = Communicate
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / 'line.mp3'
+            with mock.patch.dict(sys.modules, {'edge_tts': module}):
+                words, _duration = write_edge_mp3('你好', 'zh-CN-YunxiNeural', '+12%', destination)
+            self.assertEqual(words, [])
+            self.assertGreaterEqual(destination.stat().st_size, 128)
+
+    def test_sidecar_uses_boundaries_when_present_and_weights_when_absent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            audio = Path(directory) / 'line.wav'
+            _pcm_wav(audio, 1.0)
+            edged = publish_word_timings(
+                audio, text='你好', voice='zh-CN-YunxiNeural', language='zh', audio_rel='media/tts/line.wav',
+                fresh_words=[{'text': '你好', 'start': 0.2, 'end': 0.8}], fresh_source='edge-word-boundary',
+                raw_duration=1.2, rate='+12%',
+            )
+            self.assertIsNotNone(edged)
+            self.assertEqual(edged['source'], 'edge-word-boundary')
+            self.assertEqual(edged['words'][0]['text'], '你好')
+            self.assertLessEqual(edged['words'][-1]['end'], 1.0)
+            token = publish_word_timings(
+                audio, text='你好', voice='zh-CN-YunxiNeural', language='zh', audio_rel='media/tts/line.wav',
+                fresh_words=[], rate='+12%',
+            )
+            self.assertEqual(token['source'], 'token-weight')
+            self.assertEqual([word['text'] for word in token['words']], ['你', '好'])
+            self.assertTrue(word_timing_sidecar(audio).is_file())
+
+    def test_garbage_wav_still_gets_a_sidecar(self):
+        with tempfile.TemporaryDirectory() as directory:
+            audio = Path(directory) / 'line.wav'
+            audio.write_bytes(b'1' * 4096)
+            payload = publish_word_timings(
+                audio, text='准备出发。', voice='zh-CN-YunyangNeural', language='zh',
+                audio_rel='media/tts/line.wav', fresh_words=None,
+            )
+            self.assertEqual(payload['source'], 'token-weight')
+            self.assertTrue(payload['words'])
+
+
+class EdgeManifestTimingTests(unittest.TestCase):
+    def setUp(self):
+        self._tts_env = os.environ.pop('SOUNDBOOK_TTS_ENGINE', None)
+
+    def tearDown(self):
+        if self._tts_env is None:
+            os.environ.pop('SOUNDBOOK_TTS_ENGINE', None)
+        else:
+            os.environ['SOUNDBOOK_TTS_ENGINE'] = self._tts_env
+
+    def _convert(self, source, destination, speaker=''):
+        self.assertTrue(Path(source).is_file())
+        _pcm_wav(destination, 1.0)
+
+    def test_old_manifest_fields_survive_and_word_sidecar_is_added(self):
+        def fake_write(text, voice, rate, destination):
+            destination.write_bytes(b'ID3' + bytes(220))
+            return (
+                [{'text': '准备', 'offset': 1_000_000, 'duration': 2_000_000}],
+                1.2,
+            )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'tts_engine': 'edge', 'language': 'zh', 'episode_title': '旧清单',
+                'audio_tracks': [
+                    {'file': 'media/bed.wav', 'loop': True, 'volume': 0.21, 'role': 'bgm'},
+                    {
+                        'tts_text': '准备出发。', 'tts_voice': 'Junhao', 'speaker': '陈工',
+                        'scene_number': 3, 'caption_text': '准备出发。',
+                    },
+                ],
+            }, ensure_ascii=False), encoding='utf-8')
+            original = Path.cwd()
+            try:
+                os.chdir(root)
+                with mock.patch('renderer.synthesize.write_edge_mp3', side_effect=fake_write), \
+                     mock.patch('renderer.synthesize.convert_speech_wav', side_effect=self._convert), \
+                     mock.patch('renderer.synthesize.edge_voice_names', side_effect=AssertionError('catalog')):
+                    synthesize(manifest)
+            finally:
+                os.chdir(original)
+            linked = json.loads(manifest.read_text(encoding='utf-8'))
+            bed, speech = linked['audio_tracks']
+            self.assertEqual(bed['file'], 'media/bed.wav')
+            self.assertEqual(bed['volume'], 0.21)
+            self.assertTrue(bed['loop'])
+            self.assertNotIn('word_timings', bed)
+            self.assertEqual(speech['scene_number'], 3)
+            self.assertEqual(speech['caption_text'], '准备出发。')
+            self.assertEqual(speech['speaker'], '陈工')
+            self.assertEqual(speech['role'], 'speech')
+            self.assertTrue(str(speech['word_timings_file']).endswith('.words.json'))
+            self.assertTrue(str(speech['file']).startswith('media/tts/line-'))
+            # The mocked stream returned a boundary-shaped dict, not {text,start,end},
+            # so the sidecar must fall back instead of crashing the wav.
+            sidecar = json.loads((root / speech['word_timings_file']).read_text(encoding='utf-8'))
+            self.assertEqual(sidecar['source'], 'token-weight')
+            self.assertTrue((root / speech['file']).is_file())
+            self.assertGreaterEqual((root / speech['file']).stat().st_size, 4096)
+
+    def test_real_boundaries_are_stored_without_a_second_save(self):
+        def fake_write(text, voice, rate, destination):
+            destination.write_bytes(b'ID3' + bytes(220))
+            return (
+                [
+                    {'text': '准备', 'start': 0.1, 'end': 0.4},
+                    {'text': '出发', 'start': 0.4, 'end': 0.9},
+                ],
+                1.15,
+            )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'tts_engine': 'edge', 'language': 'zh',
+                'audio_tracks': [{'tts_text': '准备出发。', 'tts_voice': 'Junhao', 'speaker': '陈工'}],
+            }), encoding='utf-8')
+            original = Path.cwd()
+            try:
+                os.chdir(root)
+                with mock.patch('renderer.synthesize.write_edge_mp3', side_effect=fake_write), \
+                     mock.patch('renderer.synthesize.convert_speech_wav', side_effect=self._convert), \
+                     mock.patch('renderer.synthesize.edge_voice_names', side_effect=AssertionError('catalog')):
+                    synthesize(manifest)
+            finally:
+                os.chdir(original)
+            linked = json.loads(manifest.read_text(encoding='utf-8'))
+            speech = linked['audio_tracks'][0]
+            sidecar = json.loads((root / speech['word_timings_file']).read_text(encoding='utf-8'))
+        self.assertEqual(sidecar['source'], 'edge-word-boundary')
+        self.assertEqual(sidecar['voice'], 'zh-CN-YunxiNeural')
+        self.assertEqual([word['text'] for word in sidecar['words']], ['准备', '出发'])
+        self.assertLessEqual(sidecar['words'][-1]['end'], 1.0)
+
+    def test_catalog_downgrades_nathan_and_ava_before_synthesis(self):
+        seen = []
+
+        def fake_write(text, voice, rate, destination):
+            seen.append(voice)
+            destination.write_bytes(b'ID3' + bytes(180))
+            return [], None
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'tts_engine': 'edge', 'language': 'en',
+                'audio_tracks': [
+                    {'tts_text': 'Hello there.', 'tts_voice': 'Nathan'},
+                    {'tts_text': 'Good night.', 'tts_voice': 'Ava'},
+                ],
+            }), encoding='utf-8')
+            original = Path.cwd()
+            try:
+                os.chdir(root)
+                with mock.patch('renderer.synthesize.edge_voice_names', return_value={
+                    'en-US-AndrewNeural', 'en-US-AriaNeural', 'en-US-BrianNeural', 'en-US-JennyNeural',
+                }), mock.patch('renderer.synthesize.write_edge_mp3', side_effect=fake_write), \
+                     mock.patch('renderer.synthesize.convert_speech_wav', side_effect=self._convert):
+                    synthesize(manifest)
+            finally:
+                os.chdir(original)
+        self.assertEqual(seen, ['en-US-AndrewNeural', 'en-US-AriaNeural'])
+
+    def test_unsupported_multilingual_voice_is_retried_as_the_classic_voice(self):
+        seen = []
+
+        def fake_write(text, voice, rate, destination):
+            seen.append(voice)
+            if 'Multilingual' in voice:
+                raise RuntimeError(f'invalid voice {voice}')
+            destination.write_bytes(b'ID3' + bytes(180))
+            return [], None
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'tts_engine': 'edge', 'language': 'en',
+                'audio_tracks': [{'tts_text': 'Hello there.', 'tts_voice': 'Nathan'}],
+            }), encoding='utf-8')
+            original = Path.cwd()
+            try:
+                os.chdir(root)
+                with mock.patch('renderer.synthesize.edge_voice_names', return_value=None), \
+                     mock.patch('renderer.synthesize.write_edge_mp3', side_effect=fake_write), \
+                     mock.patch('renderer.synthesize.convert_speech_wav', side_effect=self._convert), \
+                     mock.patch('renderer.synthesize.time.sleep'):
+                    synthesize(manifest)
+            finally:
+                os.chdir(original)
+            linked = json.loads(manifest.read_text(encoding='utf-8'))
+        self.assertEqual(seen, ['en-US-AndrewMultilingualNeural'] * 3 + ['en-US-AndrewNeural'])
+        voice = resolve_edge_voice('Nathan', 'en', '', {'en-US-AndrewNeural'})
+        expected = root / 'media' / 'tts' / f"line-{speech_cache_id('edge:en', voice, 'Hello there.')}.wav"
+        self.assertEqual(Path(linked['audio_tracks'][0]['file']), expected.relative_to(root))
+
+    def test_no_audio_received_falls_back_and_keeps_the_edge_error(self):
+        try:
+            from edge_tts.exceptions import NoAudioReceived
+        except ImportError:
+            class NoAudioReceived(Exception):
+                pass
+
+        seen = []
+        real_message = 'No audio was received. Please verify that your parameters are correct.'
+
+        def fake_write(text, voice, rate, destination):
+            seen.append(voice)
+            if voice == 'en-US-AndrewMultilingualNeural':
+                raise NoAudioReceived(real_message)
+            if voice == 'en-US-AvaMultilingualNeural':
+                raise RuntimeError(real_message)
+            destination.write_bytes(b'ID3' + bytes(180))
+            return [], None
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'tts_engine': 'edge', 'language': 'en',
+                'audio_tracks': [
+                    {'tts_text': 'Hello there.', 'tts_voice': 'Nathan'},
+                    {'tts_text': 'Good night.', 'tts_voice': 'Ava'},
+                ],
+            }), encoding='utf-8')
+            original = Path.cwd()
+            try:
+                os.chdir(root)
+                with mock.patch('renderer.synthesize.edge_voice_names', return_value=None), \
+                     mock.patch('renderer.synthesize.write_edge_mp3', side_effect=fake_write), \
+                     mock.patch('renderer.synthesize.convert_speech_wav', side_effect=self._convert), \
+                     mock.patch('renderer.synthesize.time.sleep'):
+                    synthesize(manifest)
+            finally:
+                os.chdir(original)
+            linked = json.loads(manifest.read_text(encoding='utf-8'))
+        self.assertEqual(seen, [
+            'en-US-AndrewMultilingualNeural', 'en-US-AndrewMultilingualNeural', 'en-US-AndrewMultilingualNeural',
+            'en-US-AndrewNeural',
+            'en-US-AvaMultilingualNeural', 'en-US-AvaMultilingualNeural', 'en-US-AvaMultilingualNeural',
+            'en-US-AriaNeural',
+        ])
+        self.assertEqual(type(NoAudioReceived('x')).__name__, 'NoAudioReceived')
+        andrew = resolve_edge_voice('Nathan', 'en', '', {'en-US-AndrewNeural'})
+        aria = resolve_edge_voice('Ava', 'en', '', {'en-US-AriaNeural'})
+        hello = root / 'media' / 'tts' / f"line-{speech_cache_id('edge:en', andrew, 'Hello there.')}.wav"
+        night = root / 'media' / 'tts' / f"line-{speech_cache_id('edge:en', aria, 'Good night.')}.wav"
+        self.assertEqual(Path(linked['audio_tracks'][0]['file']), hello.relative_to(root))
+        self.assertEqual(Path(linked['audio_tracks'][1]['file']), night.relative_to(root))
+
+        def always_silent(text, voice, rate, destination):
+            raise NoAudioReceived(real_message)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'tts_engine': 'edge', 'language': 'en',
+                'audio_tracks': [{'tts_text': 'Hello there.', 'tts_voice': 'Nathan'}],
+            }), encoding='utf-8')
+            original = Path.cwd()
+            try:
+                os.chdir(root)
+                with mock.patch('renderer.synthesize.edge_voice_names', return_value=None), \
+                     mock.patch('renderer.synthesize.write_edge_mp3', side_effect=always_silent), \
+                     mock.patch('renderer.synthesize.convert_speech_wav', side_effect=self._convert), \
+                     mock.patch('renderer.synthesize.time.sleep'), \
+                     self.assertRaises(RuntimeError) as caught:
+                    synthesize(manifest)
+            finally:
+                os.chdir(original)
+        message = str(caught.exception)
+        self.assertIn('NoAudioReceived', message)
+        self.assertIn('No audio was received', message)
+        self.assertIn('original:', message)
+
+    def test_stream_no_audio_received_is_not_replaced_by_save(self):
+        try:
+            from edge_tts.exceptions import NoAudioReceived
+        except ImportError:
+            class NoAudioReceived(Exception):
+                pass
+
+        saved = []
+
+        class Communicate:
+            def __init__(self, text, voice, rate='+0%', boundary='SentenceBoundary'):
+                self.boundary = boundary
+
+            async def stream(self):
+                raise NoAudioReceived('No audio was received. Please verify that your parameters are correct.')
+                yield {}
+
+            async def save(self, path):
+                saved.append(path)
+                Path(path).write_bytes(b'ID3' + bytes(180))
+
+        module = mock.Mock()
+        module.Communicate = Communicate
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / 'line.mp3'
+            with mock.patch.dict(sys.modules, {'edge_tts': module}):
+                with self.assertRaises(NoAudioReceived) as caught:
+                    write_edge_mp3('Hello there.', 'en-US-AndrewMultilingualNeural', '+14%', destination)
+        self.assertIn('No audio was received', str(caught.exception))
+        self.assertEqual(type(caught.exception).__name__, 'NoAudioReceived')
+        self.assertEqual(saved, [])
 
 
 if __name__ == '__main__':
