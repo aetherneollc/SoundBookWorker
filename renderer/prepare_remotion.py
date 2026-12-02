@@ -11,8 +11,10 @@ try:
     from rig_characters import resolve_slot_view_angle, rig_character_master
     from voice_cues import speech_cues
     from timeline_common import (
-        build_voice_locked_timeline, frame, parse_srt, shot_duration_frames,
-        shot_is_animated, speech_items_for_track, track_start_seconds,
+        MAX_LIFE_VOICE_GAP, build_voice_locked_timeline, expand_life_virtual_shots,
+        frame, life_cta_seconds, life_fast_delivery, life_tiktok_pacing_issues,
+        parse_srt, shot_duration_frames, shot_is_animated, speech_items_for_track,
+        track_start_seconds,
     )
 except ImportError:  # ``python -m unittest`` imports this file as part of the package.
     from renderer.calibrate_plate import calibrate_plate_file
@@ -22,8 +24,10 @@ except ImportError:  # ``python -m unittest`` imports this file as part of the p
     from renderer.rig_characters import resolve_slot_view_angle, rig_character_master
     from renderer.voice_cues import speech_cues
     from renderer.timeline_common import (
-        build_voice_locked_timeline, frame, parse_srt, shot_duration_frames,
-        shot_is_animated, speech_items_for_track, track_start_seconds,
+        MAX_LIFE_VOICE_GAP, build_voice_locked_timeline, expand_life_virtual_shots,
+        frame, life_cta_seconds, life_fast_delivery, life_tiktok_pacing_issues,
+        parse_srt, shot_duration_frames, shot_is_animated, speech_items_for_track,
+        track_start_seconds,
     )
 
 
@@ -217,6 +221,122 @@ def _track_fades(track: dict, *, life: bool) -> dict[str, float]:
     return fades
 
 
+# Same tokens remotion/video.tsx uses to decide ducking. SFX is checked there first.
+_SPEECH_ROLES = {
+    'speech', 'voice', 'dialogue', 'dialog', 'narration', 'narrator', 'tts', 'vocal',
+    '语音', '旁白', '对白',
+}
+_BGM_ROLES = {'bgm', 'music', 'bed', 'score', 'ambience', 'ambient', 'underscore', '配乐'}
+_SFX_ROLES = {'sfx', 'fx', 'foley', 'effect', 'effects', '音效'}
+_AMBIENCE_ROLES = {'ambience', 'ambient'}
+_ROLE_SPLIT = re.compile(r'[^a-z0-9\u4e00-\u9fff]+')
+
+
+def _role_tokens(*values: object) -> set[str]:
+    text = ' '.join(str(value) for value in values if value not in (None, '')).lower()
+    return {token for token in _ROLE_SPLIT.split(text) if token}
+
+
+def _clock_fields(start_seconds: float, seconds: float, fps: int) -> dict[str, int]:
+    """Frame span of one clip. ``duration`` and ``to`` stay in frames and agree."""
+    start_frame = frame(start_seconds, fps)
+    end = frame(start_seconds + float(seconds), fps)
+    if end <= start_frame:
+        end = start_frame + 1
+    return {'from': start_frame, 'to': end, 'duration': end - start_frame}
+
+
+def _measured_seconds(track: dict) -> float | None:
+    raw = track.get('_duration')
+    try:
+        if raw is not None and float(raw) > 0:
+            return float(raw)
+    except (TypeError, ValueError):
+        pass
+    file_name = track.get('file')
+    if not file_name:
+        return None
+    try:
+        return float(media_duration(Path(str(file_name))))
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def _is_voice_track(track: dict) -> bool:
+    """A spoken line, not a bed, a sting, or a full-length mix."""
+    if track.get('loop') or track.get('_full_length'):
+        return False
+    tokens = _role_tokens(track.get('role'), track.get('kind'), track.get('bus'))
+    if tokens & _SFX_ROLES and not (tokens & _SPEECH_ROLES):
+        if not (track.get('word_timings') or track.get('word_timings_file')):
+            return False
+    if tokens & _SPEECH_ROLES:
+        return True
+    if str(track.get('speaker') or '').strip():
+        return True
+    if str(track.get('caption_text') or '').strip():
+        return True
+    if track.get('word_timings') or track.get('word_timings_file'):
+        return True
+    if str(track.get('tts_text') or '').strip() and track.get('scene_number') is not None:
+        return True
+    return False
+
+
+def _annotate_track_audio(item: dict, track: dict, *, life: bool, start: float, fps: int) -> None:
+    """Forward role/kind, then mark speech, looping ambience, and one-shot SFX.
+
+    Speech gets a frame-accurate ``duration`` and ``to`` so life BGM can duck
+    under the real line, including the intro. An unlabeled life loop is the
+    ambience bed and an unlabeled life one-shot is SFX. Story and cartoon
+    tracks without those marks stay unlabeled.
+    """
+    if str(track.get('role') or '').strip():
+        item['role'] = str(track['role'])
+    if str(track.get('kind') or '').strip():
+        item['kind'] = str(track['kind'])
+
+    if _is_voice_track(track):
+        role = str(item.get('role') or '').strip().lower()
+        if role not in {'speech', 'voice'}:
+            item['role'] = 'speech'
+        kind = str(item.get('kind') or '').strip().lower()
+        if not kind or kind in _SFX_ROLES:
+            item['kind'] = 'voice'
+        seconds = _measured_seconds(track)
+        if seconds is not None and seconds > 0:
+            item.update(_clock_fields(start, seconds, fps))
+        return
+
+    tokens = _role_tokens(item.get('role'), item.get('kind'), track.get('bus'))
+    looping = bool(track.get('loop'))
+    if looping and not (tokens & _SFX_ROLES):
+        named_ambience = bool(tokens & _AMBIENCE_ROLES)
+        if named_ambience or (life and not (tokens & _SPEECH_ROLES)):
+            role = str(item.get('role') or '').strip().lower()
+            if role in _AMBIENCE_ROLES and not str(item.get('kind') or '').strip():
+                item['kind'] = str(item['role'])
+            if role in {'', *_AMBIENCE_ROLES} or (
+                life and role not in _BGM_ROLES and role not in _SPEECH_ROLES
+            ):
+                item['role'] = 'bgm'
+        return
+
+    if looping or track.get('_full_length'):
+        return
+    named_sfx = bool(tokens & _SFX_ROLES)
+    if not named_sfx and not life:
+        return
+    if not named_sfx and (tokens & _BGM_ROLES or tokens & _SPEECH_ROLES):
+        return
+    role = str(item.get('role') or '').strip().lower()
+    if role == 'sfx':
+        return
+    if role in _BGM_ROLES and not named_sfx:
+        return
+    item['role'] = 'sfx'
+
+
 def prepare(manifest: Path, output: Path) -> None:
     doc = json.loads(manifest.read_text(encoding='utf-8'))
     if doc.get('version') != 1 or not doc.get('shots'):
@@ -285,13 +405,19 @@ def prepare(manifest: Path, output: Path) -> None:
     tracks = [dict(track) for track in doc.get('audio_tracks', [])]
     if doc.get('audio'):
         tracks.append({**doc['audio'], 'start_ms': 0, 'volume': 1, '_full_length': True})
-    # A long life cut already carries shot lengths inside 120–240s. Voice lock
-    # still places the measured lines, but it must not shrink that span when
-    # Edge finishes faster than the plan.
+    # A long life cut used to keep its 120–240s plates when Edge finished early.
+    # That spread sentences across stills. Cap the pause and let a short read
+    # shorten the scene. Pixel stages do not come through this path.
     hold_authored_span = doc.get('variant') == 'life' and life_cut == 'long'
     intro_seconds, captions = build_voice_locked_timeline(
         doc, shots, tracks, fps, hold_authored_span=hold_authored_span,
+        max_voice_gap=MAX_LIFE_VOICE_GAP if hold_authored_span else None,
     )
+    if life_fast_delivery(doc, width, height):
+        shots = expand_life_virtual_shots(shots)
+        pacing = life_tiktok_pacing_issues(shots, tracks)
+        if pacing:
+            raise ValueError('Life TikTok pacing failed: ' + '; '.join(pacing))
     intro_frames = frame(intro_seconds, fps)
     timeline = []; cursor_frame = intro_frames
     prev_stage_index = None
@@ -303,7 +429,9 @@ def prepare(manifest: Path, output: Path) -> None:
         elif plate_file:
             src = source(shot, public)
         else:
-            src = ''
+            # An after-state look may already name a public plate (``media/...``)
+            # when the manifest only had ``after_src``.
+            src = str(shot.get('src') or '').strip()
         prepared = {**shot, 'src': src, 'from': cursor_frame,
                     'duration': duration_frames, 'index': i}
 
@@ -503,7 +631,13 @@ def prepare(manifest: Path, output: Path) -> None:
         write_intro_chime(chime)
         audio.append({'src': source({'file': str(chime)}, public), 'from': 0, 'volume': .5, 'loop': False})
     if intro_frames and intro_voice:
-        audio.append({'src': source({'file': str(intro_voice)}, public), 'from': frame(.22, fps), 'volume': 1, 'loop': False})
+        # The title hold is longer than the read. Duck the bed for the voice, not the silence after it.
+        voiced = {
+            'src': source({'file': str(intro_voice)}, public),
+            'volume': 1, 'loop': False, 'role': 'speech', 'kind': 'voice',
+        }
+        voiced.update(_clock_fields(.22, media_duration(intro_voice), fps))
+        audio.append(voiced)
     animated_scenes = {int(shot.get('scene_number', 0)) for shot in timeline if shot_is_animated(shot)}
     speech = []
     voice_locked = doc.get('timeline_mode') == 'voice_locked'
@@ -513,17 +647,19 @@ def prepare(manifest: Path, output: Path) -> None:
         start = track_start_seconds(track, voice_locked=voice_locked, intro_seconds=intro_seconds)
         if doc.get('variant') == 'life' and track.get('loop'):
             start = 0
+        life_track = doc.get('variant') == 'life'
         item = {'src': source(track, public), 'from': frame(start, fps),
                 'volume': max(0, min(4, float(track.get('volume', 1)))), 'loop': bool(track.get('loop'))}
-        item.update(_track_fades(track, life=doc.get('variant') == 'life'))
+        item.update(_track_fades(track, life=life_track))
+        _annotate_track_audio(item, track, life=life_track, start=start, fps=fps)
         audio.append(item)
         speech.extend(speech_items_for_track(
             track, start=start, fps=fps, language=str(doc.get('language') or 'zh'),
             animated_scenes=animated_scenes,
         ))
     cta = doc.get('cta_card') if isinstance(doc.get('cta_card'), dict) else None
-    cta_seconds = 8.5 if doc.get('variant') == 'life' else 3.8
-    cta_frames = frame(cta_seconds, fps) if cta and str(cta.get('name', '')).strip() else 0
+    cta_seconds = life_cta_seconds(doc, width, height)
+    cta_frames = frame(cta_seconds, fps) if cta and str(cta.get('name', '')).strip() and cta_seconds > 0 else 0
     if cta_frames and str(cta.get('url', '')).startswith('https://'):
         import qrcode
         qr = Path('media/cta-qr.png'); qr.parent.mkdir(exist_ok=True)

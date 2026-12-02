@@ -12,7 +12,11 @@ from renderer.layer_shots import _skip_cutout
 from renderer.life_framing import inspect_life_plate
 from renderer.life_plate import cover_life_provider_mark
 from renderer.prepare_remotion import ensure_stage_contract, prepare
-from renderer.timeline_common import build_voice_locked_timeline, shot_duration_frames
+from renderer.render import media_duration
+from renderer.synthesize import align_caption_tokens
+from renderer.timeline_common import (
+    build_voice_locked_timeline, frame, intro_lead_seconds, life_tiktok_pacing_issues,
+)
 
 
 def _silent_wav(path: Path) -> None:
@@ -345,7 +349,7 @@ class PrepareRemotionTests(unittest.TestCase):
             finally:
                 os.chdir(previous)
 
-    def test_long_life_cut_keeps_authored_span_when_tts_is_faster(self):
+    def test_long_life_cut_follows_the_voice_when_tts_is_faster(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             image = root / 'life.png'
@@ -383,14 +387,17 @@ class PrepareRemotionTests(unittest.TestCase):
         self.assertEqual(props['lifeCut'], 'long')
         self.assertEqual(props['introFrames'], 0)
         self.assertEqual(props['ctaFrames'], 0)
-        expected_shot = shot_duration_frames(60.44, 24)
-        self.assertEqual([shot['duration'] for shot in props['shots']], [expected_shot, expected_shot])
-        self.assertEqual(props['durationInFrames'], expected_shot * 2)
-        self.assertGreaterEqual(props['durationInFrames'] / 24, 120)
-        voices = [item['from'] for item in props['audio']]
+        self.assertEqual(len(props['shots']), 2)
+        shot_seconds = [shot['duration'] / 24 for shot in props['shots']]
+        self.assertLess(max(shot_seconds), 8)
+        self.assertGreater(props['durationInFrames'] / 24, 5)
+        self.assertLess(props['durationInFrames'] / 24, 12)
+        voices = [item['from'] / 24 for item in props['audio']]
+        durations = [1.2, 1.4, 1.1, 1.3]
         self.assertEqual(voices[0], 0)
-        self.assertGreater(voices[-1], expected_shot)
-        self.assertLess(voices[-1], props['durationInFrames'])
+        self.assertLess(voices[-1], props['durationInFrames'] / 24)
+        gaps = [voices[index + 1] - (voices[index] + durations[index]) for index in range(3)]
+        self.assertTrue(all(gap <= 0.8 for gap in gaps), gaps)
         self.assertEqual(props['captions'][-1]['text'], 'Line 4 about Maya Chen at the airport.')
         self.assertLess(props['captions'][-1]['to'], props['durationInFrames'])
 
@@ -555,6 +562,490 @@ class PrepareRemotionTests(unittest.TestCase):
                 os.chdir(previous)
         self.assertIsNone(cover_life_provider_mark(published_mark))
         self.assertTrue(np.array_equal(published_clean, original_clean))
+
+    def test_portrait_life_splits_long_stills_and_shortens_the_cta(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            before = root / 'before.png'
+            after = root / 'after.png'
+            Image.new('RGB', (80, 140), '#8a5a3a').save(before)
+            Image.new('RGB', (80, 140), '#3a6a4a').save(after)
+            lines = []
+            for index, seconds in enumerate((1.2, 1.4, 1.1, 1.3), start=1):
+                path = root / f'line-{index}.wav'
+                _wav(path, seconds)
+                lines.append({
+                    'file': str(path), 'scene_number': 1, 'dialogue_number': index,
+                    'caption_text': f'Line {index}.', 'speaker': '旁白', 'start_ms': 0,
+                })
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'version': 1, 'variant': 'life', 'timeline_mode': 'voice_locked',
+                'width': 1080, 'height': 1920, 'fps': 24, 'skip_intro': True,
+                'fromart_export': {'cut': 'long', 'orientation': 'portrait'},
+                'shots': [
+                    {'file': str(before), 'key': 'maya-still', 'duration': 80, 'scene_number': 1,
+                     'life': {'text_layer': 'Maya', 'motion': 'hold', 'stage_index': 0}},
+                    {'file': str(before), 'key': 'maya-state', 'duration': 20, 'scene_number': 1,
+                     'life': {
+                         'motion': 'state', 'after_file': str(after), 'change_at': 0.42,
+                         'state_before': 'open', 'state_after': 'booked',
+                         'focus_x': 0.37, 'framing': 'close', 'stage_index': 1,
+                     }},
+                ],
+                'audio_tracks': lines,
+                'cta_card': {'name': 'Alex', 'tagline': 'Watch'},
+            }), encoding='utf-8')
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                prepare(manifest, root / 'props.json')
+                props = json.loads((root / 'props.json').read_text(encoding='utf-8'))
+            finally:
+                os.chdir(previous)
+
+        self.assertEqual(props['lifeCut'], 'long')
+        self.assertEqual(props['ctaFrames'], 60)
+        self.assertEqual(props['cta']['name'], 'Alex')
+        issues = life_tiktok_pacing_issues(
+            props['shots'], fps=24, cta_seconds=props['ctaFrames'] / 24, cta_expected=2.5,
+        )
+        self.assertEqual(issues, [])
+        starts = [item['from'] / 24 for item in props['audio']]
+        durations = [1.2, 1.4, 1.1, 1.3]
+        gaps = [starts[index + 1] - (starts[index] + durations[index]) for index in range(len(durations) - 1)]
+        self.assertTrue(all(gap <= 0.8 for gap in gaps), gaps)
+        virtual = [shot for shot in props['shots'] if shot['life'].get('virtual_camera')]
+        state = [shot for shot in props['shots'] if shot['life'].get('motion') == 'state' or shot['life'].get('after_src')]
+        self.assertGreaterEqual(len(virtual), 3)
+        self.assertEqual(len(state), 1)
+        self.assertEqual([shot['life']['motion'] for shot in virtual[:3]], ['establishing', 'push', 'punch'])
+        self.assertEqual({shot['src'] for shot in virtual}, {virtual[0]['src']})
+        self.assertEqual({shot['key'] for shot in virtual}, {'maya-still'})
+        signatures = [
+            (shot['life']['motion'], shot['life']['framing'], shot['life']['zoom_from'], shot['life']['zoom_to'],
+             shot['life']['focus_x'], shot['life']['focus_y'])
+            for shot in virtual
+        ]
+        self.assertEqual(len(signatures), len(set(signatures)))
+        self.assertEqual(state[0]['life']['change_at'], 0.42)
+        self.assertEqual(state[0]['life']['after_src'], 'media/after.png')
+        self.assertEqual(state[0]['life']['focus_x'], 0.37)
+        self.assertEqual(state[0]['life']['state_before'], 'open')
+        self.assertEqual(state[0]['life']['state_after'], 'booked')
+        self.assertNotIn('after_src', virtual[0]['life'])
+        seconds = [shot['duration'] / 24 for shot in props['shots']]
+        self.assertLessEqual(seconds[0], 1.0)
+        self.assertTrue(all(1.2 <= piece <= 3.0 for piece in seconds[1:len(virtual)]))
+
+    def test_life_no_cta_mark_drops_the_end_card(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root / 'life.png'
+            image.write_bytes(b'\x89PNG\r\n\x1a\nlife')
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'version': 1, 'variant': 'life', 'fps': 24, 'skip_intro': True,
+                'width': 1280, 'height': 720, 'no_cta': True,
+                'shots': [{'file': str(image), 'duration': 4, 'life': {'text_layer': 'Maya'}}],
+                'cta_card': {'name': 'Alex', 'tagline': 'Watch', 'url': 'https://surrender.aetherneo.com/v/demo'},
+            }), encoding='utf-8')
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                prepare(manifest, root / 'props.json')
+                props = json.loads((root / 'props.json').read_text(encoding='utf-8'))
+            finally:
+                os.chdir(previous)
+        self.assertEqual(props['ctaFrames'], 0)
+        self.assertIsNone(props['cta'])
+        self.assertEqual(props['durationInFrames'], props['shots'][0]['duration'])
+
+    def test_sidecar_word_boundaries_and_audio_roles_reach_props(self):
+        words = [
+            {'text': '准备', 'start': 0.30, 'end': 0.70},
+            {'text': '出发', 'start': 0.80, 'end': 1.20},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root / 'life.png'
+            Image.new('RGB', (64, 36), '#8a5a3a').save(image)
+            voice_dir = root / 'media' / 'tts'
+            voice_dir.mkdir(parents=True)
+            voice = voice_dir / 'line.wav'
+            intro = root / 'intro.wav'
+            bed = root / 'bed.wav'
+            room = root / 'room.wav'
+            hit = root / 'hit.wav'
+            click = root / 'click.wav'
+            _wav(voice, 1.5)
+            _wav(intro, 1.25)
+            for path in (bed, room, hit, click):
+                _wav(path, 0.4)
+            (voice_dir / 'line.words.json').write_text(
+                json.dumps({'words': words}, ensure_ascii=False), encoding='utf-8',
+            )
+            manifest = root / 'manifest.json'
+            doc = {
+                'version': 1, 'variant': 'life', 'timeline_mode': 'voice_locked',
+                'fps': 24, 'episode_title': '片头也要让出背景', 'language': 'zh',
+                'intro_voice_file': str(intro),
+                'shots': [{
+                    'file': str(image), 'duration': 8, 'scene_number': 1,
+                    'life': {'text_layer': 'Maya', 'motion': 'hold'},
+                }],
+                'audio_tracks': [
+                    {'file': str(bed), 'loop': True, 'volume': 0.21, 'kind': 'ambience'},
+                    {'file': str(room), 'loop': True, 'volume': 0.2},
+                    {'file': str(hit), 'loop': False, 'volume': 0.8, 'kind': 'foley', 'start_ms': 1000},
+                    {'file': str(click), 'loop': False, 'volume': 0.5, 'start_ms': 2000},
+                    {
+                        'file': str(voice), 'scene_number': 1, 'dialogue_number': 1,
+                        'caption_text': '准备出发', 'speaker': '旁白', 'start_ms': 0, 'volume': 1,
+                        'role': 'voice', 'kind': 'dialogue',
+                        'word_timings_file': 'media/tts/line.words.json',
+                    },
+                ],
+            }
+            manifest.write_text(json.dumps(doc, ensure_ascii=False), encoding='utf-8')
+            voice_seconds = media_duration(voice)
+            intro_seconds = media_duration(intro)
+            lead = intro_lead_seconds(doc)
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                prepare(manifest, root / 'props.json')
+                props = json.loads((root / 'props.json').read_text(encoding='utf-8'))
+            finally:
+                os.chdir(previous)
+
+        intro_item, ambience, unlabeled_bed, effect, unlabeled_fx, speech = props['audio']
+        cue = props['captions'][0]
+        self.assertEqual(cue['text'], '准备出发')
+        self.assertEqual(cue['words'], align_caption_tokens('准备出发', words, 0.0, voice_seconds))
+        self.assertEqual(''.join(word['text'] for word in cue['words']), '准备出发')
+        self.assertGreater(cue['words'][0]['start'], 0.2)
+        self.assertLess(cue['words'][-1]['end'], voice_seconds - 0.05)
+        self.assertEqual(intro_item['role'], 'speech')
+        self.assertEqual(intro_item['kind'], 'voice')
+        self.assertEqual(intro_item['from'], frame(0.22, 24))
+        self.assertEqual(intro_item['to'], frame(0.22 + intro_seconds, 24))
+        self.assertEqual(intro_item['duration'], intro_item['to'] - intro_item['from'])
+        self.assertGreater(intro_item['duration'], 1)
+        self.assertEqual(ambience['role'], 'bgm')
+        self.assertEqual(ambience['kind'], 'ambience')
+        self.assertNotIn('to', ambience)
+        self.assertEqual(unlabeled_bed['role'], 'bgm')
+        self.assertNotIn('kind', unlabeled_bed)
+        self.assertTrue(unlabeled_bed['loop'])
+        self.assertEqual(effect['role'], 'sfx')
+        self.assertEqual(effect['kind'], 'foley')
+        self.assertNotIn('duration', effect)
+        self.assertEqual(effect['from'], frame(1, 24))
+        self.assertEqual(unlabeled_fx['role'], 'sfx')
+        self.assertFalse(unlabeled_fx['loop'])
+        self.assertNotIn('kind', unlabeled_fx)
+        self.assertEqual(speech['role'], 'voice')
+        self.assertEqual(speech['kind'], 'dialogue')
+        self.assertEqual(speech['from'], frame(lead, 24))
+        self.assertEqual(speech['to'], frame(lead + voice_seconds, 24))
+        self.assertEqual(speech['duration'], speech['to'] - speech['from'])
+
+    def test_missing_and_broken_timings_omit_caption_words(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root / 'life.png'
+            Image.new('RGB', (64, 36), '#8a5a3a').save(image)
+            first = root / 'a.wav'
+            second = root / 'b.wav'
+            _wav(first, 1.0)
+            _wav(second, 1.0)
+            broken = root / 'media' / 'tts'
+            broken.mkdir(parents=True)
+            bad = broken / 'bad.words.json'
+            bad.write_text('{', encoding='utf-8')
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'version': 1, 'variant': 'life', 'timeline_mode': 'voice_locked',
+                'fps': 24, 'skip_intro': True, 'language': 'zh',
+                'shots': [{
+                    'file': str(image), 'duration': 6, 'scene_number': 1,
+                    'life': {'text_layer': 'Maya'},
+                }],
+                'audio_tracks': [
+                    {
+                        'file': str(first), 'scene_number': 1, 'dialogue_number': 1,
+                        'caption_text': '你好', 'speaker': '旁白', 'start_ms': 0,
+                    },
+                    {
+                        'file': str(second), 'scene_number': 1, 'dialogue_number': 2,
+                        'caption_text': '出发', 'speaker': '旁白', 'start_ms': 0,
+                        'word_timings_file': 'media/tts/bad.words.json',
+                    },
+                ],
+            }, ensure_ascii=False), encoding='utf-8')
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                prepare(manifest, root / 'props.json')
+                props = json.loads((root / 'props.json').read_text(encoding='utf-8'))
+            finally:
+                os.chdir(previous)
+        self.assertEqual([cue['text'] for cue in props['captions']], ['你好', '出发'])
+        self.assertTrue(all('words' not in cue for cue in props['captions']))
+        voices = [item for item in props['audio'] if item.get('role') in {'speech', 'voice'}]
+        self.assertEqual(len(voices), 2)
+        for item in voices:
+            self.assertEqual(item['kind'], 'voice')
+            self.assertGreater(item['to'], item['from'])
+            self.assertEqual(item['duration'], item['to'] - item['from'])
+
+    def test_old_non_life_audio_is_not_relabeled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root / 'shot.png'
+            image.write_bytes(b'\x89PNG\r\n\x1a\nshot')
+            plain_loop = root / 'bed.wav'
+            scored = root / 'score.wav'
+            ambience = root / 'room.wav'
+            sting = root / 'sting.wav'
+            effect = root / 'hit.wav'
+            line = root / 'line.wav'
+            mix = root / 'mix.wav'
+            for path in (plain_loop, scored, ambience, sting, effect, line, mix):
+                _wav(path, 0.8)
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'version': 1, 'fps': 24, 'episode_title': '轨道遥测', 'language': 'zh',
+                'shots': [{'file': str(image), 'duration': 2}],
+                'audio': {'file': str(mix)},
+                'audio_tracks': [
+                    {'file': str(plain_loop), 'loop': True, 'volume': 0.4},
+                    {'file': str(scored), 'loop': True, 'volume': 0.3, 'role': 'music'},
+                    {'file': str(ambience), 'loop': True, 'volume': 0.2, 'kind': 'ambience'},
+                    {'file': str(sting), 'loop': False, 'volume': 1, 'start_ms': 0},
+                    {'file': str(effect), 'loop': False, 'volume': 0.7, 'kind': 'sfx', 'start_ms': 400},
+                    {
+                        'file': str(line), 'loop': False, 'volume': 1, 'start_ms': 0,
+                        'scene_number': 1, 'caption_text': '你好', 'speaker': '旁白',
+                    },
+                ],
+            }), encoding='utf-8')
+            line_seconds = media_duration(line)
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                prepare(manifest, root / 'props.json')
+                props = json.loads((root / 'props.json').read_text(encoding='utf-8'))
+            finally:
+                os.chdir(previous)
+
+        chime, plain, score, room, one_shot, sfx, speech, full = props['audio']
+        self.assertIn('intro-chime', chime['src'])
+        for item in (chime, plain, one_shot, full):
+            for key in ('role', 'kind', 'to', 'duration'):
+                self.assertNotIn(key, item, item)
+        self.assertEqual(score['role'], 'music')
+        self.assertNotIn('kind', score)
+        self.assertNotIn('to', score)
+        self.assertEqual(room['role'], 'bgm')
+        self.assertEqual(room['kind'], 'ambience')
+        self.assertNotIn('duration', room)
+        self.assertEqual(sfx['role'], 'sfx')
+        self.assertEqual(sfx['kind'], 'sfx')
+        self.assertNotIn('duration', sfx)
+        self.assertEqual(sfx['from'], frame(0.4 + 2.8, 24))
+        self.assertEqual(speech['role'], 'speech')
+        self.assertEqual(speech['kind'], 'voice')
+        self.assertEqual(speech['from'], frame(2.8, 24))
+        self.assertEqual(speech['to'], frame(2.8 + line_seconds, 24))
+        self.assertEqual(speech['duration'], speech['to'] - speech['from'])
+
+
+    def test_fast_life_gate_repairs_a_long_state_and_a_two_second_opener(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            before = root / 'before.png'
+            after = root / 'after.png'
+            Image.new('RGB', (80, 140), '#8a5a3a').save(before)
+            Image.new('RGB', (80, 140), '#3a6a4a').save(after)
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'version': 1, 'variant': 'life', 'fps': 24, 'skip_intro': True,
+                'width': 1080, 'height': 1920,
+                'fromart_export': {'cut': 'short', 'orientation': 'portrait'},
+                'shots': [
+                    {'file': str(before), 'key': 'opener', 'duration': 2, 'life': {
+                        'motion': 'hold', 'text_layer': 'Maya',
+                    }},
+                    {'file': str(before), 'key': 'maya-state', 'duration': 12, 'life': {
+                        'motion': 'state', 'after_file': str(after), 'after_key': 'booked-plate',
+                        'change_at': 0.42, 'state_before': 'open', 'state_after': 'booked',
+                    }},
+                ],
+                'cta_card': {'name': 'Alex', 'tagline': 'Watch'},
+            }), encoding='utf-8')
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                prepare(manifest, root / 'props.json')
+                props = json.loads((root / 'props.json').read_text(encoding='utf-8'))
+            finally:
+                os.chdir(previous)
+
+        self.assertEqual(props['ctaFrames'], 60)
+        self.assertEqual(props['cta']['name'], 'Alex')
+        opener = props['shots'][0]
+        self.assertEqual(opener['duration'], 48)
+        self.assertEqual(opener['life']['motion'], 'push')
+        self.assertTrue(opener['life']['virtual_camera'])
+        self.assertEqual(opener['life']['text_layer'], 'Maya')
+        state = [shot for shot in props['shots'] if shot['life'].get('motion') == 'state']
+        follow = [shot for shot in props['shots'] if shot.get('key') == 'booked-plate']
+        self.assertEqual(len(state), 1)
+        self.assertEqual(state[0]['life']['change_at'], 0.42)
+        self.assertEqual(state[0]['life']['after_src'], 'media/after.png')
+        self.assertLessEqual(state[0]['duration'], 72)
+        self.assertGreaterEqual(len(follow), 3)
+        self.assertTrue(all(shot['src'] == 'media/after.png' for shot in follow))
+        self.assertTrue(all(
+            shot['life'].get('motion') != 'state'
+            and 'change_at' not in shot['life']
+            and 'after_src' not in shot['life']
+            and shot['life'].get('virtual_camera')
+            for shot in follow
+        ))
+        seconds = [shot['duration'] / 24 for shot in props['shots']]
+        self.assertTrue(all(piece <= 3.05 for piece in seconds), seconds)
+        self.assertAlmostEqual(sum(seconds), 14, delta=0.05)
+        self.assertEqual(life_tiktok_pacing_issues(
+            props['shots'], fps=24, cta_seconds=props['ctaFrames'] / 24, cta_expected=2.5,
+        ), [])
+
+    def test_fast_life_gate_points_followups_at_a_public_after_src(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            before = root / 'before.png'
+            Image.new('RGB', (80, 48), '#8a5a3a').save(before)
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'version': 1, 'variant': 'life', 'fps': 24, 'skip_intro': True,
+                'width': 1280, 'height': 720, 'fromart_export': {'cut': 'short'},
+                'shots': [{
+                    'file': str(before), 'key': 'before', 'duration': 9,
+                    'life': {
+                        'motion': 'state', 'after_src': 'media/after.png', 'change_at': 0.42,
+                        'state_before': 'open', 'state_after': 'booked',
+                    },
+                }],
+            }), encoding='utf-8')
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                prepare(manifest, root / 'props.json')
+                props = json.loads((root / 'props.json').read_text(encoding='utf-8'))
+            finally:
+                os.chdir(previous)
+
+        head, follow = props['shots'][0], props['shots'][1:]
+        self.assertEqual(head['life']['motion'], 'state')
+        self.assertEqual(head['life']['change_at'], 0.42)
+        self.assertEqual(head['life']['after_src'], 'media/after.png')
+        self.assertEqual(head['duration'], 24)
+        self.assertGreaterEqual(len(follow), 2)
+        self.assertTrue(all(
+            shot['src'] == 'media/after.png'
+            and shot.get('key') == 'after'
+            and 'file' not in shot
+            and 'change_at' not in shot['life']
+            and 'after_src' not in shot['life']
+            and shot['life'].get('motion') != 'state'
+            for shot in follow
+        ))
+        self.assertTrue(all(shot['duration'] <= 72 for shot in props['shots']))
+        self.assertEqual(life_tiktok_pacing_issues(props['shots'], fps=24), [])
+
+    def test_fast_life_gate_rejects_a_repeated_state_switch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            before = root / 'before.png'
+            after = root / 'after.png'
+            Image.new('RGB', (80, 140), '#8a5a3a').save(before)
+            Image.new('RGB', (80, 140), '#3a6a4a').save(after)
+            shot = {
+                'file': str(before), 'duration': 2,
+                'life': {
+                    'motion': 'state', 'after_file': str(after), 'change_at': 0.4,
+                    'state_before': 'open', 'state_after': 'booked',
+                },
+            }
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'version': 1, 'variant': 'life', 'fps': 24, 'skip_intro': True,
+                'width': 1080, 'height': 1920, 'fromart_export': {'cut': 'short'},
+                'shots': [shot, dict(shot)],
+            }), encoding='utf-8')
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                with self.assertRaisesRegex(ValueError, r'Life TikTok pacing failed:.*repeated state switch'):
+                    prepare(manifest, root / 'props.json')
+            finally:
+                os.chdir(previous)
+
+    def test_landscape_long_life_shifts_scenes_without_a_three_second_cap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root / 'life.png'
+            Image.new('RGB', (64, 36), '#8a5a3a').save(image)
+            voices = []
+            plan = (
+                (1, 1, 4.0, 0, 'Opening.'),
+                (1, 2, 4.0, 4600, 'Continue.'),
+                (2, 1, 1.0, 60000, 'Later.'),
+                (2, 2, 1.0, 62000, 'After.'),
+            )
+            for scene, dialogue, seconds, start, text in plan:
+                path = root / f's{scene}-{dialogue}.wav'
+                _wav(path, seconds)
+                voices.append({
+                    'file': str(path), 'scene_number': scene, 'dialogue_number': dialogue,
+                    'caption_text': text, 'speaker': '旁白', 'start_ms': start,
+                    'role': 'voice', 'kind': 'dialogue',
+                })
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'version': 1, 'variant': 'life', 'timeline_mode': 'voice_locked',
+                'width': 1280, 'height': 720, 'fps': 24, 'skip_intro': True,
+                'fromart_export': {'cut': 'long'},
+                'shots': [
+                    {'file': str(image), 'duration': 40, 'scene_number': 1, 'life': {'text_layer': 'Maya'}},
+                    {'file': str(image), 'duration': 40, 'scene_number': 2, 'life': {'text_layer': 'Maya'}},
+                ],
+                'audio_tracks': voices,
+            }), encoding='utf-8')
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                prepare(manifest, root / 'props.json')
+                props = json.loads((root / 'props.json').read_text(encoding='utf-8'))
+            finally:
+                os.chdir(previous)
+
+        self.assertEqual(props['lifeCut'], 'long')
+        self.assertEqual(len(props['shots']), 2)
+        self.assertGreater(props['shots'][0]['duration'] / 24, 5)
+        self.assertFalse(any(shot['life'].get('virtual_camera') for shot in props['shots']))
+        self.assertLess(props['durationInFrames'], 20 * 24)
+        spoken = [item for item in props['audio'] if item.get('role') == 'voice']
+        self.assertEqual(len(spoken), 4)
+        self.assertEqual([item['kind'] for item in spoken], ['dialogue'] * 4)
+        self.assertLess(spoken[2]['from'], 15 * 24)
+        self.assertGreater(spoken[2]['from'], spoken[1]['to'])
+        self.assertLess(spoken[3]['from'] - spoken[2]['to'], int(0.7 * 24))
+        self.assertEqual([cue['text'] for cue in props['captions']], ['Opening.', 'Continue.', 'Later.', 'After.'])
+        self.assertEqual([cue['from'] for cue in props['captions']], [item['from'] for item in spoken])
+        self.assertLess(props['captions'][-1]['to'], props['durationInFrames'])
 
 
 def _paint_corner_mark(path: Path) -> None:

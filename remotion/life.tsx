@@ -1,6 +1,24 @@
 import React from 'react';
 import {AbsoluteFill, Easing, Img, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
-import {lifeFocusCoordinate, lifePlatePlacement, plateAspect, type LifeFrameFocus, type LifePlateBounds} from './life-framing';
+import {
+  LIFE_HOOK_SECONDS,
+  lifeCamera,
+  lifeFocusCoordinate,
+  lifeHookProgress,
+  lifeLetterboxKind,
+  lifeMotion,
+  lifePlatePlacement,
+  lifePlateStyle,
+  lifePreserveStyle,
+  lifeShotFocus,
+  lifeUsesAuthoredFocus,
+  lifeVirtualPhase,
+  plateAspect,
+  type LifeFrameFocus,
+  type LifeMotionKind,
+  type LifePlateBounds,
+  type LifeVirtualPhase,
+} from './life-framing';
 
 export type LifeMeta = {
   age_label?: string;
@@ -10,7 +28,13 @@ export type LifeMeta = {
   shot_kind?: 'archive' | 'illustration' | 'reconstruction' | 'diagram' | 'simulation';
   disclosure?: 'archive' | 'reconstruction' | 'illustrative' | 'simulation';
   text_layer?: string;
-  motion?: 'push' | 'hold' | 'cut' | 'state';
+  hook_text?: string;
+  motion?: LifeMotionKind;
+  virtual_phase?: LifeVirtualPhase | number | string;
+  virtual_camera?: boolean;
+  virtual_zoom?: number;
+  zoom_from?: number;
+  zoom_to?: number;
   after_src?: string;
   after_asset_id?: string;
   transition?: 'cut' | 'dissolve';
@@ -48,6 +72,9 @@ const localizedDisclosure: Record<string, Record<string, string>> = {
 
 const portraitFont = 'Inter, "Noto Sans CJK SC", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif';
 const portraitBase = 'linear-gradient(145deg, #39516c, #272b42 65%, #3a3447)';
+const grainTile = `url("data:image/svg+xml,${encodeURIComponent(
+  "<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(#n)'/></svg>",
+)}")`;
 
 const PortraitStill = ({src, plate, focus, width, height, fit}: {src: string; plate?: LifePlateBounds;
   focus: LifeFrameFocus; width: number; height: number; fit: 'cover' | 'contain'}) => {
@@ -67,7 +94,8 @@ const PortraitPlate = ({src, plate, focus, width, height, preserve}: {src: strin
   const contentWidth = Math.round(width * .82);
   const contentHeight = Math.round(height * .50);
   return <AbsoluteFill style={{background: portraitBase}}>
-    <AbsoluteFill style={{transform: 'scale(1.10)', filter: `blur(${Math.round(width * .065)}px) saturate(.82)`}}>
+    <AbsoluteFill style={{transform: 'scale(1.10)', transformOrigin: `${focus.x * 100}% ${focus.y * 100}%`,
+      filter: `blur(${Math.round(width * .065)}px) saturate(.82)`}}>
       <PortraitStill src={src} plate={plate} focus={focus} width={width} height={height} fit="cover" />
     </AbsoluteFill>
     <AbsoluteFill style={{background: 'linear-gradient(155deg, #23344d66, #15192226 45%, #23284770)'}} />
@@ -87,14 +115,13 @@ const PortraitLabel = ({text, width, height, low = false}: {text: string; width:
       lineHeight: 1.25, overflowWrap: 'anywhere', textWrap: 'balance'}}>{text}</div>
   </div>;
 
-// An explicit motion wins. diagram and archive are the defaults when motion is absent.
-const lifeMotion = (life?: LifeMeta): 'push' | 'hold' | 'cut' | 'state' => {
-  const motion = life?.motion;
-  if (motion === 'push' || motion === 'hold' || motion === 'cut' || motion === 'state') return motion;
-  if (life?.shot_kind === 'diagram') return 'cut';
-  if (life?.shot_kind === 'archive') return 'hold';
-  return 'push';
-};
+const LifeGrade = ({width, height}: {width: number; height: number}) =>
+  <>
+    <div style={{position: 'absolute', inset: 0, pointerEvents: 'none',
+      background: 'radial-gradient(ellipse at 50% 46%, rgba(24, 14, 8, 0) 54%, rgba(16, 9, 6, 0.22) 100%)'}} />
+    <div style={{position: 'absolute', inset: 0, pointerEvents: 'none', opacity: 0.04, mixBlendMode: 'overlay',
+      backgroundImage: grainTile, backgroundSize: `${Math.max(120, Math.round(width * 0.14))}px ${Math.max(120, Math.round(height * 0.08))}px`}} />
+  </>;
 
 export const LifeIntro = ({title, introFrames}: {title: string; introFrames: number}) => {
   const frame = useCurrentFrame();
@@ -184,6 +211,22 @@ const TextLayer = ({text, width, height, top}: {text: string; width: number; hei
   </div>;
 };
 
+const HookText = ({text, width, height, frame, fps}: {text: string; width: number; height: number; frame: number; fps: number}) => {
+  const hook = lifeHookProgress(frame, fps);
+  if (!hook.visible) return null;
+  const vertical = height > width;
+  const side = vertical ? width * 0.08 : width * 0.12;
+  const top = vertical ? height * 0.18 : height * 0.16;
+  const fontSize = Math.max(vertical ? 28 : 32, Math.round(Math.min(height * 0.058, width * 0.092)));
+  return <div style={{position: 'absolute', left: side, right: side, top, height: height * 0.22,
+    display: 'flex', alignItems: 'flex-start', justifyContent: 'center', pointerEvents: 'none',
+    opacity: hook.opacity, transform: `scale(${hook.scale})`, transformOrigin: 'center top'}}>
+    <div style={{width: '100%', color: '#fffaf3', fontFamily: lifeFont, fontWeight: 800, fontSize, lineHeight: 1.18,
+      textAlign: 'center', letterSpacing: 0.2, textShadow: '0 2px 18px rgba(12, 8, 4, 0.72), 0 0 2px rgba(12, 8, 4, 0.9)',
+      display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden'}}>{text}</div>
+  </div>;
+};
+
 // `lead` is the overlap during which the previous shot is still underneath.
 // Fading this plate from 0 to 1 is the top half of a real crossfade — no flash, no scanline.
 export const LifeShot = ({shot, prevShot, lead, width, height, language, editorial}: {shot: LifeFrame; prevShot?: LifeFrame;
@@ -193,38 +236,26 @@ export const LifeShot = ({shot, prevShot, lead, width, height, language, editori
   const life = shot.life;
   const portrait = height > width;
   const requested = lifeMotion(life);
-  const afterSrc = requested === 'state' && life?.after_src ? life.after_src : '';
+  const usesAfter = requested === 'state' || requested === 'impact';
+  const afterSrc = usesAfter && life?.after_src ? life.after_src : '';
   const stateBefore = life?.state_before?.trim() || '';
   const stateAfter = life?.state_after?.trim() || '';
-  const stateCard = requested === 'state' && !afterSrc && Boolean(stateBefore) && Boolean(stateAfter) && stateBefore !== stateAfter;
-  const motion = requested === 'state' && !afterSrc ? (stateCard ? 'hold' : 'push') : requested;
-  let scale = 1;
-  let panX = 0;
-  let panY = 0;
-  if (motion === 'push') {
-    const zoomIn = shot.index % 2 === 0;
-    const span = Math.max(1, shot.duration + Math.max(0, lead) - 1);
-    const p = interpolate(frame, [0, span], [0, 1], {easing: Easing.inOut(Easing.sin), ...clamp});
-    scale = zoomIn ? mix(p, 0, 1, 1.03, 1.10) : mix(p, 0, 1, 1.10, 1.03);
-    const drift = zoomIn ? 1 : -1;
-    panX = drift * mix(p, 0, 1, -width * 0.004, width * 0.004) + Math.sin(frame / (fps * 4.5) + shot.index) * width * 0.0012;
-    panY = (zoomIn ? 1 : -1) * mix(p, 0, 1, height * 0.003, -height * 0.003) + Math.cos(frame / (fps * 5.2) + shot.index) * height * 0.001;
-    if (portrait) {
-      const endScale = life?.framing === 'close' ? 1.055 : life?.framing === 'wide' ? 1.10 : 1.08;
-      scale = zoomIn ? mix(p, 0, 1, 1.02, endScale) : mix(p, 0, 1, endScale, 1.02);
-    }
-  } else if (motion === 'hold') {
-    scale = 1.01;
-    panX = Math.sin(frame / (fps * 8) + shot.index) * width * 0.0008;
-    panY = Math.cos(frame / (fps * 9.5) + shot.index) * height * 0.0005;
-  }
-  const fade = lead > 0
-    ? interpolate(frame, [0, lead], [0, 1], {easing: Easing.inOut(Easing.sin), ...clamp})
-    : 1;
+  const stateCard = usesAfter && !afterSrc && Boolean(stateBefore) && Boolean(stateAfter) && stateBefore !== stateAfter;
+  const motion: LifeMotionKind = requested === 'state' && !afterSrc ? (stateCard ? 'hold' : 'push') : requested;
+  const phase = lifeVirtualPhase(life?.virtual_phase);
+  const fade = motion === 'whip' || lead <= 0
+    ? 1
+    : interpolate(frame, [0, lead], [0, 1], {easing: Easing.inOut(Easing.sin), ...clamp});
   // A paired plate switches on the action. A cut is one frame; a dissolve is a short crossfade.
   const shotSpan = Math.max(1, shot.duration - 1);
   const changeAt = Math.min(0.92, Math.max(0.08, life?.change_at ?? 0.45));
   const actionFrame = Math.round(changeAt * shotSpan);
+  const impactAt = afterSrc || stateCard ? actionFrame : 0;
+  const camera = lifeCamera({
+    motion, frame, fps, duration: shot.duration, lead, width, height, index: shot.index,
+    phase, framing: life?.framing, actionFrame: impactAt, portrait, virtualZoom: life?.virtual_zoom,
+    zoomFrom: life?.zoom_from, zoomTo: life?.zoom_to, virtualCamera: life?.virtual_camera,
+  });
   const dissolveHalf = Math.max(1, Math.round(fps * .075));
   const afterOpacity = !afterSrc ? 0
     : life?.transition === 'dissolve'
@@ -239,17 +270,22 @@ export const LifeShot = ({shot, prevShot, lead, width, height, language, editori
   const chip = life?.disclosure ? (localizedDisclosure[language.split('-')[0]] ?? disclosureCopy)[life.disclosure] : '';
   const portraitChip = [ageLabel, chip].filter(Boolean).join(' · ');
   const textLayer = life?.text_layer?.trim() || '';
+  const hookText = life?.hook_text?.trim() || '';
+  const hook = lifeHookProgress(badgeFrame, fps);
   const stateText = stateCard ? (frame - lead < actionFrame ? stateBefore : stateAfter) : '';
-  const focus = {x: lifeFocusCoordinate(life?.focus_x, .5), y: lifeFocusCoordinate(life?.focus_y, .46)};
-  const retainContext = life?.shot_kind === 'archive' || life?.shot_kind === 'diagram' || life?.shot_kind === 'simulation' || life?.framing === 'wide';
+  const focus = lifeShotFocus(
+    {x: lifeFocusCoordinate(life?.focus_x, .5), y: lifeFocusCoordinate(life?.focus_y, .46)},
+    phase,
+    lifeUsesAuthoredFocus(life),
+  );
   const canvasRatio = width / height;
   const losesContext = (plate?: LifePlateBounds) => plate && Math.min(plateAspect(plate) / canvasRatio, canvasRatio / plateAspect(plate)) < .72;
-  const preserve = Boolean(retainContext && (losesContext(life?.plate) || (afterSrc && losesContext(life?.after_plate))));
-  const portraitStyle = preserve ? {} : {transform: `translate(${panX}px, ${panY}px) scale(${scale})`};
+  const preserve = Boolean(portrait && lifeLetterboxKind(life?.shot_kind) && (losesContext(life?.plate) || (afterSrc && losesContext(life?.after_plate))));
+  const plateMove = lifePlateStyle(camera, focus);
+  const portraitStyle = preserve ? lifePreserveStyle(camera, focus) : plateMove;
   const framed = {
-    width: '100%', height: '100%', objectFit: 'cover' as const, transformOrigin: 'center center' as const,
-    transform: `translate(${panX}px, ${panY}px) scale(${scale})`,
-    filter: 'saturate(1.06) contrast(1.03) sepia(0.06) brightness(0.98)',
+    width: '100%', height: '100%', objectFit: 'cover' as const,
+    ...plateMove,
   };
   return <AbsoluteFill style={{overflow: 'hidden'}}>
     <AbsoluteFill style={{opacity: fade}}>
@@ -261,20 +297,24 @@ export const LifeShot = ({shot, prevShot, lead, width, height, language, editori
       </AbsoluteFill> : <>
         <Img src={staticFile(shot.src)} style={framed} />
         {afterSrc && <Img src={staticFile(afterSrc)} style={{...framed, position: 'absolute', inset: 0, opacity: afterOpacity}} />}
-        <div style={{position: 'absolute', inset: 0, pointerEvents: 'none',
-          background: 'radial-gradient(ellipse at 50% 46%, rgba(48, 24, 12, 0) 58%, rgba(36, 18, 8, 0.28) 100%)'}} />
       </>}
+      <LifeGrade width={width} height={height} />
       <div style={{position: 'absolute', left: 0, right: 0, bottom: 0, height: '34%', pointerEvents: 'none',
         background: portrait ? 'linear-gradient(to top, #13192425 0%, #13192438 42%, transparent 100%)'
           : 'linear-gradient(to top, rgba(42, 22, 12, 0.5) 0%, rgba(42, 22, 12, 0.14) 46%, rgba(42, 22, 12, 0) 100%)'}} />
+      {camera.flash > 0 && <div style={{position: 'absolute', inset: 0, pointerEvents: 'none', background: '#fff',
+        opacity: camera.flash}} />}
     </AbsoluteFill>
     {!editorial && life && ageLabel && frame >= lead &&
       <AgeMark life={life} stageStart={stageStart} frame={badgeFrame} fps={fps} width={width} height={height} />}
     {frame >= lead && (editorial ? portraitChip && <DisclosureChip label={portraitChip} width={width} height={height} editorial />
       : chip && <DisclosureChip label={chip} width={width} height={height} editorial={false} />)}
-    {textLayer && frame >= lead && (editorial ? <PortraitLabel text={textLayer} width={width} height={height} />
-      : <TextLayer text={textLayer} width={width} height={height} />)}
-    {stateText && frame >= lead && (editorial ? <PortraitLabel text={stateText} width={width} height={height} low={Boolean(textLayer)} />
-      : <TextLayer text={stateText} width={width} height={height} top={textLayer ? height * 0.5 : height / 3} />)}
+    {hookText && frame >= lead && hook.visible &&
+      <HookText text={hookText} width={width} height={height} frame={badgeFrame} fps={fps} />}
+    {textLayer && frame >= lead && (!hookText || badgeFrame > fps * LIFE_HOOK_SECONDS) &&
+      (editorial ? <PortraitLabel text={textLayer} width={width} height={height} />
+        : <TextLayer text={textLayer} width={width} height={height} />)}
+    {stateText && frame >= lead && (editorial ? <PortraitLabel text={stateText} width={width} height={height} low={Boolean(textLayer || hookText)} />
+      : <TextLayer text={stateText} width={width} height={height} top={textLayer || hookText ? height * 0.5 : height / 3} />)}
   </AbsoluteFill>;
 };
