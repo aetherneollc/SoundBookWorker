@@ -186,6 +186,7 @@ def build_voice_locked_timeline(
     fps: int,
     *,
     hold_authored_span: bool = False,
+    advance_silent_scenes: bool = False,
 ) -> tuple[float, list[dict]]:
     """Lock shot durations and voice ``start_ms`` to the recorded lines.
 
@@ -214,6 +215,8 @@ def build_voice_locked_timeline(
             scene_voices = [track for track in voices if int(track['scene_number']) == scene]
             scene_shots = [shot for shot in shots if int(shot.get('scene_number', 0)) == scene]
             if not scene_voices:
+                if advance_silent_scenes:
+                    cursor += sum(_authored_shot_lengths(scene_shots))
                 continue
             held = _hold_authored_scene(
                 scene_voices, scene_shots, captions, cursor=cursor, fps=fps,

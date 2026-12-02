@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "renderer": "godot_pixel",
+  "fps": 24,
+  "total_frames": 240,
+  "canvas": {"width": 320, "height": 180},
+  "outputs": [
+    {"aspect": "landscape", "width": 1280, "height": 720},
+    {"aspect": "portrait", "width": 720, "height": 1280}
+  ],
+  "shots": [
+    {"id": "wide-establish", "start_frame": 0, "end_frame": 80, "camera": "hall-wide"},
+    {"id": "card-transfer", "start_frame": 80, "end_frame": 160, "camera": "action-medium", "events": [{"frame": 100, "op": "prop_transfer", "prop": "access_card"}, {"frame": 156, "op": "prop_use", "target": "card_reader"}, {"frame": 157, "op": "set_state", "target": "door_A", "state": "open"}]},
+    {"id": "reader-insert", "start_frame": 160, "end_frame": 240, "camera": "reader-close"}
+  ],
+  "fixture": "radio-call-card-transfer-door-open"
+}
