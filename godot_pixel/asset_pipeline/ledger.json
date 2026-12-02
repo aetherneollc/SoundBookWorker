@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "time": "2026-12-02T16:14:22Z",
+      "model": "fal-ai/flux-2/klein/4b",
+      "tag": "m1-idle-download-failed",
+      "size": [
+        1024,
+        1024
+      ],
+      "megapixels": 1.048576,
+      "estimated_cost_usd": 0.005243,
+      "input_hash": "641c8577e123563557a036a4599602898480fcaa73dae7c7d25b84438aed3cf4",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-02T16:15:22Z",
+      "model": "fal-ai/flux-2/klein/4b",
+      "tag": "m1-idle",
+      "size": [
+        1024,
+        1024
+      ],
+      "megapixels": 1.048576,
+      "estimated_cost_usd": 0.005243,
+      "input_hash": "641c8577e123563557a036a4599602898480fcaa73dae7c7d25b84438aed3cf4",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-02T16:17:07Z",
+      "model": "fal-ai/flux-2/klein/4b",
+      "tag": "m1-walk",
+      "size": [
+        1024,
+        1024
+      ],
+      "megapixels": 1.048576,
+      "estimated_cost_usd": 0.005243,
+      "input_hash": "38703d58ac621c0a746e950bfafcde8061d9ec394688706126772bb3aed5c8ab",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-02T16:18:45Z",
+      "model": "fal-ai/flux-2/klein/4b",
+      "tag": "m1-reach",
+      "size": [
+        1024,
+        1024
+      ],
+      "megapixels": 1.048576,
+      "estimated_cost_usd": 0.005243,
+      "input_hash": "81734f9063b18c67d3ac8798759d8c3d13f13b6d5fc21f6327c9f8b92fd177ea",
+      "status": "COMPLETED"
+    }
+  ]
+}

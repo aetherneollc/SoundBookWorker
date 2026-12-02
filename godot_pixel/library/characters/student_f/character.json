@@ -1,0 +1,150 @@
+{
+  "schema_version": 1,
+  "char_id": "student_f",
+  "name": "女学生",
+  "tags": [
+    "女",
+    "少年",
+    "制服"
+  ],
+  "persona": {
+    "accessory": "backpack",
+    "age": "teen",
+    "bottom": "skirt",
+    "bottom_color": "navy",
+    "build": "slim",
+    "gender": "f",
+    "hair_color": "black",
+    "hair_style": "ponytail",
+    "shoes_color": "brown",
+    "skin": "light",
+    "top": "uniform",
+    "top_color": "white"
+  },
+  "cell": [
+    48,
+    64
+  ],
+  "foot": [
+    24,
+    60
+  ],
+  "height_px": 49,
+  "shadow_w": 15,
+  "actions": {
+    "idle": {
+      "row": 0,
+      "frames": 2,
+      "fps": 2,
+      "loop": true
+    },
+    "walk": {
+      "row": 1,
+      "frames": 6,
+      "fps": 8,
+      "loop": true,
+      "stride_px": 4
+    },
+    "reach": {
+      "row": 2,
+      "frames": 2,
+      "fps": 6,
+      "loop": false,
+      "hand": [
+        [
+          37,
+          37
+        ],
+        [
+          40,
+          34
+        ]
+      ]
+    },
+    "use": {
+      "row": 3,
+      "frames": 2,
+      "fps": 6,
+      "loop": false,
+      "hand": [
+        [
+          39,
+          36
+        ],
+        [
+          39,
+          33
+        ]
+      ]
+    },
+    "react": {
+      "row": 4,
+      "frames": 2,
+      "fps": 6,
+      "loop": false
+    },
+    "sit": {
+      "row": 5,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "talk": {
+      "row": 6,
+      "frames": 2,
+      "fps": 6,
+      "loop": true
+    },
+    "phone": {
+      "row": 7,
+      "frames": 2,
+      "fps": 4,
+      "loop": true,
+      "hand": [
+        [
+          29,
+          20
+        ],
+        [
+          29,
+          19
+        ]
+      ]
+    },
+    "drink": {
+      "row": 8,
+      "frames": 2,
+      "fps": 6,
+      "loop": false,
+      "hand": [
+        [
+          32,
+          38
+        ],
+        [
+          27,
+          23
+        ]
+      ]
+    },
+    "wave": {
+      "row": 9,
+      "frames": 2,
+      "fps": 6,
+      "loop": true
+    },
+    "sad": {
+      "row": 10,
+      "frames": 2,
+      "fps": 2,
+      "loop": true
+    },
+    "run": {
+      "row": 11,
+      "frames": 6,
+      "fps": 10,
+      "loop": true,
+      "stride_px": 6
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "prop_id": "street_bench",
+  "title": "路边长椅",
+  "tags": [
+    "街道",
+    "休息"
+  ],
+  "cell": [
+    44,
+    24
+  ],
+  "foot": [
+    21,
+    23
+  ],
+  "holdable": false,
+  "shadow_w": 35,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

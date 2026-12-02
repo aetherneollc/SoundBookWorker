@@ -1,0 +1,13 @@
+{
+  "origin": "generated",
+  "provider": "siliconflow",
+  "model": "Kwai-Kolors/Kolors",
+  "prompt": "matte painting of an overcast winter sky, pale blue-gray clouds, soft snow haze, distant snow-covered rooftops only along the bottom edge, no people, no faces, no text, no letters, no logos, no watermark",
+  "seed": 12051,
+  "cost_usd": 0,
+  "license": "project-original",
+  "author": "soundbook-pixel",
+  "source_url": "",
+  "input_hash": "60e8a505f841f3037bfa4c3559a90c7e66c67b5af0bb1113108c264ef86793d6",
+  "created_at": "2026-12-03T00:00:00Z"
+}

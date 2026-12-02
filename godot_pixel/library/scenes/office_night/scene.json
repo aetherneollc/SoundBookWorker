@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "scene_id": "office_night",
+  "title": "深夜的办公位",
+  "template": "office",
+  "time_of_day": "night",
+  "palette": "night",
+  "tags": [
+    "办公室",
+    "夜晚",
+    "台灯"
+  ],
+  "size": [
+    320,
+    320
+  ],
+  "layers": [
+    {
+      "file": "bg.png",
+      "z": "back"
+    }
+  ],
+  "occluders": [
+    {
+      "file": "occ_desk.png",
+      "pos": [
+        132,
+        162
+      ],
+      "base_y": 230
+    }
+  ],
+  "lanes": {
+    "far": 204,
+    "mid": 222,
+    "near": 240
+  },
+  "walk_x": [
+    24,
+    300
+  ],
+  "camera_default": {
+    "landscape": {
+      "y": 80
+    },
+    "portrait": {
+      "x": 70
+    }
+  },
+  "anchors": {
+    "door": {
+      "x": 86,
+      "lane": "far",
+      "desc": "办公室门"
+    },
+    "desk": {
+      "x": 176,
+      "lane": "mid",
+      "desc": "亮灯的工位"
+    },
+    "window": {
+      "x": 160,
+      "lane": "far",
+      "desc": "夜窗"
+    },
+    "aisle": {
+      "x": 100,
+      "lane": "near",
+      "desc": "暗过道"
+    },
+    "center": {
+      "x": 160,
+      "lane": "near",
+      "desc": "房间中央"
+    }
+  },
+  "states": {
+    "door": {
+      "default": "closed",
+      "values": {
+        "closed": null,
+        "open": {
+          "file": "state_door_open.png",
+          "pos": [
+            72,
+            98
+          ]
+        }
+      }
+    },
+    "window_glow": {
+      "default": "on",
+      "values": {
+        "on": null,
+        "off": {
+          "file": "state_window_dim.png",
+          "pos": [
+            118,
+            50
+          ]
+        }
+      }
+    }
+  },
+  "ambient": [
+    {
+      "type": "effect",
+      "kind": "window_glow",
+      "rect": [
+        118,
+        50,
+        124,
+        48
+      ]
+    }
+  ],
+  "light": {
+    "shadow": "#0a091766",
+    "actor_tint": "#c6c8ee"
+  }
+}

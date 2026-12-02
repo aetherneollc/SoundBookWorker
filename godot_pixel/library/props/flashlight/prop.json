@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "prop_id": "flashlight",
+  "title": "手电筒",
+  "tags": [
+    "工具",
+    "悬疑"
+  ],
+  "cell": [
+    20,
+    12
+  ],
+  "foot": [
+    8,
+    11
+  ],
+  "holdable": true,
+  "shadow_w": 16,
+  "states": {
+    "off": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "on": {
+      "row": 1,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

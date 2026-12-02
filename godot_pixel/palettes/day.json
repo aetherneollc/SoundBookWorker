@@ -1,0 +1,29 @@
+{
+  "name": "day",
+  "colors": [
+    "#1b2132",
+    "#2b6fdc", "#4a8df0", "#6eabf8", "#96c7fc", "#c0dffd", "#e6f3ff",
+    "#c9dcf0", "#ffffff",
+    "#43536b", "#5f738c", "#8195a9", "#a6b6c4", "#cbd6de", "#ecf1f4",
+    "#b59a7c", "#d8c2a0", "#f1e3c8",
+    "#b9772f", "#eda83c", "#ffd95e", "#fff3bf",
+    "#30333d", "#454954", "#5c616d", "#787d88",
+    "#99978f", "#bcb9ad", "#dcd8ca",
+    "#e03838", "#f5861f", "#f26b9c", "#8a50d4", "#2452c4", "#14a3a0", "#2ea44f",
+    "#2a6238", "#479447", "#86c658"
+  ],
+  "roles": {"outline": "#1b2132", "shadow": "#1b213259", "actor_tint": "#ffffff", "glow": "#ffd95e"},
+  "ramps": {
+    "outline": ["#1b2132"],
+    "sky": ["#2b6fdc", "#4a8df0", "#6eabf8", "#96c7fc", "#c0dffd", "#e6f3ff"],
+    "cloud": ["#c9dcf0", "#ffffff"],
+    "wall": ["#43536b", "#5f738c", "#8195a9", "#a6b6c4", "#cbd6de", "#ecf1f4"],
+    "plaster": ["#b59a7c", "#d8c2a0", "#f1e3c8"],
+    "light": ["#b9772f", "#eda83c", "#ffd95e", "#fff3bf"],
+    "road": ["#30333d", "#454954", "#5c616d", "#787d88"],
+    "sidewalk": ["#99978f", "#bcb9ad", "#dcd8ca"],
+    "accent": ["#e03838", "#f5861f", "#f26b9c", "#8a50d4", "#2452c4", "#14a3a0", "#2ea44f"],
+    "foliage": ["#2a6238", "#479447", "#86c658"],
+    "ground": ["#30333d", "#454954", "#5c616d", "#787d88", "#99978f", "#bcb9ad", "#dcd8ca"]
+  }
+}

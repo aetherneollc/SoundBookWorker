@@ -1,0 +1,13 @@
+{
+  "origin": "generated",
+  "provider": "siliconflow",
+  "model": "Kwai-Kolors/Kolors",
+  "prompt": "matte painting of a clear night sky over a quiet city, deep indigo to muted purple gradient, a handful of sharp stars, low distant rooftop silhouettes only along the bottom edge, no people, no faces, no text, no letters, no logos, no shop signs, no watermark",
+  "seed": 12031,
+  "cost_usd": 0,
+  "license": "project-original",
+  "author": "soundbook-pixel",
+  "source_url": "",
+  "input_hash": "5c94c2f882d5d243b02ac04b680312c15f577fb34f98654d4366c097d70c86b3",
+  "created_at": "2026-12-03T00:00:00Z"
+}

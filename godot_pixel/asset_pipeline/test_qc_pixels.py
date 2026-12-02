@@ -1,0 +1,254 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PIL import Image, ImageDraw
+
+from pixelize import load_palette
+from qc_pixels import qc_character, qc_image, qc_prop, qc_scene, qc_video
+
+PIPELINE = Path(__file__).resolve().parent
+SOURCE = {
+    "origin": "authored", "provider": "", "model": "", "prompt": "",
+    "seed": 0, "cost_usd": 0, "license": "", "author": "", "source_url": "",
+    "input_hash": "", "created_at": "2026-12-02T00:00:00Z",
+}
+_CHAR_PAL = load_palette("character")
+OUTLINE = (*_CHAR_PAL.role("outline")[:3], 255)
+FILL = (*_CHAR_PAL.colors[1], 255)
+
+
+def _write_json(path: Path, data: dict) -> None:
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def _opaque_bg(path: Path, color=(19, 17, 31)) -> None:
+    Image.new("RGB", (320, 320), color).save(path)
+
+
+def _scene_json(**overrides) -> dict:
+    data = {
+        "schema_version": 1,
+        "scene_id": "konbini_night",
+        "title": "深夜便利店门口",
+        "template": "street_storefront",
+        "time_of_day": "night",
+        "palette": "night",
+        "tags": ["街道"],
+        "size": [320, 320],
+        "layers": [{"file": "bg.png", "z": "back"}],
+        "occluders": [],
+        "lanes": {"far": 204, "mid": 222, "near": 240},
+        "walk_x": [16, 304],
+        "camera_default": {"landscape": {"y": 80}, "portrait": {"x": 70}},
+        "anchors": {"door": {"x": 160, "lane": "far", "desc": "店门口"}},
+        "states": {"door": {"default": "closed", "values": {"closed": None, "open": None}}},
+    }
+    data.update(overrides)
+    return data
+
+
+def _draw_actor(cell: Image.Image, shift: int = 0) -> None:
+    draw = ImageDraw.Draw(cell)
+    left = 16 + shift
+    draw.rectangle((left, 7, left + 15, 60), fill=OUTLINE)
+    draw.rectangle((left + 1, 8, left + 14, 59), fill=FILL)
+
+
+def _character_sheet(frames_walk: int = 6) -> Image.Image:
+    rows = 6
+    width = max(frames_walk, 2) * 48
+    sheet = Image.new("RGBA", (width, rows * 64), (0, 0, 0, 0))
+    layout = [
+        ("idle", 0, 2, 0),
+        ("walk", 1, frames_walk, 1),
+        ("reach", 2, 2, 0),
+        ("use", 3, 2, 0),
+        ("react", 4, 2, 0),
+        ("sit", 5, 1, 0),
+    ]
+    for _name, row, frames, wiggle in layout:
+        for frame in range(frames):
+            cell = Image.new("RGBA", (48, 64), (0, 0, 0, 0))
+            _draw_actor(cell, shift=wiggle if frame % 2 else 0)
+            sheet.paste(cell, (frame * 48, row * 64))
+    return sheet
+
+
+def _character_json() -> dict:
+    return {
+        "schema_version": 1,
+        "char_id": "p_demo",
+        "name": "林岚",
+        "tags": ["女"],
+        "persona": {},
+        "cell": [48, 64],
+        "foot": [24, 60],
+        "height_px": 54,
+        "shadow_w": 20,
+        "actions": {
+            "idle": {"row": 0, "frames": 2, "fps": 2, "loop": True},
+            "walk": {"row": 1, "frames": 6, "fps": 8, "loop": True, "stride_px": 4},
+            "reach": {"row": 2, "frames": 2, "fps": 6, "loop": False, "hand": [[38, 34], [40, 32]]},
+            "use": {"row": 3, "frames": 2, "fps": 6, "loop": False, "hand": [[40, 32], [40, 30]]},
+            "react": {"row": 4, "frames": 2, "fps": 6, "loop": False},
+            "sit": {"row": 5, "frames": 1, "fps": 1, "loop": False},
+        },
+    }
+
+
+def _make_scene(folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    palette = load_palette("night")
+    _opaque_bg(folder / "bg.png", palette.colors[0])
+    _write_json(folder / "scene.json", _scene_json())
+    _write_json(folder / "source.json", SOURCE)
+
+
+def _make_character(folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    _character_sheet().save(folder / "sheet.png")
+    _write_json(folder / "character.json", _character_json())
+    _write_json(folder / "source.json", SOURCE)
+
+
+def _make_prop(folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    cell = Image.new("RGBA", (20, 16), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(cell)
+    draw.rectangle((2, 2, 17, 14), fill=OUTLINE)
+    draw.rectangle((3, 3, 16, 13), fill=FILL)
+    cell.save(folder / "sheet.png")
+    _write_json(folder / "prop.json", {
+        "schema_version": 1, "prop_id": "cardboard_box", "title": "纸箱", "tags": ["办公"],
+        "cell": [20, 16], "foot": [10, 15], "holdable": True, "shadow_w": 16,
+        "states": {"default": {"row": 0, "frames": 1, "fps": 1, "loop": False}},
+    })
+    _write_json(folder / "source.json", SOURCE)
+
+
+def test_qc_image_binary_alpha_and_palette(tmp_path):
+    palette = load_palette("night")
+    good = tmp_path / "good.png"
+    Image.new("RGBA", (8, 8), (*palette.colors[3], 255)).save(good)
+    report = qc_image(good, "night")
+    assert report["ok"]
+    assert report["metrics"]["semi_transparent"] == 0
+    assert report["metrics"]["off_palette"] == 0
+
+    fuzzy = tmp_path / "fuzzy.png"
+    Image.new("RGBA", (8, 8), (12, 34, 56, 120)).save(fuzzy)
+    bad = qc_image(fuzzy, palette)
+    assert not bad["ok"]
+    assert bad["metrics"]["semi_transparent"] == 64
+
+
+def test_qc_scene_accepts_valid_pack(tmp_path):
+    folder = tmp_path / "konbini_night"
+    _make_scene(folder)
+    report = qc_scene(folder)
+    assert report["ok"], report["issues"]
+    assert report["metrics"]["size"] == [320, 320]
+
+
+def test_qc_scene_rejects_missing_source_and_bad_size(tmp_path):
+    folder = tmp_path / "broken"
+    _make_scene(folder)
+    (folder / "source.json").unlink()
+    Image.new("RGB", (16, 16), (0, 0, 0)).save(folder / "bg.png")
+    report = qc_scene(folder)
+    assert not report["ok"]
+    text = " ".join(report["issues"])
+    assert "source.json" in text
+    assert "bg.png" in text
+
+
+def test_qc_character_measures_height_and_zero_foot_drift(tmp_path):
+    folder = tmp_path / "hero"
+    _make_character(folder)
+    report = qc_character(folder)
+    assert report["ok"], report["issues"]
+    assert report["metrics"]["foot_drift_px"] == 0
+    assert 52 <= report["metrics"]["measured_height_px"] <= 56
+
+
+def test_qc_character_flags_foot_drift(tmp_path):
+    folder = tmp_path / "drift"
+    _make_character(folder)
+    sheet = Image.open(folder / "sheet.png").convert("RGBA")
+    sheet.putpixel((20, 61), OUTLINE)
+    sheet.save(folder / "sheet.png")
+    report = qc_character(folder)
+    assert not report["ok"]
+    assert report["metrics"]["foot_drift_px"] >= 1
+
+
+def test_qc_prop_grid(tmp_path):
+    folder = tmp_path / "box"
+    _make_prop(folder)
+    report = qc_prop(folder)
+    assert report["ok"], report["issues"]
+    assert report["metrics"]["cell"] == [20, 16]
+
+
+def _write_avi(path: Path, frames: list[np.ndarray], fps: int = 24) -> None:
+    import cv2
+    height, width = frames[0].shape[:2]
+    writer = None
+    for codec in ("FFV1", "png ", "RGBA", "DIB ", "MJPG", "XVID", "mp4v"):
+        fourcc = 0 if codec == "DIB " else cv2.VideoWriter_fourcc(*codec)
+        writer = cv2.VideoWriter(str(path), fourcc, fps, (width, height))
+        if writer.isOpened():
+            break
+        writer.release()
+        writer = None
+    if writer is None:
+        pytest.skip("no VideoWriter codec available")
+    for frame in frames:
+        writer.write(frame)
+    writer.release()
+
+
+def test_qc_video_ignores_subtitle_band(tmp_path):
+    scale = 4
+    width, height = 32, 32
+    top = np.zeros((height, width, 3), dtype=np.uint8)
+    for by in range(0, height, scale):
+        for bx in range(0, width, scale):
+            top[by:by + scale, bx:bx + scale] = (40 + bx * 3, 80, 120)
+    noisy = top.copy()
+    cutoff = int(height * 0.72)
+    rng = np.random.default_rng(1)
+    noisy[cutoff:] = rng.integers(0, 256, (height - cutoff, width, 3), dtype=np.uint8)
+    frame_b = noisy.copy()
+    frame_b[4:8, 4:8] = (200, 10, 10)
+    video = tmp_path / "burn.avi"
+    _write_avi(video, [noisy, frame_b, noisy])
+    report = qc_video(video, scale)
+    assert report["ok"], report["issues"]
+    assert report["metrics"]["grid_purity"] >= 0.90
+    assert report["metrics"]["frames"] >= 2
+
+    broken = rng.integers(0, 256, (height, width, 3), dtype=np.uint8)
+    fail = tmp_path / "fail.avi"
+    _write_avi(fail, [broken, broken])
+    bad = qc_video(fail, scale)
+    assert not bad["ok"]
+
+
+def test_qc_cli_image(tmp_path):
+    palette = load_palette("night")
+    image = tmp_path / "still.png"
+    Image.new("RGB", (4, 4), palette.colors[0]).save(image)
+    completed = subprocess.run(
+        [sys.executable, str(PIPELINE / "qc_pixels.py"), "image", str(image), "--palette", "night"],
+        check=False, capture_output=True, text=True, encoding="utf-8",
+    )
+    assert completed.returncode == 0, completed.stderr
+    payload = json.loads(completed.stdout)
+    assert payload["ok"] is True

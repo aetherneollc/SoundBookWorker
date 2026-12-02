@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "scene_id": "office_open_day",
+  "title": "白天的开放办公区",
+  "template": "office",
+  "time_of_day": "day",
+  "palette": "indoor_cool",
+  "tags": [
+    "办公室",
+    "工位",
+    "白天"
+  ],
+  "size": [
+    320,
+    320
+  ],
+  "layers": [
+    {
+      "file": "bg.png",
+      "z": "back"
+    }
+  ],
+  "occluders": [
+    {
+      "file": "occ_partition.png",
+      "pos": [
+        232,
+        158
+      ],
+      "base_y": 230
+    }
+  ],
+  "lanes": {
+    "far": 204,
+    "mid": 222,
+    "near": 240
+  },
+  "walk_x": [
+    24,
+    300
+  ],
+  "camera_default": {
+    "landscape": {
+      "y": 80
+    },
+    "portrait": {
+      "x": 70
+    }
+  },
+  "anchors": {
+    "door": {
+      "x": 86,
+      "lane": "far",
+      "desc": "办公室门"
+    },
+    "desk_left": {
+      "x": 96,
+      "lane": "mid",
+      "desc": "左侧工位"
+    },
+    "desk_right": {
+      "x": 168,
+      "lane": "mid",
+      "desc": "中间工位"
+    },
+    "screen": {
+      "x": 160,
+      "lane": "near",
+      "desc": "前排显示器前"
+    },
+    "aisle": {
+      "x": 160,
+      "lane": "near",
+      "desc": "过道"
+    }
+  },
+  "states": {
+    "screen": {
+      "default": "on",
+      "values": {
+        "on": null,
+        "off": {
+          "file": "state_screen_off.png",
+          "pos": [
+            0,
+            0
+          ]
+        }
+      }
+    }
+  },
+  "ambient": [],
+  "light": {
+    "shadow": "#141a244d",
+    "actor_tint": "#eaf2ff"
+  }
+}

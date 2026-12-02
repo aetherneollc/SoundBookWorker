@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "scene_id": "apartment_room_night",
+  "title": "夜里的公寓房间",
+  "template": "room_interior",
+  "time_of_day": "night",
+  "palette": "indoor_warm",
+  "tags": [
+    "公寓",
+    "室内",
+    "夜晚"
+  ],
+  "size": [
+    320,
+    320
+  ],
+  "layers": [
+    {
+      "file": "bg.png",
+      "z": "back"
+    }
+  ],
+  "occluders": [
+    {
+      "file": "occ_desk.png",
+      "pos": [
+        176,
+        164
+      ],
+      "base_y": 232
+    }
+  ],
+  "lanes": {
+    "far": 204,
+    "mid": 222,
+    "near": 240
+  },
+  "walk_x": [
+    28,
+    292
+  ],
+  "camera_default": {
+    "landscape": {
+      "y": 80
+    },
+    "portrait": {
+      "x": 70
+    }
+  },
+  "anchors": {
+    "door": {
+      "x": 90,
+      "lane": "far",
+      "desc": "房门"
+    },
+    "window": {
+      "x": 170,
+      "lane": "far",
+      "desc": "夜窗前"
+    },
+    "bed": {
+      "x": 150,
+      "lane": "far",
+      "desc": "床尾"
+    },
+    "desk": {
+      "x": 210,
+      "lane": "mid",
+      "desc": "书桌前"
+    },
+    "center": {
+      "x": 160,
+      "lane": "near",
+      "desc": "房间中央"
+    }
+  },
+  "states": {
+    "door": {
+      "default": "closed",
+      "values": {
+        "closed": null,
+        "open": {
+          "file": "state_door_open.png",
+          "pos": [
+            74,
+            104
+          ]
+        }
+      }
+    },
+    "lamp": {
+      "default": "on",
+      "values": {
+        "on": null,
+        "off": {
+          "file": "state_lamp_off.png",
+          "pos": [
+            210,
+            102
+          ]
+        }
+      }
+    }
+  },
+  "ambient": [
+    {
+      "type": "effect",
+      "kind": "window_glow",
+      "rect": [
+        118,
+        68,
+        72,
+        70
+      ]
+    }
+  ],
+  "light": {
+    "shadow": "#23161a4d",
+    "actor_tint": "#fff0dc"
+  }
+}

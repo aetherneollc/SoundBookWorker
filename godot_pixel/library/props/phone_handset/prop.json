@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "prop_id": "phone_handset",
+  "title": "智能手机",
+  "tags": [
+    "通讯",
+    "悬疑"
+  ],
+  "cell": [
+    12,
+    18
+  ],
+  "foot": [
+    6,
+    17
+  ],
+  "holdable": true,
+  "shadow_w": 10,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "lit": {
+      "row": 1,
+      "frames": 2,
+      "fps": 4,
+      "loop": true
+    }
+  }
+}

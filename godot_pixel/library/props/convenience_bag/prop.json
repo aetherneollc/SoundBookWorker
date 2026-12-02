@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "prop_id": "convenience_bag",
+  "title": "便利店塑料袋",
+  "tags": [
+    "便利店",
+    "购物袋"
+  ],
+  "cell": [
+    16,
+    18
+  ],
+  "foot": [
+    8,
+    17
+  ],
+  "holdable": true,
+  "shadow_w": 12,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "prop_id": "briefcase",
+  "title": "公文包",
+  "tags": [
+    "办公",
+    "通勤"
+  ],
+  "cell": [
+    20,
+    16
+  ],
+  "foot": [
+    10,
+    15
+  ],
+  "holdable": true,
+  "shadow_w": 16,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

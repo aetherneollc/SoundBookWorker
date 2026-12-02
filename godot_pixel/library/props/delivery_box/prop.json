@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "prop_id": "delivery_box",
+  "title": "外卖保温箱",
+  "tags": [
+    "外卖",
+    "街道"
+  ],
+  "cell": [
+    18,
+    18
+  ],
+  "foot": [
+    8,
+    17
+  ],
+  "holdable": true,
+  "shadow_w": 14,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

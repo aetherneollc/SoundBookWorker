@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "prop_id": "mug",
+  "title": "马克杯",
+  "tags": [
+    "饮品",
+    "办公"
+  ],
+  "cell": [
+    14,
+    14
+  ],
+  "foot": [
+    5,
+    13
+  ],
+  "holdable": true,
+  "shadow_w": 12,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

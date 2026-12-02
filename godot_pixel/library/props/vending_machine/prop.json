@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "prop_id": "vending_machine",
+  "title": "自动售货机",
+  "tags": [
+    "街道",
+    "便利店"
+  ],
+  "cell": [
+    28,
+    44
+  ],
+  "foot": [
+    14,
+    43
+  ],
+  "holdable": false,
+  "shadow_w": 26,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 2,
+      "fps": 2,
+      "loop": true
+    }
+  }
+}

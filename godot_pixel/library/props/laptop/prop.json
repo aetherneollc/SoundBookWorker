@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "prop_id": "laptop",
+  "title": "笔记本电脑",
+  "tags": [
+    "办公",
+    "电子设备"
+  ],
+  "cell": [
+    22,
+    18
+  ],
+  "foot": [
+    10,
+    17
+  ],
+  "holdable": false,
+  "shadow_w": 20,
+  "states": {
+    "closed": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "open": {
+      "row": 1,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}
