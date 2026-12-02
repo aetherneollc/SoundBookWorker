@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "scene_id": "seaside_road_day",
+  "title": "海边公路",
+  "template": "waterfront_road",
+  "time_of_day": "day",
+  "palette": "day",
+  "tags": [
+    "海边",
+    "公路",
+    "白天"
+  ],
+  "size": [
+    320,
+    320
+  ],
+  "layers": [
+    {
+      "file": "bg.png",
+      "z": "back"
+    }
+  ],
+  "occluders": [
+    {
+      "file": "occ_rail.png",
+      "pos": [
+        188,
+        164
+      ],
+      "base_y": 216
+    }
+  ],
+  "lanes": {
+    "far": 204,
+    "mid": 222,
+    "near": 240
+  },
+  "walk_x": [
+    16,
+    304
+  ],
+  "camera_default": {
+    "landscape": {
+      "y": 80
+    },
+    "portrait": {
+      "x": 70
+    }
+  },
+  "anchors": {
+    "rail": {
+      "x": 200,
+      "lane": "mid",
+      "desc": "海堤栏杆旁"
+    },
+    "curb": {
+      "x": 120,
+      "lane": "mid",
+      "desc": "路牙"
+    },
+    "road_center": {
+      "x": 160,
+      "lane": "near",
+      "desc": "公路中间"
+    },
+    "sidewalk_left": {
+      "x": 80,
+      "lane": "far",
+      "desc": "堤岸步道"
+    },
+    "sidewalk_right": {
+      "x": 250,
+      "lane": "far",
+      "desc": "堤岸步道右侧"
+    }
+  },
+  "states": {},
+  "ambient": [],
+  "light": {
+    "shadow": "#1b213259",
+    "actor_tint": "#ffffff"
+  }
+}

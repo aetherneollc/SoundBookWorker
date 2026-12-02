@@ -64,9 +64,15 @@ jobs:
           s3.download_file(bucket,os.environ['MANIFEST_KEY'],'manifest.json')
           doc=json.loads(Path('manifest.json').read_text(encoding='utf-8'))
           if doc.get('renderer') == 'godot_pixel':
-              orientations={'landscape':(1280,720),'portrait':(720,1280)}
-              if (doc.get('version') != 1 or doc.get('pixel_stage_version') != 1 or doc.get('fps') != 24
-                      or orientations.get(doc.get('orientation')) != (doc.get('width'),doc.get('height'))):
+              stage_version=doc.get('pixel_stage_version')
+              sizes={
+                  1:{'landscape':(1280,720),'portrait':(720,1280)},
+                  2:{'landscape':(1280,720),'portrait':(1080,1920)},
+              }
+              orientations=sizes.get(stage_version)
+              version_ok=doc.get('version')==1 if stage_version!=2 else doc.get('version') in (1,None)
+              if (not version_ok or doc.get('fps')!=24 or orientations is None
+                      or orientations.get(doc.get('orientation'))!=(doc.get('width'),doc.get('height'))):
                   raise ValueError('Unsupported Godot Pixel manifest version or canvas')
               shots=doc.get('shots')
               if not isinstance(shots,list) or not 1 <= len(shots) <= 300 or any(

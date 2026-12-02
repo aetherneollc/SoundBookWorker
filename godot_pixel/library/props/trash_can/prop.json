@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "prop_id": "trash_can",
+  "title": "街边垃圾桶",
+  "tags": [
+    "街道",
+    "设施"
+  ],
+  "cell": [
+    18,
+    28
+  ],
+  "foot": [
+    8,
+    27
+  ],
+  "holdable": false,
+  "shadow_w": 14,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

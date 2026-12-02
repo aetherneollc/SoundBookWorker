@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prop_id": "envelope",
+  "title": "辞退信",
+  "tags": [
+    "办公",
+    "离职",
+    "信件"
+  ],
+  "cell": [
+    18,
+    12
+  ],
+  "foot": [
+    8,
+    11
+  ],
+  "holdable": true,
+  "shadow_w": 16,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 
 try:
@@ -101,7 +102,13 @@ def caption_cues(captions, total_frames):
     return normalized
 
 
-def build_pixel_stage(doc, media_root):
+def build_pixel_stage(doc, media_root, library_dir=None, stage_path=None):
+    if doc.get("pixel_stage_version") == 2:
+        try:
+            from renderer.pixel_stage_v2 import compile_stage_v2
+        except ModuleNotFoundError:
+            from pixel_stage_v2 import compile_stage_v2
+        return compile_stage_v2(doc, media_root, library_dir=library_dir, stage_path=stage_path)
     if doc.get("version") != 1 or doc.get("renderer") != "godot_pixel" or doc.get("pixel_stage_version") != 1:
         raise ValueError("only Godot Pixel manifest version 1 is supported")
     aspect = doc.get("orientation")
@@ -161,9 +168,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
     parser.add_argument("stage", type=Path)
+    parser.add_argument("--library", type=Path, default=None)
     args = parser.parse_args()
     doc = json.loads(args.manifest.read_text(encoding="utf-8"))
-    stage = build_pixel_stage(doc, args.manifest.resolve().parent)
+    library = args.library
+    if library is None and os.environ.get("PIXEL_LIBRARY_DIR"):
+        library = Path(os.environ["PIXEL_LIBRARY_DIR"])
+    stage = build_pixel_stage(doc, args.manifest.resolve().parent, library, args.stage)
     args.stage.write_text(json.dumps(stage, ensure_ascii=False), encoding="utf-8")
 
 

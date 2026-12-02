@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "prop_id": "document_folder",
+  "title": "文件袋",
+  "tags": [
+    "办公",
+    "合同"
+  ],
+  "cell": [
+    16,
+    14
+  ],
+  "foot": [
+    8,
+    13
+  ],
+  "holdable": true,
+  "shadow_w": 14,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

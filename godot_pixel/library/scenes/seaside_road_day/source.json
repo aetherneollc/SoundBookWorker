@@ -1,0 +1,13 @@
+{
+  "origin": "generated",
+  "provider": "siliconflow",
+  "model": "Kwai-Kolors/Kolors",
+  "prompt": "matte painting of a bright daytime ocean horizon, clear blue sky with soft cumulus clouds, sparkling blue water, a thin distant island, no people, no boats with names, no text, no letters, no logos, no watermark",
+  "seed": 12041,
+  "cost_usd": 0,
+  "license": "project-original",
+  "author": "soundbook-pixel",
+  "source_url": "",
+  "input_hash": "98a2ba4e1ff164de513f575881d014eb888713cc8b2806acd0260a73435adf5d",
+  "created_at": "2026-12-03T00:00:00Z"
+}

@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "prop_id": "coffee_cup",
+  "title": "外带咖啡杯",
+  "tags": [
+    "饮品",
+    "便利店"
+  ],
+  "cell": [
+    14,
+    16
+  ],
+  "foot": [
+    6,
+    15
+  ],
+  "holdable": true,
+  "shadow_w": 8,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

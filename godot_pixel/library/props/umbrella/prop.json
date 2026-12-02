@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "prop_id": "umbrella",
+  "title": "折叠伞",
+  "tags": [
+    "外出",
+    "天气"
+  ],
+  "cell": [
+    32,
+    32
+  ],
+  "foot": [
+    18,
+    31
+  ],
+  "holdable": true,
+  "shadow_w": 8,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "open": {
+      "row": 1,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "scene_id": "corridor_office",
+  "title": "办公楼电梯走廊",
+  "template": "corridor",
+  "time_of_day": "day",
+  "palette": "indoor_cool",
+  "tags": [
+    "走廊",
+    "电梯",
+    "门禁"
+  ],
+  "size": [
+    320,
+    320
+  ],
+  "layers": [
+    {
+      "file": "bg.png",
+      "z": "back"
+    }
+  ],
+  "occluders": [
+    {
+      "file": "occ_plant.png",
+      "pos": [
+        108,
+        196
+      ],
+      "base_y": 238
+    }
+  ],
+  "lanes": {
+    "far": 204,
+    "mid": 222,
+    "near": 240
+  },
+  "walk_x": [
+    96,
+    224
+  ],
+  "camera_default": {
+    "landscape": {
+      "y": 80
+    },
+    "portrait": {
+      "x": 70
+    }
+  },
+  "anchors": {
+    "elevator": {
+      "x": 160,
+      "lane": "far",
+      "desc": "电梯门前"
+    },
+    "reader": {
+      "x": 196,
+      "lane": "mid",
+      "desc": "读卡器前"
+    },
+    "hall_left": {
+      "x": 118,
+      "lane": "far",
+      "desc": "走廊左侧"
+    },
+    "hall_right": {
+      "x": 202,
+      "lane": "far",
+      "desc": "走廊右侧"
+    },
+    "center": {
+      "x": 160,
+      "lane": "mid",
+      "desc": "走廊中央"
+    }
+  },
+  "states": {
+    "door": {
+      "default": "closed",
+      "values": {
+        "closed": null,
+        "open": {
+          "file": "state_door_open.png",
+          "pos": [
+            134,
+            98
+          ]
+        }
+      }
+    },
+    "indicator": {
+      "default": "normal",
+      "values": {
+        "normal": null,
+        "alert": {
+          "file": "state_indicator_alert.png",
+          "pos": [
+            148,
+            84
+          ]
+        }
+      }
+    }
+  },
+  "ambient": [
+    {
+      "type": "effect",
+      "kind": "flicker",
+      "rect": [
+        148,
+        84,
+        24,
+        12
+      ],
+      "period": [
+        48,
+        96
+      ]
+    }
+  ],
+  "light": {
+    "shadow": "#141a244d",
+    "actor_tint": "#eaf2ff"
+  }
+}

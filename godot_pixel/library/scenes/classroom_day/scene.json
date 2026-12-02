@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "scene_id": "classroom_day",
+  "title": "白天的教室",
+  "template": "office",
+  "time_of_day": "day",
+  "palette": "day",
+  "tags": [
+    "教室",
+    "黑板",
+    "白天"
+  ],
+  "size": [
+    320,
+    320
+  ],
+  "layers": [
+    {
+      "file": "bg.png",
+      "z": "back"
+    }
+  ],
+  "occluders": [
+    {
+      "file": "occ_desk.png",
+      "pos": [
+        118,
+        176
+      ],
+      "base_y": 234
+    }
+  ],
+  "lanes": {
+    "far": 204,
+    "mid": 222,
+    "near": 240
+  },
+  "walk_x": [
+    24,
+    300
+  ],
+  "camera_default": {
+    "landscape": {
+      "y": 80
+    },
+    "portrait": {
+      "x": 70
+    }
+  },
+  "anchors": {
+    "door": {
+      "x": 235,
+      "lane": "far",
+      "desc": "教室门"
+    },
+    "board": {
+      "x": 160,
+      "lane": "far",
+      "desc": "讲台前"
+    },
+    "desk": {
+      "x": 150,
+      "lane": "mid",
+      "desc": "前排课桌"
+    },
+    "window": {
+      "x": 40,
+      "lane": "mid",
+      "desc": "靠窗"
+    },
+    "aisle": {
+      "x": 200,
+      "lane": "near",
+      "desc": "过道"
+    }
+  },
+  "states": {
+    "door": {
+      "default": "closed",
+      "values": {
+        "closed": null,
+        "open": {
+          "file": "state_door_open.png",
+          "pos": [
+            220,
+            100
+          ]
+        }
+      }
+    }
+  },
+  "ambient": [],
+  "light": {
+    "shadow": "#1b213259",
+    "actor_tint": "#ffffff"
+  }
+}

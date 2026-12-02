@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prop_id": "access_card",
+  "title": "门禁卡",
+  "tags": [
+    "办公",
+    "悬疑",
+    "证件"
+  ],
+  "cell": [
+    16,
+    12
+  ],
+  "foot": [
+    8,
+    11
+  ],
+  "holdable": true,
+  "shadow_w": 15,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

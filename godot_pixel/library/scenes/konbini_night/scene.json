@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "scene_id": "konbini_night",
+  "title": "深夜便利店门口",
+  "template": "street_storefront",
+  "time_of_day": "night",
+  "palette": "night",
+  "tags": [
+    "街道",
+    "便利店",
+    "夜晚"
+  ],
+  "size": [
+    320,
+    320
+  ],
+  "layers": [
+    {
+      "file": "bg.png",
+      "z": "back"
+    }
+  ],
+  "occluders": [
+    {
+      "file": "occ_pole.png",
+      "pos": [
+        248,
+        150
+      ],
+      "base_y": 216
+    }
+  ],
+  "lanes": {
+    "far": 204,
+    "mid": 222,
+    "near": 240
+  },
+  "walk_x": [
+    16,
+    304
+  ],
+  "camera_default": {
+    "landscape": {
+      "y": 80
+    },
+    "portrait": {
+      "x": 70
+    }
+  },
+  "anchors": {
+    "door": {
+      "x": 160,
+      "lane": "far",
+      "desc": "店门口"
+    },
+    "window": {
+      "x": 104,
+      "lane": "far",
+      "desc": "左侧橱窗"
+    },
+    "curb": {
+      "x": 120,
+      "lane": "mid",
+      "desc": "路牙，可以坐"
+    },
+    "road_center": {
+      "x": 160,
+      "lane": "near",
+      "desc": "车道中间"
+    },
+    "sidewalk_left": {
+      "x": 86,
+      "lane": "far",
+      "desc": "左侧人行道"
+    },
+    "sidewalk_right": {
+      "x": 214,
+      "lane": "far",
+      "desc": "右侧人行道"
+    }
+  },
+  "states": {
+    "door": {
+      "default": "closed",
+      "values": {
+        "closed": null,
+        "open": {
+          "file": "state_door_open.png",
+          "pos": [
+            142,
+            114
+          ]
+        }
+      }
+    }
+  },
+  "ambient": [
+    {
+      "type": "effect",
+      "kind": "flicker",
+      "rect": [
+        100,
+        82,
+        120,
+        16
+      ],
+      "period": [
+        40,
+        160
+      ]
+    }
+  ],
+  "light": {
+    "shadow": "#0a091766",
+    "actor_tint": "#c6c8ee"
+  }
+}

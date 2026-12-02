@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "prop_id": "voice_recorder",
+  "title": "录音笔",
+  "tags": [
+    "悬疑",
+    "电子设备"
+  ],
+  "cell": [
+    12,
+    16
+  ],
+  "foot": [
+    6,
+    15
+  ],
+  "holdable": true,
+  "shadow_w": 8,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "recording": {
+      "row": 1,
+      "frames": 2,
+      "fps": 3,
+      "loop": true
+    }
+  }
+}

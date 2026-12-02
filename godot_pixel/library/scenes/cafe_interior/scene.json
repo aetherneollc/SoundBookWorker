@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "scene_id": "cafe_interior",
+  "title": "暖色咖啡馆",
+  "template": "room_interior",
+  "time_of_day": "day",
+  "palette": "indoor_warm",
+  "tags": [
+    "咖啡馆",
+    "室内",
+    "吧台"
+  ],
+  "size": [
+    320,
+    320
+  ],
+  "layers": [
+    {
+      "file": "bg.png",
+      "z": "back"
+    }
+  ],
+  "occluders": [
+    {
+      "file": "occ_table.png",
+      "pos": [
+        118,
+        178
+      ],
+      "base_y": 236
+    }
+  ],
+  "lanes": {
+    "far": 204,
+    "mid": 222,
+    "near": 240
+  },
+  "walk_x": [
+    28,
+    292
+  ],
+  "camera_default": {
+    "landscape": {
+      "y": 80
+    },
+    "portrait": {
+      "x": 70
+    }
+  },
+  "anchors": {
+    "door": {
+      "x": 90,
+      "lane": "far",
+      "desc": "咖啡馆门"
+    },
+    "counter": {
+      "x": 160,
+      "lane": "far",
+      "desc": "吧台前"
+    },
+    "table": {
+      "x": 156,
+      "lane": "near",
+      "desc": "卡座桌"
+    },
+    "window": {
+      "x": 220,
+      "lane": "mid",
+      "desc": "窗边"
+    },
+    "center": {
+      "x": 150,
+      "lane": "mid",
+      "desc": "店堂中央"
+    }
+  },
+  "states": {
+    "door": {
+      "default": "closed",
+      "values": {
+        "closed": null,
+        "open": {
+          "file": "state_door_open.png",
+          "pos": [
+            74,
+            100
+          ]
+        }
+      }
+    }
+  },
+  "ambient": [
+    {
+      "type": "effect",
+      "kind": "steam",
+      "rect": [
+        168,
+        90,
+        26,
+        20
+      ]
+    }
+  ],
+  "light": {
+    "shadow": "#23161a4d",
+    "actor_tint": "#fff0dc"
+  }
+}

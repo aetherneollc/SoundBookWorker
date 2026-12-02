@@ -1,0 +1,1145 @@
+{
+  "schema_version": 1,
+  "canvas": {
+    "master": [
+      320,
+      320
+    ],
+    "landscape": [
+      320,
+      180
+    ],
+    "portrait": [
+      180,
+      320
+    ]
+  },
+  "scenes": [
+    {
+      "scene_id": "apartment_room_day",
+      "title": "白天的公寓房间",
+      "template": "room_interior",
+      "time_of_day": "day",
+      "tags": [
+        "公寓",
+        "室内",
+        "白天"
+      ],
+      "lanes": {
+        "far": 204,
+        "mid": 222,
+        "near": 240
+      },
+      "walk_x": [
+        28,
+        292
+      ],
+      "anchors": {
+        "door": {
+          "x": 90,
+          "lane": "far",
+          "desc": "房门"
+        },
+        "window": {
+          "x": 170,
+          "lane": "far",
+          "desc": "窗前"
+        },
+        "bed": {
+          "x": 150,
+          "lane": "far",
+          "desc": "床尾"
+        },
+        "desk": {
+          "x": 210,
+          "lane": "mid",
+          "desc": "书桌前"
+        },
+        "center": {
+          "x": 160,
+          "lane": "near",
+          "desc": "房间中央"
+        }
+      },
+      "states": {
+        "door": [
+          "closed",
+          "open"
+        ]
+      }
+    },
+    {
+      "scene_id": "apartment_room_night",
+      "title": "夜里的公寓房间",
+      "template": "room_interior",
+      "time_of_day": "night",
+      "tags": [
+        "公寓",
+        "室内",
+        "夜晚"
+      ],
+      "lanes": {
+        "far": 204,
+        "mid": 222,
+        "near": 240
+      },
+      "walk_x": [
+        28,
+        292
+      ],
+      "anchors": {
+        "door": {
+          "x": 90,
+          "lane": "far",
+          "desc": "房门"
+        },
+        "window": {
+          "x": 170,
+          "lane": "far",
+          "desc": "夜窗前"
+        },
+        "bed": {
+          "x": 150,
+          "lane": "far",
+          "desc": "床尾"
+        },
+        "desk": {
+          "x": 210,
+          "lane": "mid",
+          "desc": "书桌前"
+        },
+        "center": {
+          "x": 160,
+          "lane": "near",
+          "desc": "房间中央"
+        }
+      },
+      "states": {
+        "door": [
+          "closed",
+          "open"
+        ],
+        "lamp": [
+          "on",
+          "off"
+        ]
+      }
+    },
+    {
+      "scene_id": "cafe_interior",
+      "title": "暖色咖啡馆",
+      "template": "room_interior",
+      "time_of_day": "day",
+      "tags": [
+        "咖啡馆",
+        "室内",
+        "吧台"
+      ],
+      "lanes": {
+        "far": 204,
+        "mid": 222,
+        "near": 240
+      },
+      "walk_x": [
+        28,
+        292
+      ],
+      "anchors": {
+        "door": {
+          "x": 90,
+          "lane": "far",
+          "desc": "咖啡馆门"
+        },
+        "counter": {
+          "x": 160,
+          "lane": "far",
+          "desc": "吧台前"
+        },
+        "table": {
+          "x": 156,
+          "lane": "near",
+          "desc": "卡座桌"
+        },
+        "window": {
+          "x": 220,
+          "lane": "mid",
+          "desc": "窗边"
+        },
+        "center": {
+          "x": 150,
+          "lane": "mid",
+          "desc": "店堂中央"
+        }
+      },
+      "states": {
+        "door": [
+          "closed",
+          "open"
+        ]
+      }
+    },
+    {
+      "scene_id": "classroom_day",
+      "title": "白天的教室",
+      "template": "office",
+      "time_of_day": "day",
+      "tags": [
+        "教室",
+        "黑板",
+        "白天"
+      ],
+      "lanes": {
+        "far": 204,
+        "mid": 222,
+        "near": 240
+      },
+      "walk_x": [
+        24,
+        300
+      ],
+      "anchors": {
+        "door": {
+          "x": 235,
+          "lane": "far",
+          "desc": "教室门"
+        },
+        "board": {
+          "x": 160,
+          "lane": "far",
+          "desc": "讲台前"
+        },
+        "desk": {
+          "x": 150,
+          "lane": "mid",
+          "desc": "前排课桌"
+        },
+        "window": {
+          "x": 40,
+          "lane": "mid",
+          "desc": "靠窗"
+        },
+        "aisle": {
+          "x": 200,
+          "lane": "near",
+          "desc": "过道"
+        }
+      },
+      "states": {
+        "door": [
+          "closed",
+          "open"
+        ]
+      }
+    },
+    {
+      "scene_id": "corridor_office",
+      "title": "办公楼电梯走廊",
+      "template": "corridor",
+      "time_of_day": "day",
+      "tags": [
+        "走廊",
+        "电梯",
+        "门禁"
+      ],
+      "lanes": {
+        "far": 204,
+        "mid": 222,
+        "near": 240
+      },
+      "walk_x": [
+        96,
+        224
+      ],
+      "anchors": {
+        "elevator": {
+          "x": 160,
+          "lane": "far",
+          "desc": "电梯门前"
+        },
+        "reader": {
+          "x": 196,
+          "lane": "mid",
+          "desc": "读卡器前"
+        },
+        "hall_left": {
+          "x": 118,
+          "lane": "far",
+          "desc": "走廊左侧"
+        },
+        "hall_right": {
+          "x": 202,
+          "lane": "far",
+          "desc": "走廊右侧"
+        },
+        "center": {
+          "x": 160,
+          "lane": "mid",
+          "desc": "走廊中央"
+        }
+      },
+      "states": {
+        "door": [
+          "closed",
+          "open"
+        ],
+        "indicator": [
+          "normal",
+          "alert"
+        ]
+      }
+    },
+    {
+      "scene_id": "konbini_dusk",
+      "title": "黄昏便利店门口",
+      "template": "street_storefront",
+      "time_of_day": "dusk",
+      "tags": [
+        "街道",
+        "便利店",
+        "黄昏"
+      ],
+      "lanes": {
+        "far": 204,
+        "mid": 222,
+        "near": 240
+      },
+      "walk_x": [
+        16,
+        304
+      ],
+      "anchors": {
+        "door": {
+          "x": 160,
+          "lane": "far",
+          "desc": "店门口"
+        },
+        "window": {
+          "x": 104,
+          "lane": "far",
+          "desc": "左侧橱窗"
+        },
+        "curb": {
+          "x": 120,
+          "lane": "mid",
+          "desc": "路牙，可以坐"
+        },
+        "road_center": {
+          "x": 160,
+          "lane": "near",
+          "desc": "车道中间"
+        },
+        "sidewalk_left": {
+          "x": 86,
+          "lane": "far",
+          "desc": "左侧人行道"
+        },
+        "sidewalk_right": {
+          "x": 214,
+          "lane": "far",
+          "desc": "右侧人行道"
+        }
+      },
+      "states": {
+        "door": [
+          "closed",
+          "open"
+        ]
+      }
+    },
+    {
+      "scene_id": "konbini_night",
+      "title": "深夜便利店门口",
+      "template": "street_storefront",
+      "time_of_day": "night",
+      "tags": [
+        "街道",
+        "便利店",
+        "夜晚"
+      ],
+      "lanes": {
+        "far": 204,
+        "mid": 222,
+        "near": 240
+      },
+      "walk_x": [
+        16,
+        304
+      ],
+      "anchors": {
+        "door": {
+          "x": 160,
+          "lane": "far",
+          "desc": "店门口"
+        },
+        "window": {
+          "x": 104,
+          "lane": "far",
+          "desc": "左侧橱窗"
+        },
+        "curb": {
+          "x": 120,
+          "lane": "mid",
+          "desc": "路牙，可以坐"
+        },
+        "road_center": {
+          "x": 160,
+          "lane": "near",
+          "desc": "车道中间"
+        },
+        "sidewalk_left": {
+          "x": 86,
+          "lane": "far",
+          "desc": "左侧人行道"
+        },
+        "sidewalk_right": {
+          "x": 214,
+          "lane": "far",
+          "desc": "右侧人行道"
+        }
+      },
+      "states": {
+        "door": [
+          "closed",
+          "open"
+        ]
+      }
+    },
+    {
+      "scene_id": "office_night",
+      "title": "深夜的办公位",
+      "template": "office",
+      "time_of_day": "night",
+      "tags": [
+        "办公室",
+        "夜晚",
+        "台灯"
+      ],
+      "lanes": {
+        "far": 204,
+        "mid": 222,
+        "near": 240
+      },
+      "walk_x": [
+        24,
+        300
+      ],
+      "anchors": {
+        "door": {
+          "x": 86,
+          "lane": "far",
+          "desc": "办公室门"
+        },
+        "desk": {
+          "x": 176,
+          "lane": "mid",
+          "desc": "亮灯的工位"
+        },
+        "window": {
+          "x": 160,
+          "lane": "far",
+          "desc": "夜窗"
+        },
+        "aisle": {
+          "x": 100,
+          "lane": "near",
+          "desc": "暗过道"
+        },
+        "center": {
+          "x": 160,
+          "lane": "near",
+          "desc": "房间中央"
+        }
+      },
+      "states": {
+        "door": [
+          "closed",
+          "open"
+        ],
+        "window_glow": [
+          "on",
+          "off"
+        ]
+      }
+    },
+    {
+      "scene_id": "office_open_day",
+      "title": "白天的开放办公区",
+      "template": "office",
+      "time_of_day": "day",
+      "tags": [
+        "办公室",
+        "工位",
+        "白天"
+      ],
+      "lanes": {
+        "far": 204,
+        "mid": 222,
+        "near": 240
+      },
+      "walk_x": [
+        24,
+        300
+      ],
+      "anchors": {
+        "door": {
+          "x": 86,
+          "lane": "far",
+          "desc": "办公室门"
+        },
+        "desk_left": {
+          "x": 96,
+          "lane": "mid",
+          "desc": "左侧工位"
+        },
+        "desk_right": {
+          "x": 168,
+          "lane": "mid",
+          "desc": "中间工位"
+        },
+        "screen": {
+          "x": 160,
+          "lane": "near",
+          "desc": "前排显示器前"
+        },
+        "aisle": {
+          "x": 160,
+          "lane": "near",
+          "desc": "过道"
+        }
+      },
+      "states": {
+        "screen": [
+          "on",
+          "off"
+        ]
+      }
+    },
+    {
+      "scene_id": "seaside_road_day",
+      "title": "海边公路",
+      "template": "waterfront_road",
+      "time_of_day": "day",
+      "tags": [
+        "海边",
+        "公路",
+        "白天"
+      ],
+      "lanes": {
+        "far": 204,
+        "mid": 222,
+        "near": 240
+      },
+      "walk_x": [
+        16,
+        304
+      ],
+      "anchors": {
+        "rail": {
+          "x": 200,
+          "lane": "mid",
+          "desc": "海堤栏杆旁"
+        },
+        "curb": {
+          "x": 120,
+          "lane": "mid",
+          "desc": "路牙"
+        },
+        "road_center": {
+          "x": 160,
+          "lane": "near",
+          "desc": "公路中间"
+        },
+        "sidewalk_left": {
+          "x": 80,
+          "lane": "far",
+          "desc": "堤岸步道"
+        },
+        "sidewalk_right": {
+          "x": 250,
+          "lane": "far",
+          "desc": "堤岸步道右侧"
+        }
+      },
+      "states": {}
+    },
+    {
+      "scene_id": "snow_street",
+      "title": "雪后的街道",
+      "template": "open_street",
+      "time_of_day": "day",
+      "tags": [
+        "街道",
+        "雪",
+        "路灯"
+      ],
+      "lanes": {
+        "far": 204,
+        "mid": 222,
+        "near": 240
+      },
+      "walk_x": [
+        16,
+        304
+      ],
+      "anchors": {
+        "lamp": {
+          "x": 96,
+          "lane": "far",
+          "desc": "路灯下"
+        },
+        "curb": {
+          "x": 130,
+          "lane": "mid",
+          "desc": "积雪路牙"
+        },
+        "road_center": {
+          "x": 160,
+          "lane": "near",
+          "desc": "车道中间"
+        },
+        "sidewalk_left": {
+          "x": 72,
+          "lane": "far",
+          "desc": "左侧人行道"
+        },
+        "sidewalk_right": {
+          "x": 236,
+          "lane": "far",
+          "desc": "右侧人行道"
+        }
+      },
+      "states": {}
+    },
+    {
+      "scene_id": "street_shops_day",
+      "title": "白昼商店街",
+      "template": "street_storefront",
+      "time_of_day": "day",
+      "tags": [
+        "街道",
+        "店铺",
+        "白天"
+      ],
+      "lanes": {
+        "far": 204,
+        "mid": 222,
+        "near": 240
+      },
+      "walk_x": [
+        16,
+        304
+      ],
+      "anchors": {
+        "door": {
+          "x": 162,
+          "lane": "far",
+          "desc": "书店门口"
+        },
+        "window": {
+          "x": 70,
+          "lane": "far",
+          "desc": "面包店橱窗"
+        },
+        "curb": {
+          "x": 140,
+          "lane": "mid",
+          "desc": "路牙"
+        },
+        "road_center": {
+          "x": 160,
+          "lane": "near",
+          "desc": "车道中间"
+        },
+        "sidewalk_left": {
+          "x": 64,
+          "lane": "far",
+          "desc": "左侧人行道"
+        },
+        "sidewalk_right": {
+          "x": 240,
+          "lane": "far",
+          "desc": "右侧人行道"
+        }
+      },
+      "states": {
+        "door": [
+          "closed",
+          "open"
+        ]
+      }
+    }
+  ],
+  "characters": [
+    {
+      "char_id": "boss_m",
+      "name": "男老板",
+      "tags": [
+        "男",
+        "壮",
+        "西装"
+      ],
+      "actions": [
+        "idle",
+        "walk",
+        "reach",
+        "use",
+        "react",
+        "sit",
+        "talk",
+        "phone",
+        "drink",
+        "wave",
+        "sad",
+        "run"
+      ]
+    },
+    {
+      "char_id": "clerk_f",
+      "name": "女店员",
+      "tags": [
+        "女",
+        "青年",
+        "背心"
+      ],
+      "actions": [
+        "idle",
+        "walk",
+        "reach",
+        "use",
+        "react",
+        "sit",
+        "talk",
+        "phone",
+        "drink",
+        "wave",
+        "sad",
+        "run"
+      ]
+    },
+    {
+      "char_id": "elder_m",
+      "name": "老人",
+      "tags": [
+        "男",
+        "老年",
+        "毛衣"
+      ],
+      "actions": [
+        "idle",
+        "walk",
+        "reach",
+        "use",
+        "react",
+        "sit",
+        "talk",
+        "phone",
+        "drink",
+        "wave",
+        "sad",
+        "run"
+      ]
+    },
+    {
+      "char_id": "office_boss",
+      "name": "老板",
+      "tags": [
+        "男",
+        "青年",
+        "西装"
+      ],
+      "actions": [
+        "idle",
+        "walk",
+        "reach",
+        "use",
+        "react",
+        "sit",
+        "talk",
+        "phone",
+        "drink",
+        "wave",
+        "sad",
+        "run"
+      ]
+    },
+    {
+      "char_id": "office_worker_f",
+      "name": "女职员",
+      "tags": [
+        "女",
+        "青年",
+        "衬衫"
+      ],
+      "actions": [
+        "idle",
+        "walk",
+        "reach",
+        "use",
+        "react",
+        "sit",
+        "talk",
+        "phone",
+        "drink",
+        "wave",
+        "sad",
+        "run"
+      ]
+    },
+    {
+      "char_id": "office_worker_m",
+      "name": "男职员",
+      "tags": [
+        "男",
+        "青年",
+        "衬衫"
+      ],
+      "actions": [
+        "idle",
+        "walk",
+        "reach",
+        "use",
+        "react",
+        "sit",
+        "talk",
+        "phone",
+        "drink",
+        "wave",
+        "sad",
+        "run"
+      ]
+    },
+    {
+      "char_id": "student_f",
+      "name": "女学生",
+      "tags": [
+        "女",
+        "少年",
+        "制服"
+      ],
+      "actions": [
+        "idle",
+        "walk",
+        "reach",
+        "use",
+        "react",
+        "sit",
+        "talk",
+        "phone",
+        "drink",
+        "wave",
+        "sad",
+        "run"
+      ]
+    }
+  ],
+  "props": [
+    {
+      "prop_id": "access_card",
+      "title": "门禁卡",
+      "tags": [
+        "办公",
+        "悬疑",
+        "证件"
+      ],
+      "states": [
+        "default"
+      ],
+      "holdable": true
+    },
+    {
+      "prop_id": "bouquet",
+      "title": "小花束",
+      "tags": [
+        "礼物",
+        "花"
+      ],
+      "states": [
+        "default"
+      ],
+      "holdable": true
+    },
+    {
+      "prop_id": "briefcase",
+      "title": "公文包",
+      "tags": [
+        "办公",
+        "通勤"
+      ],
+      "states": [
+        "default"
+      ],
+      "holdable": true
+    },
+    {
+      "prop_id": "cardboard_box",
+      "title": "离职纸箱",
+      "tags": [
+        "办公",
+        "离职",
+        "纸箱"
+      ],
+      "states": [
+        "default",
+        "open"
+      ],
+      "holdable": true
+    },
+    {
+      "prop_id": "cat",
+      "title": "街角小猫",
+      "tags": [
+        "动物",
+        "街道",
+        "金样"
+      ],
+      "states": [
+        "default",
+        "walk"
+      ],
+      "holdable": false
+    },
+    {
+      "prop_id": "coffee_cup",
+      "title": "外带咖啡杯",
+      "tags": [
+        "饮品",
+        "便利店"
+      ],
+      "states": [
+        "default"
+      ],
+      "holdable": true
+    },
+    {
+      "prop_id": "convenience_bag",
+      "title": "便利店塑料袋",
+      "tags": [
+        "便利店",
+        "购物袋"
+      ],
+      "states": [
+        "default"
+      ],
+      "holdable": true
+    },
+    {
+      "prop_id": "delivery_box",
+      "title": "外卖保温箱",
+      "tags": [
+        "外卖",
+        "街道"
+      ],
+      "states": [
+        "default"
+      ],
+      "holdable": true
+    },
+    {
+      "prop_id": "document_folder",
+      "title": "文件袋",
+      "tags": [
+        "办公",
+        "合同"
+      ],
+      "states": [
+        "default"
+      ],
+      "holdable": true
+    },
+    {
+      "prop_id": "envelope",
+      "title": "辞退信",
+      "tags": [
+        "办公",
+        "离职",
+        "信件"
+      ],
+      "states": [
+        "default"
+      ],
+      "holdable": true
+    },
+    {
+      "prop_id": "flashlight",
+      "title": "手电筒",
+      "tags": [
+        "工具",
+        "悬疑"
+      ],
+      "states": [
+        "off",
+        "on"
+      ],
+      "holdable": true
+    },
+    {
+      "prop_id": "key_ring",
+      "title": "钥匙串",
+      "tags": [
+        "日常",
+        "门禁"
+      ],
+      "states": [
+        "default"
+      ],
+      "holdable": true
+    },
+    {
+      "prop_id": "laptop",
+      "title": "笔记本电脑",
+      "tags": [
+        "办公",
+        "电子设备"
+      ],
+      "states": [
+        "closed",
+        "open"
+      ],
+      "holdable": false
+    },
+    {
+      "prop_id": "mug",
+      "title": "马克杯",
+      "tags": [
+        "饮品",
+        "办公"
+      ],
+      "states": [
+        "default"
+      ],
+      "holdable": true
+    },
+    {
+      "prop_id": "phone_handset",
+      "title": "智能手机",
+      "tags": [
+        "通讯",
+        "悬疑"
+      ],
+      "states": [
+        "default",
+        "lit"
+      ],
+      "holdable": true
+    },
+    {
+      "prop_id": "scooter",
+      "title": "踏板机车",
+      "tags": [
+        "街道",
+        "车辆"
+      ],
+      "states": [
+        "default"
+      ],
+      "holdable": false
+    },
+    {
+      "prop_id": "soda_can",
+      "title": "易拉罐",
+      "tags": [
+        "饮品",
+        "便利店"
+      ],
+      "states": [
+        "default"
+      ],
+      "holdable": true
+    },
+    {
+      "prop_id": "street_bench",
+      "title": "路边长椅",
+      "tags": [
+        "街道",
+        "休息"
+      ],
+      "states": [
+        "default"
+      ],
+      "holdable": false
+    },
+    {
+      "prop_id": "trash_can",
+      "title": "街边垃圾桶",
+      "tags": [
+        "街道",
+        "设施"
+      ],
+      "states": [
+        "default"
+      ],
+      "holdable": false
+    },
+    {
+      "prop_id": "umbrella",
+      "title": "折叠伞",
+      "tags": [
+        "外出",
+        "天气"
+      ],
+      "states": [
+        "default",
+        "open"
+      ],
+      "holdable": true
+    },
+    {
+      "prop_id": "vending_machine",
+      "title": "自动售货机",
+      "tags": [
+        "街道",
+        "便利店"
+      ],
+      "states": [
+        "default"
+      ],
+      "holdable": false
+    },
+    {
+      "prop_id": "voice_recorder",
+      "title": "录音笔",
+      "tags": [
+        "悬疑",
+        "电子设备"
+      ],
+      "states": [
+        "default",
+        "recording"
+      ],
+      "holdable": true
+    }
+  ],
+  "actions": {
+    "required": [
+      "idle",
+      "walk",
+      "reach",
+      "use",
+      "react",
+      "sit"
+    ],
+    "optional": [
+      "talk",
+      "phone",
+      "drink",
+      "wave",
+      "sad",
+      "run"
+    ]
+  },
+  "effects": [
+    "snow",
+    "rain",
+    "petals",
+    "steam",
+    "flicker",
+    "neon_blink",
+    "window_glow"
+  ],
+  "cards": [
+    "phone",
+    "sms",
+    "notice",
+    "title"
+  ]
+}

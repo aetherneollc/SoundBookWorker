@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "scene_id": "snow_street",
+  "title": "雪后的街道",
+  "template": "open_street",
+  "time_of_day": "day",
+  "palette": "snow",
+  "tags": [
+    "街道",
+    "雪",
+    "路灯"
+  ],
+  "size": [
+    320,
+    320
+  ],
+  "layers": [
+    {
+      "file": "bg.png",
+      "z": "back"
+    }
+  ],
+  "occluders": [
+    {
+      "file": "occ_lamp.png",
+      "pos": [
+        78,
+        128
+      ],
+      "base_y": 216
+    }
+  ],
+  "lanes": {
+    "far": 204,
+    "mid": 222,
+    "near": 240
+  },
+  "walk_x": [
+    16,
+    304
+  ],
+  "camera_default": {
+    "landscape": {
+      "y": 80
+    },
+    "portrait": {
+      "x": 70
+    }
+  },
+  "anchors": {
+    "lamp": {
+      "x": 96,
+      "lane": "far",
+      "desc": "路灯下"
+    },
+    "curb": {
+      "x": 130,
+      "lane": "mid",
+      "desc": "积雪路牙"
+    },
+    "road_center": {
+      "x": 160,
+      "lane": "near",
+      "desc": "车道中间"
+    },
+    "sidewalk_left": {
+      "x": 72,
+      "lane": "far",
+      "desc": "左侧人行道"
+    },
+    "sidewalk_right": {
+      "x": 236,
+      "lane": "far",
+      "desc": "右侧人行道"
+    }
+  },
+  "states": {},
+  "ambient": [
+    {
+      "type": "effect",
+      "kind": "snow",
+      "rect": [
+        0,
+        0,
+        320,
+        188
+      ]
+    }
+  ],
+  "light": {
+    "shadow": "#151b2540",
+    "actor_tint": "#e4ecf8"
+  }
+}
