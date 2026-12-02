@@ -39,3 +39,5 @@ outputs/
 
 # Godot pixel local render outputs
 godot_pixel/**/output/
+godot_pixel/asset_pipeline/_experiments/
+godot_pixel/asset_pipeline/ledger.lock
