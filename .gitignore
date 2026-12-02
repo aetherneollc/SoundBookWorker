@@ -36,3 +36,6 @@ assets/purchased/*
 !assets/purchased/README.md
 outputs/
 
+
+# Godot pixel local render outputs
+godot_pixel/**/output/

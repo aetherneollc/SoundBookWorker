@@ -62,7 +62,16 @@ jobs:
           s3=boto3.client('s3',endpoint_url=os.environ['R2_ENDPOINT'],aws_access_key_id=os.environ['AWS_ACCESS_KEY_ID'],aws_secret_access_key=os.environ['AWS_SECRET_ACCESS_KEY'],region_name='auto')
           bucket=os.environ['R2_BUCKET']
           s3.download_file(bucket,os.environ['MANIFEST_KEY'],'manifest.json')
-          doc=json.loads(Path('manifest.json').read_text())
+          doc=json.loads(Path('manifest.json').read_text(encoding='utf-8'))
+          if doc.get('renderer') == 'godot_pixel':
+              orientations={'landscape':(1280,720),'portrait':(720,1280)}
+              if (doc.get('version') != 1 or doc.get('pixel_stage_version') != 1 or doc.get('fps') != 24
+                      or orientations.get(doc.get('orientation')) != (doc.get('width'),doc.get('height'))):
+                  raise ValueError('Unsupported Godot Pixel manifest version or canvas')
+              shots=doc.get('shots')
+              if not isinstance(shots,list) or not 1 <= len(shots) <= 300 or any(
+                      not isinstance(shot,dict) or not isinstance(shot.get('pixel'),dict) for shot in shots):
+                  raise ValueError('Godot Pixel requires 1 to 300 directed shots')
           Path('media').mkdir(exist_ok=True)
           n=0
           seen={}
@@ -180,7 +189,7 @@ jobs:
                           local=fetch(key)
                           if local:
                               actor['cells'][slot]=local
-          Path('manifest.json').write_text(json.dumps(doc))
+          Path('manifest.json').write_text(json.dumps(doc), encoding='utf-8')
           PY
       - name: Select renderer
         id: renderer
@@ -192,8 +201,8 @@ jobs:
           raw = str(doc.get('renderer') or '')
           if raw == 'godot3d':
               mode = 'godot3d'
-          elif raw == 'godot2d':
-              mode = 'godot2d'
+          elif raw in ('godot2d', 'godot_pixel'):
+              mode = raw
           else:
               mode = 'remotion'
           Path('renderer-mode').write_text(mode + '\n', encoding='utf-8')
@@ -337,13 +346,15 @@ jobs:
         run: |
           curl --fail-with-body --retry 5 --retry-all-errors --retry-delay 3 -sS -X POST "$CALLBACK_URL" -H "Authorization: Bearer $CALLBACK_TOKEN" -H 'Content-Type: application/json' -d "{\"job_id\":\"$JOB_ID\",\"status\":\"running\"}" || echo 'Running status callback failed; continuing with render'
       - name: Cache Godot 4.7.2
-        if: ${{ steps.renderer.outputs.mode == 'godot2d' || steps.renderer.outputs.mode == 'godot3d' }}
+        if: ${{ steps.renderer.outputs.mode == 'godot2d' || steps.renderer.outputs.mode == 'godot3d' || steps.renderer.outputs.mode == 'godot_pixel' }}
         uses: actions/cache@v4
         with:
           path: .cache/godot-4.7.2
           key: godot-4.7.2-stable-linux-x86_64-v1
       - name: Install Godot software renderer
-        if: ${{ steps.renderer.outputs.mode == 'godot2d' || steps.renderer.outputs.mode == 'godot3d' }}
+        if: ${{ steps.renderer.outputs.mode == 'godot2d' || steps.renderer.outputs.mode == 'godot3d' || steps.renderer.outputs.mode == 'godot_pixel' }}
+        env:
+          RENDER_MODE: ${{ steps.renderer.outputs.mode }}
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -352,7 +363,9 @@ jobs:
             libxext6 libxrender1 libxkbcommon0 libfontconfig1 \
             fonts-noto-cjk ffmpeg
           sudo apt-get install -y libasound2t64 || sudo apt-get install -y libasound2 || true
-          python -m pip install scipy 'opencv-python-headless==4.12.0.88' onnxruntime rtmlib
+          if [ "$RENDER_MODE" != 'godot_pixel' ]; then
+            python -m pip install scipy 'opencv-python-headless==4.12.0.88' onnxruntime rtmlib
+          fi
       - name: Cache Blender 4.5 LTS
         if: ${{ steps.renderer.outputs.mode == 'godot3d' }}
         uses: actions/cache@v4
@@ -397,6 +410,19 @@ jobs:
       - name: Render MP4 with Godot 3D
         if: ${{ steps.renderer.outputs.mode == 'godot3d' }}
         run: bash scripts/render_godot3d.sh stage3d.json output.mp4
+      - name: Prepare Godot Pixel stage
+        if: ${{ steps.renderer.outputs.mode == 'godot_pixel' }}
+        run: python renderer/prepare_pixel_story.py manifest.json pixel_stage.json
+      - name: Render MP4 with Godot Pixel
+        if: ${{ steps.renderer.outputs.mode == 'godot_pixel' }}
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          orientation="$(python -c 'import json;print(json.load(open("manifest.json", encoding="utf-8"))["orientation"])')"
+          godot="$(bash scripts/find_godot_linux.sh)"
+          xvfb-run -a -s '-screen 0 1920x1080x24' python godot_pixel/render_pixel_story.py \
+            pixel_stage.json output.mp4 --aspect "$orientation" --godot "$godot" --qc qc.json
       - name: Install Remotion
         if: ${{ steps.renderer.outputs.mode == 'remotion' }}
         run: npm ci
@@ -417,10 +443,19 @@ jobs:
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           OUTPUT_KEY: renders/${{ inputs.job_id }}/output.mp4
+          RENDER_MODE: ${{ steps.renderer.outputs.mode }}
         run: |
           python - <<'PY'
           import os,boto3
           s3=boto3.client('s3',endpoint_url=os.environ['R2_ENDPOINT'],aws_access_key_id=os.environ['AWS_ACCESS_KEY_ID'],aws_secret_access_key=os.environ['AWS_SECRET_ACCESS_KEY'],region_name='auto')
+          if os.environ['RENDER_MODE'] == 'godot_pixel':
+              prefix = os.environ['OUTPUT_KEY'].rsplit('/', 1)[0]
+              for local, name, content_type in [
+                  ('output.zh.srt','episode.zh.srt','application/x-subrip'),
+                  ('qc.json','qc.json','application/json'),
+                  ('output.keyframes.jpg','keyframes.jpg','image/jpeg'),
+              ]:
+                  s3.upload_file(local,os.environ['R2_BUCKET'],f'{prefix}/{name}',ExtraArgs={'ContentType':content_type})
           s3.upload_file('output.mp4',os.environ['R2_BUCKET'],os.environ['OUTPUT_KEY'],ExtraArgs={'ContentType':'video/mp4'})
           PY
       - name: Mark succeeded
@@ -445,5 +480,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: qa-${{ inputs.job_id }}
-          path: output.mp4
+          path: |
+            output.mp4
+            output.zh.srt
+            output.keyframes.jpg
+            qc.json
           retention-days: 7
