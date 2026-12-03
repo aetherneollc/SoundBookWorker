@@ -634,11 +634,123 @@ def glass_shop(cv, x, y, w, h, ink: Ink, kind: str, seed: int, lit: bool = True)
     cv.fill(ix, iy, iw, 2, ink.tone("wall", 0))
 
 
+def _cool_glass(ink: Ink):
+    if ink.has("cool_light"):
+        return ink.tone("cool_light", 0)
+    return ink.tone("accent", min(4, len(ink.tones("accent")) - 1))
+
+
+def _shop_bottle(cv, x, y, ink: Ink, body) -> None:
+    """One 8×20 bottle. Large enough to read as a bottle, not a color tick."""
+    outline = ink.outline
+    cv.rect(x + 2, y, 4, 4, ink.tone("light", -1), outline)
+    cv.rect(x, y + 3, 8, 17, body, outline)
+    cv.fill(x + 2, y + 8, 4, 4, ink.brightest())
+
+
+def _shop_can(cv, x, y, ink: Ink) -> None:
+    cv.rect(x, y, 8, 16, _cool_glass(ink), ink.outline)
+    cv.fill(x + 1, y + 1, 6, 2, ink.brightest())
+    cv.fill(x + 1, y + 6, 6, 3, ink.tone("accent", 0))
+
+
+def _shop_onigiri(cv, x, y, ink: Ink) -> None:
+    """A triangular rice ball with a nori band, about 15×12."""
+    outline = ink.outline
+    paper = ink.brightest()
+    nori = ink.tone("foliage", min(1, len(ink.ramp("foliage")) - 1)) if ink.has("foliage") else ink.tone("accent", min(5, len(ink.tones("accent")) - 1))
+    for index, width in enumerate((5, 7, 9, 11, 13, 15)):
+        cv.fill(x + (15 - width) // 2, y + index * 2, width, 2, outline)
+    for index, width in enumerate((3, 5, 7, 9, 11, 13)):
+        cv.fill(x + 1 + (13 - width) // 2, y + 1 + index * 2, width, 2, paper)
+    cv.fill(x + 3, y + 7, 9, 3, nori)
+
+
+def _warm_room(cv, x, y, w, h, ink: Ink) -> None:
+    """Flat warm bands. A dithered gradient reads as noise behind a few products."""
+    light = ink.tones("light")
+    top = light[min(len(light) - 1, 4)]
+    mid = light[min(len(light) - 1, 3)]
+    low = light[min(len(light) - 1, 1)]
+    cv.fill(x, y, w, h, mid)
+    cv.fill(x, y, w, max(3, h // 5), top)
+    cv.fill(x, y + (2 * h) // 3, w, h - (2 * h) // 3, low)
+
+
+def _shop_bento(cv, x, y, ink: Ink) -> None:
+    wood = ink.ramp("wood", "wall")
+    topping = ink.tone("foliage", 0) if ink.has("foliage") else ink.tone("accent", min(5, len(ink.tones("accent")) - 1))
+    cv.rect(x, y, 14, 10, wood[min(1, len(wood) - 1)], ink.outline)
+    cv.fill(x + 2, y + 2, 10, 3, ink.tone("light", -1))
+    cv.fill(x + 3, y + 6, 3, 2, ink.tone("accent", 0))
+    cv.fill(x + 8, y + 6, 3, 2, topping)
+
+
+def _shop_bag(cv, x, y, ink: Ink) -> None:
+    cv.rect(x, y, 10, 14, ink.tone("accent", 1), ink.outline)
+    cv.fill(x + 2, y + 3, 6, 5, ink.tone("light", -1))
+    cv.hline(x + 2, y + 9, 6, ink.outline)
+
+
+def _shop_shelf(cv, x, y, w, ink: Ink) -> None:
+    wood = ink.ramp("wood", "wall")
+    cv.fill(x, y, w, 3, wood[min(len(wood) - 1, 1)])
+    cv.hline(x, y, w, ink.outline)
+    cv.vline(x + 2, y, 8, wood[0])
+    cv.vline(x + w - 3, y, 8, wood[0])
+
+
+def paint_konbini_window(cv, x, y, w, h, ink: Ink, kind: str) -> None:
+    """A lit pane with a handful of distinct goods, not a wall of color bars."""
+    outline = ink.outline
+    cv.rect(x, y, w, h, ink.tone("wall", 0), outline)
+    ix, iy, iw, ih = x + 3, y + 3, w - 6, h - 6
+    if iw < 20 or ih < 24:
+        return
+    _warm_room(cv, ix, iy, iw, ih, ink)
+    cv.fill(ix + 8, iy + 2, max(8, iw - 16), 2, ink.brightest())
+    shelf = iy + 34
+    _shop_shelf(cv, ix + 2, shelf, iw - 4, ink)
+    if kind == "drinks":
+        _shop_bottle(cv, ix + 4, shelf - 22, ink, _cool_glass(ink))
+        _shop_can(cv, ix + 18, shelf - 16, ink)
+        _shop_bottle(cv, ix + 32, shelf - 22, ink, ink.tone("accent", min(5, len(ink.tones("accent")) - 1)))
+    else:
+        _shop_onigiri(cv, ix + 1, shelf - 12, ink)
+        _shop_bento(cv, ix + 18, shelf - 11, ink)
+        _shop_bag(cv, ix + 34, shelf - 14, ink)
+    counter = iy + ih - 8
+    wood = ink.ramp("wood", "wall")
+    cv.fill(ix + 2, counter, iw - 4, 6, wood[0])
+    cv.hline(ix + 2, counter, iw - 4, outline)
+    cv.vline(ix + 1, iy + 4, 8, ink.brightest())
+    cv.hline(ix + 1, iy + 4, 6, ink.brightest())
+
+
+def paint_konbini_door(cv, x, y, w, h, ink: Ink) -> None:
+    """Glass door: a counter and one bottle, not another product wall."""
+    outline = ink.outline
+    cv.rect(x, y, w, h, ink.tone("wall", 0), outline)
+    ix, iy, iw, ih = x + 2, y + 2, w - 4, h - 4
+    _warm_room(cv, ix, iy, iw, ih, ink)
+    cv.vline(x + w // 2, iy, 8, outline)
+    cv.fill(x + w // 2 - 4, iy + 8, 8, 3, ink.brightest())
+    wood = ink.ramp("wood", "wall")
+    counter = iy + ih - 18
+    cv.fill(ix, counter, iw, 12, wood[min(1, len(wood) - 1)])
+    cv.hline(ix, counter, iw, outline)
+    cv.rect(ix + 3, counter - 9, 12, 9, ink.tone("wall", 1), outline)
+    cv.fill(ix + 4, counter - 7, 10, 4, _cool_glass(ink))
+    _shop_bottle(cv, ix + iw - 11, counter - 22, ink, ink.tone("accent", 0))
+    cv.vline(x + w // 2, y, h, outline)
+    cv.rect(x + w // 2 - 5, y + 2, 10, 3, ink.tone("wall", min(3, len(ink.tones("wall")) - 1)), outline)
+    cv.fill(x + 3, y + h // 2, 2, 6, ink.tone("light", -1))
+    cv.fill(x + w - 5, y + h // 2, 2, 6, ink.tone("light", -1))
+
+
 def paint_auto_door(cv, x, y, w, h, ink, seed) -> None:
-    glass_shop(cv, x, y, w, h, ink, "mart", seed, lit=True)
-    cv.vline(x + w // 2, y, h, ink.outline)
-    cv.hline(x + 2, y + h // 2, w - 4, ink.tone("wall", -2))
-    cv.rect(x + w // 2 - 4, y + 1, 8, 3, ink.tone("wall", 3), ink.outline)
+    del seed
+    paint_konbini_door(cv, x, y, w, h, ink)
 
 
 def paint_leaf_door(cv, x, y, w, h, ink, glass: bool = True) -> None:
@@ -744,8 +856,8 @@ def paint_konbini(cv, ink: Ink, spec: dict) -> dict:
         cv, layout["awning"][0], layout["awning"][1], layout["awning"][2], layout["awning"][3],
         ink.tone("accent", 0), ink.tone("accent", min(1, len(ink.tones("accent")) - 1)), wall[0],
     )
-    for key in ("window_l", "window_r"):
-        glass_shop(cv, *layout[key], ink, "mart", spec["seed"] + len(key), lit=True)
+    paint_konbini_window(cv, *layout["window_l"], ink, "drinks")
+    paint_konbini_window(cv, *layout["window_r"], ink, "food")
     dx, dy, dw, dh = layout["door"]
     paint_auto_door(cv, dx, dy, dw, dh, ink, spec["seed"])
     ac_unit(cv, *layout["ac"], ink)
@@ -1463,12 +1575,27 @@ def draw_plant(ink: Ink, w: int, h: int) -> Image.Image:
 
 
 def open_auto_door(w, h, ink, seed) -> Image.Image:
+    """Door slid open: the same counter, plus two goods on one shelf."""
+    del seed
     cv = Canvas(w, h)
-    glass_shop(cv, 0, 0, w, h, ink, "mart", seed, lit=True)
-    cv.fill(1, 1, 4, h - 2, ink.tone("wall", 3))
-    cv.fill(w - 5, 1, 4, h - 2, ink.tone("wall", 3))
-    cv.vline(4, 1, h - 2, ink.outline)
-    cv.vline(w - 5, 1, h - 2, ink.outline)
+    wall = ink.tones("wall")
+    _warm_room(cv, 0, 0, w, h, ink)
+    cv.vline(w // 2, 2, 6, ink.outline)
+    cv.fill(w // 2 - 4, 8, 8, 3, ink.brightest())
+    _shop_shelf(cv, 6, 36, w - 12, ink)
+    _shop_can(cv, 8, 20, ink)
+    _shop_bottle(cv, 18, 16, ink, ink.tone("accent", min(5, len(ink.tones("accent")) - 1)))
+    wood = ink.ramp("wood", "wall")
+    cv.fill(6, h - 16, w - 12, 14, wood[0])
+    cv.hline(6, h - 16, w - 12, ink.outline)
+    cv.rect(8, h - 26, 12, 10, wall[min(1, len(wall) - 1)], ink.outline)
+    cv.fill(9, h - 24, 10, 4, _cool_glass(ink))
+    cv.fill(0, 0, 5, h, wall[min(3, len(wall) - 1)])
+    cv.fill(w - 5, 0, 5, h, wall[min(3, len(wall) - 1)])
+    cv.vline(5, 0, h, ink.outline)
+    cv.vline(w - 6, 0, h, ink.outline)
+    cv.hline(0, 0, w, ink.outline)
+    cv.hline(0, h - 1, w, ink.outline)
     return cv.image()
 
 

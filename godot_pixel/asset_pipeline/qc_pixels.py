@@ -19,7 +19,7 @@ TEMPLATES = {
     "street_storefront", "room_interior", "office", "corridor", "waterfront_road", "open_street",
 }
 REQUIRED_ACTIONS = ("idle", "walk", "reach", "use", "react", "sit")
-FOOT_ACTIONS = ("idle", "walk", "reach", "use", "react")
+FOOT_ACTIONS = ("idle", "walk", "reach", "use", "react", "talk", "phone", "drink", "wave", "sad", "run")
 LANES = ("far", "mid", "near")
 SOURCE_KEYS = (
     "origin", "provider", "model", "prompt", "seed", "cost_usd", "license",
@@ -27,7 +27,11 @@ SOURCE_KEYS = (
 )
 GRID_PURITY_MIN = 0.90
 SUBTITLE_TOP_RATIO = 0.72
-ADULT_HEIGHT = (52, 56)
+CHAR_CELL = (72, 96)
+CHAR_FOOT = (36, 95)
+CHILD_HEIGHT = (65, 71)
+TEEN_HEIGHT = (77, 83)
+ADULT_HEIGHT = (88, 92)
 MASTER = (320, 320)
 
 
@@ -365,17 +369,23 @@ def qc_character(char_dir, *, contact_sheet: Path | None = None) -> dict:
         issues.append("missing char_id")
     cell = data.get("cell")
     foot = data.get("foot")
-    if cell != [48, 64]:
-        issues.append("cell must be [48, 64]")
+    legacy = cell == [48, 64]
+    cell_w, cell_h = (48, 64) if legacy else CHAR_CELL
+    foot_x, foot_y = (24, 60) if legacy else CHAR_FOOT
+    if cell != [cell_w, cell_h]:
+        issues.append("cell must be [72, 96] or legacy [48, 64]")
     else:
         metrics["cell"] = cell
-    if foot != [24, 60]:
-        issues.append("foot must be [24, 60]")
+    if foot != [foot_x, foot_y]:
+        issues.append(f"foot must be [{foot_x}, {foot_y}]")
     else:
         metrics["foot"] = foot
     persona = data.get("persona") if isinstance(data.get("persona"), dict) else {}
     age = str(persona.get("age") or "adult")
-    height_bounds = {"child": (38, 44), "teen": (46, 52)}.get(age, ADULT_HEIGHT)
+    if legacy:
+        height_bounds = {"child": (38, 44), "teen": (46, 52)}.get(age, (52, 56))
+    else:
+        height_bounds = {"child": CHILD_HEIGHT, "teen": TEEN_HEIGHT}.get(age, ADULT_HEIGHT)
     height_px = data.get("height_px")
     if not isinstance(height_px, int) or not height_bounds[0] <= height_px <= height_bounds[1]:
         issues.append(f"height_px must be {height_bounds[0]}-{height_bounds[1]} for {age}")
@@ -391,9 +401,10 @@ def qc_character(char_dir, *, contact_sheet: Path | None = None) -> dict:
         issues.append("walk.stride_px must be a positive int")
 
     sheet = _open_rgba(folder / "sheet.png", issues, "sheet.png")
-    cell_w, cell_h = 48, 64
     palette = None
-    character_palette = PALETTES / "character.json"
+    character_palette = folder / "palette.json"
+    if not character_palette.is_file():
+        character_palette = PALETTES / "character.json"
     if character_palette.is_file():
         try:
             palette = load_palette(character_palette)
@@ -403,16 +414,6 @@ def qc_character(char_dir, *, contact_sheet: Path | None = None) -> dict:
     if sheet is not None:
         height, width = sheet.shape[:2]
         metrics["sheet_size"] = [width, height]
-        max_frames = 1
-        max_row = 0
-        for spec in actions.values():
-            if isinstance(spec, dict):
-                max_frames = max(max_frames, int(spec.get("frames") or 1))
-                max_row = max(max_row, int(spec.get("row") or 0))
-        if width < max_frames * cell_w:
-            issues.append(f"sheet width {width} < {max_frames * cell_w}")
-        if height < (max_row + 1) * cell_h:
-            issues.append(f"sheet height {height} < {(max_row + 1) * cell_h}")
         semi, _ = _alpha_metrics(sheet)
         metrics["semi_transparent"] = semi
         if semi:
@@ -433,44 +434,70 @@ def qc_character(char_dir, *, contact_sheet: Path | None = None) -> dict:
         heights = []
         ious = []
         tiles = []
-        for name in REQUIRED_ACTIONS:
-            spec = actions.get(name)
+        for name, spec in actions.items():
             if not isinstance(spec, dict):
+                issues.append(f"{name} must be an object")
                 continue
-            row = int(spec.get("row") or 0)
-            frames = int(spec.get("frames") or 1)
-            previous = None
-            for frame in range(frames):
-                tile = _cell(sheet, row, frame, (cell_w, cell_h))
-                if tile.shape[0] != cell_h or tile.shape[1] != cell_w:
-                    issues.append(f"{name} frame {frame} truncated")
+            frames = spec.get("frames")
+            if type(frames) is not int or frames < 1 or frames * cell_w > width:
+                issues.append(f"{name} frame count is outside the sheet")
+                continue
+            directions = spec.get("directions")
+            if directions is None:
+                directions = {"front": spec}
+            elif not isinstance(directions, dict) or set(directions) != {"front", "side", "back"}:
+                issues.append(f"{name} directions must contain front, side, back")
+                continue
+            for view, variant in directions.items():
+                label = f"{name}.{view}"
+                row = variant.get("row") if isinstance(variant, dict) else None
+                if type(row) is not int or row < 0 or (row + 1) * cell_h > height:
+                    issues.append(f"{label} row is outside the sheet")
                     continue
-                bbox = _opaque_bbox(tile)
-                if bbox is None:
-                    issues.append(f"{name} frame {frame} empty")
-                    continue
-                _x0, y0, _x1, y1 = bbox
-                if name in FOOT_ACTIONS:
-                    drifts.append(abs(y1 - 60))
-                    if y1 != 60:
-                        issues.append(f"{name} frame {frame} foot row {y1} != 60")
-                if name == "idle" and frame == 0:
-                    heights.append(y1 - y0 + 1)
-                if not _has_outline(tile, outline):
-                    issues.append(f"{name} frame {frame} missing 1px outline")
-                mask = _silhouette(tile)
-                if previous is not None:
-                    union = np.logical_or(previous, mask)
-                    inter = np.logical_and(previous, mask)
-                    if union.any():
+                hands = variant.get("hand")
+                if hands is not None and (
+                    not isinstance(hands, list) or len(hands) != frames
+                    or any(not isinstance(point, list) or len(point) != 2
+                           or any(type(value) is not int or not 0 <= value < limit
+                                  for value, limit in zip(point, (cell_w, cell_h)))
+                           for point in hands)
+                ):
+                    issues.append(f"{label} hands must be one in-cell point per frame")
+                    hands = None
+                previous = None
+                for frame in range(frames):
+                    tile = _cell(sheet, row, frame, (cell_w, cell_h))
+                    bbox = _opaque_bbox(tile)
+                    if bbox is None:
+                        issues.append(f"{label} frame {frame} empty")
+                        continue
+                    _, y0, _, y1 = bbox
+                    mask = _silhouette(tile)
+                    if name in FOOT_ACTIONS:
+                        drifts.append(abs(y1 - foot_y))
+                        if y1 != foot_y:
+                            issues.append(f"{label} frame {frame} foot row {y1} != {foot_y}")
+                    if "directions" in spec and hands is not None:
+                        hx, hy = hands[frame]
+                        if not mask[hy, hx]:
+                            issues.append(f"{label} frame {frame} hand anchor is transparent")
+                    if name == "idle" and frame == 0:
+                        measured_view = y1 - y0 + 1
+                        heights.append(measured_view)
+                        if not height_bounds[0] <= measured_view <= height_bounds[1]:
+                            issues.append(f"{label} measured height {measured_view}px outside {height_bounds[0]}-{height_bounds[1]}")
+                    if not _has_outline(tile, outline):
+                        issues.append(f"{label} frame {frame} missing 1px outline")
+                    if previous is not None:
+                        union = np.logical_or(previous, mask)
+                        inter = np.logical_and(previous, mask)
                         ious.append(float(inter.sum() / union.sum()))
-                previous = mask
-                tiles.append(tile)
+                    previous = mask
+                    if contact_sheet is not None:
+                        tiles.append(tile)
         metrics["foot_drift_px"] = int(max(drifts) if drifts else 0)
         measured = int(heights[0]) if heights else None
         metrics["measured_height_px"] = measured
-        if measured is not None and not height_bounds[0] <= measured <= height_bounds[1]:
-            issues.append(f"measured height {measured}px outside {height_bounds[0]}-{height_bounds[1]}")
         metrics["contour_consistency"] = round(float(np.mean(ious)), 4) if ious else 1.0
         if contact_sheet is not None and tiles:
             cols = min(len(tiles), 8)

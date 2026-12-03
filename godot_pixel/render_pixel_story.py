@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -25,7 +26,7 @@ V2_MASTER = 320
 V2_SCALE = {"landscape": 4, "portrait": 6}
 V2_EFFECTS = {"snow", "rain", "petals", "steam", "flicker", "neon_blink", "window_glow"}
 V2_CARDS = {"phone", "sms", "notice", "title"}
-V2_OPTIONAL = {"talk", "phone", "drink", "wave", "sad", "run"}
+V2_OPTIONAL = {"talk", "phone", "drink", "wave", "sad", "run", "ride"}
 V2_ACTIONS = {"idle", "walk", "reach", "use", "react", "sit"} | V2_OPTIONAL
 
 
@@ -151,12 +152,49 @@ def _effect_rect(value) -> None:
     )
 
 
-def _load_character_v2(library: Path, char_id: str) -> dict:
+_VEHICLE_ID_RE = re.compile(r"(scooter|sedan|car|vehicle|bike|bicycle|motor|moped|truck|van|bus|taxi|train)", re.IGNORECASE)
+
+
+def _stage_shot_for_actor(shots, actor_id: str) -> str:
+    if isinstance(shots, list):
+        for idx, shot in enumerate(shots, 1):
+            if not isinstance(shot, dict):
+                continue
+            sid = str(shot.get("id") or f"S{idx:02d}")
+            for actor in shot.get("actors") or []:
+                if isinstance(actor, dict) and actor.get("id") == actor_id:
+                    return sid
+    return "S01"
+
+
+def _stage_shot_for_prop(shots, slot_id: str, prop_id: str) -> tuple[str, str]:
+    kind = "vehicle" if _VEHICLE_ID_RE.search(f"{slot_id} {prop_id}") else "prop"
+    if isinstance(shots, list):
+        for idx, shot in enumerate(shots, 1):
+            if not isinstance(shot, dict):
+                continue
+            sid = str(shot.get("id") or f"S{idx:02d}")
+            for ev in shot.get("events") or []:
+                if isinstance(ev, dict) and ev.get("prop") == slot_id:
+                    if ev.get("op") in ("vehicle_mount", "vehicle_dismount"):
+                        return sid, "vehicle"
+                    return sid, kind
+            for p in shot.get("props") or []:
+                if isinstance(p, dict) and p.get("id") == slot_id:
+                    if p.get("mount"):
+                        return sid, "vehicle"
+                    return sid, kind
+    return "S01", kind
+
+
+def _load_character_v2(library: Path, char_id: str, shot_id: str = "S01") -> dict:
     folder = library / "characters" / char_id
+    require((folder / "character.json").is_file(), f"Missing character:{char_id} in {shot_id} (character.json not found)")
     data = _read_json_object(folder / "character.json")
+    require((folder / "sheet.png").is_file(), f"Missing character:{char_id} in {shot_id} (sheet.png not found)")
     _library_file(folder, "sheet.png")
     actions = data.get("actions")
-    require(isinstance(actions, dict) and "idle" in actions, f"{char_id} needs an idle action")
+    require(isinstance(actions, dict) and "idle" in actions, f"character:{char_id} in {shot_id} needs an idle action")
     cell = data.get("cell")
     foot = data.get("foot")
     require(isinstance(cell, list) and len(cell) == 2 and all(_is_int(number) and number > 0 for number in cell), "character cell must be [w, h]")
@@ -164,12 +202,14 @@ def _load_character_v2(library: Path, char_id: str) -> dict:
     return actions
 
 
-def _load_prop_states(library: Path, prop_id: str) -> set:
+def _load_prop_states(library: Path, prop_id: str, shot_id: str = "S01", kind: str = "prop") -> set:
     folder = library / "props" / prop_id
+    require((folder / "prop.json").is_file(), f"Missing {kind}:{prop_id} in {shot_id} (prop.json not found)")
     data = _read_json_object(folder / "prop.json")
+    require((folder / "sheet.png").is_file(), f"Missing {kind}:{prop_id} in {shot_id} (sheet.png not found)")
     _library_file(folder, "sheet.png")
     states = data.get("states")
-    require(isinstance(states, dict) and states, f"{prop_id} needs states")
+    require(isinstance(states, dict) and states, f"{kind}:{prop_id} in {shot_id} needs states")
     for name, spec in states.items():
         require(isinstance(name, str) and isinstance(spec, dict), "invalid prop state")
         require(_is_int(spec.get("row")) and spec["row"] >= 0, "prop state row must be an integer")
@@ -225,8 +265,6 @@ def _require_state_file(folder: Path, scene: dict, target: str, value: str) -> N
 
 
 def _check_stride(action: str, spec: dict, start: int, end: int, origin: list, dest: list) -> None:
-    if action not in {"walk", "run"}:
-        return
     distance = math.hypot(dest[0] - origin[0], dest[1] - origin[1])
     if distance <= 2:
         return
@@ -240,6 +278,10 @@ def _check_stride(action: str, spec: dict, start: int, end: int, origin: list, d
         expected > 0 and abs(distance - expected) <= expected * 0.25,
         f"{action} distance {distance:.2f}px differs from stride_px * action_fps * duration_s ({expected:.2f}) by more than 25%",
     )
+
+
+def _check_scale(value) -> None:
+    require(_is_int(value) and value in (1, 2), "scale must be 1 or 2")
 
 
 def _check_tracks(actor: dict, shot_start: int, shot_end: int, actions: dict) -> None:
@@ -259,7 +301,11 @@ def _check_tracks(actor: dict, shot_start: int, shot_end: int, actions: dict) ->
         dest = _point(track.get("to"), "track to")
         if previous is not None:
             require(origin == previous, "actor tracks must connect")
-        if action in {"walk", "run"}:
+        if "dir" in track and track.get("dir") is not None:
+            require(track.get("dir") in {"front", "side", "back"}, "invalid track dir")
+        if "scale" in track and track.get("scale") is not None:
+            _check_scale(track.get("scale"))
+        if action in {"walk", "run", "ride"}:
             require(action in actions, f"missing {action} action")
             _check_stride(action, actions[action], start, end, origin, dest)
         elif action not in actions:
@@ -269,19 +315,46 @@ def _check_tracks(actor: dict, shot_start: int, shot_end: int, actions: dict) ->
     require(cursor == shot_end, "actor tracks must cover the shot")
 
 
-def _check_camera(camera, actor_ids: set) -> None:
+def _master_size(scene: dict) -> tuple[int, int]:
+    size = scene.get("size")
+    if (
+        isinstance(size, (list, tuple))
+        and len(size) == 2
+        and _is_int(size[0])
+        and _is_int(size[1])
+        and size[0] > 0
+        and size[1] > 0
+    ):
+        return size[0], size[1]
+    return V2_MASTER, V2_MASTER
+
+
+def _check_camera(camera, actor_ids: set, prop_ids, master: tuple[int, int]) -> None:
     require(isinstance(camera, dict), "shot needs a camera")
+    master_w, master_h = master
     for aspect, (view_w, view_h) in DIMENSIONS.items():
         cam = camera.get(aspect)
         require(isinstance(cam, dict), f"missing {aspect} camera")
         zoom = cam.get("zoom")
-        require(type(zoom) is int and zoom in (1, 2), "camera zoom must be 1 or 2")
+        require(type(zoom) is int and zoom in (1, 2, 4), "camera zoom must be 1, 2, or 4")
         win_w = view_w // zoom
         win_h = view_h // zoom
         x, y = cam.get("x"), cam.get("y")
-        require(_is_int(x) and _is_int(y) and 0 <= x <= V2_MASTER - win_w and 0 <= y <= V2_MASTER - win_h, f"{aspect} camera window is outside the master")
+        require(
+            _is_int(x) and _is_int(y) and 0 <= x <= master_w - win_w and 0 <= y <= master_h - win_h,
+            f"{aspect} camera window is outside the master",
+        )
         if "follow" in cam:
             require(isinstance(cam.get("follow"), str) and cam["follow"] in actor_ids, "camera follow must be an actor in the shot")
+        if "follow_from" in cam:
+            require("follow" in cam, "camera follow_from needs a follow actor")
+            _point(cam["follow_from"], "camera follow_from")
+        if "prop_focus" in cam:
+            require("follow" not in cam, "camera cannot follow an actor and a prop together")
+            require(isinstance(cam["prop_focus"], str) and cam["prop_focus"] in prop_ids, "camera prop_focus must be a prop in the shot")
+        if "focus_offset" in cam:
+            require("prop_focus" in cam, "camera focus_offset needs a prop focus")
+            _point(cam["focus_offset"], "camera focus_offset")
 
 
 def _check_events(events, start: int, end: int, actor_ids: set, present: dict, prop_states: dict, scene: dict, scene_dir: Path) -> None:
@@ -311,6 +384,18 @@ def _check_events(events, start: int, end: int, actor_ids: set, present: dict, p
             prop, state = event.get("prop"), event.get("state")
             require(prop in present and isinstance(state, str) and state in prop_states[prop], "invalid prop_state")
             present[prop]["state"] = state
+        elif op == "vehicle_mount":
+            prop, actor = event.get("prop"), event.get("actor")
+            require(prop in present and present[prop]["holder"] is None and present[prop]["at"] is not None and actor in actor_ids, "invalid vehicle_mount")
+            present[prop]["holder"] = actor
+            present[prop]["at"] = None
+            present[prop]["mounted"] = True
+        elif op == "vehicle_dismount":
+            prop, actor = event.get("prop"), event.get("actor")
+            require(prop in present and present[prop].get("mounted") and present[prop]["holder"] == actor and actor in actor_ids, "invalid vehicle_dismount")
+            present[prop]["at"] = _point(event.get("at"), "vehicle_dismount at")
+            present[prop]["holder"] = None
+            present[prop]["mounted"] = False
         elif op == "scene_state":
             target, state = event.get("target"), event.get("state")
             _accept_scene_state(scene, target, state)
@@ -336,22 +421,25 @@ def validate_stage_v2(stage: dict, root: Path) -> None:
     for folder_name in ("scenes", "characters", "props", "fonts"):
         require((library / folder_name).is_dir(), f"library is missing {folder_name}")
     require((library / "fonts" / "default.ttf").is_file(), "library is missing fonts/default.ttf")
+    shots = stage.get("shots")
+    require(isinstance(shots, list) and shots, "Stage requires shots")
     cast = stage.get("cast")
     require(isinstance(cast, dict), "cast must be an object")
     characters = {}
     for actor_id, member in cast.items():
         _named_id(actor_id, "cast id")
         require(isinstance(member, dict), "cast entry must be an object")
-        characters[actor_id] = _load_character_v2(library, _named_id(member.get("char_id"), "char_id"))
+        char_id = _named_id(member.get("char_id"), "char_id")
+        characters[actor_id] = _load_character_v2(library, char_id, _stage_shot_for_actor(shots, actor_id))
     stage_props = stage.get("props", {})
     require(isinstance(stage_props, dict), "props must be an object")
     prop_states = {}
     for prop_id, member in stage_props.items():
         _named_id(prop_id, "prop id")
         require(isinstance(member, dict), "prop entry must be an object")
-        prop_states[prop_id] = _load_prop_states(library, _named_id(member.get("prop_id"), "prop_id"))
-    shots = stage.get("shots")
-    require(isinstance(shots, list) and shots, "Stage requires shots")
+        asset_id = _named_id(member.get("prop_id"), "prop_id")
+        shot_id, kind = _stage_shot_for_prop(shots, prop_id, asset_id)
+        prop_states[prop_id] = _load_prop_states(library, asset_id, shot_id, kind)
     scene_cache = {}
     end = 0
     ids = set()
@@ -378,8 +466,9 @@ def validate_stage_v2(stage: dict, root: Path) -> None:
             actor_id = actor.get("id")
             require(isinstance(actor_id, str) and actor_id in characters and actor_id not in actor_ids, "Unknown or duplicate actor")
             actor_ids.add(actor_id)
+            if "scale" in actor and actor.get("scale") is not None:
+                _check_scale(actor.get("scale"))
             _check_tracks(actor, start, end_frame, characters[actor_id])
-        _check_camera(shot.get("camera"), actor_ids)
         present = {}
         raw_props = shot.get("props", [])
         require(isinstance(raw_props, list), "shot props must be a list")
@@ -397,7 +486,8 @@ def validate_stage_v2(stage: dict, root: Path) -> None:
                 holder, at = None, _point(item["at"], "prop at")
             state = item.get("state", "default")
             require(isinstance(state, str) and state in prop_states[prop_id], "unknown prop state")
-            present[prop_id] = {"holder": holder, "at": at, "state": state}
+            present[prop_id] = {"holder": holder, "at": at, "state": state, "mounted": bool(item.get("mount", False))}
+        _check_camera(shot.get("camera"), actor_ids, present, _master_size(scene))
         _check_events(shot.get("events", []), start, end_frame, actor_ids, present, prop_states, scene, scene_dir)
         end = end_frame
     require(end == total, "Shots must cover the full episode")
@@ -436,7 +526,7 @@ def make_subtitles(captions, target):
     target.write_text("\n\n".join(cues) + ("\n" if cues else ""), encoding="utf-8")
 
 
-def audio_mix(stage, source_root):
+def audio_mix(stage, source_root, *, stream_delays=False):
     duration = stage["total_frames"] / FPS
     inputs = ["-f", "lavfi", "-t", str(duration), "-i", "anullsrc=r=48000:cl=stereo"]
     filters = []
@@ -451,8 +541,16 @@ def audio_mix(stage, source_root):
             chain += f",afade=t=in:d={float(fade):.6f}"
         if fade := track.get("fade_out"):
             chain += f",afade=t=out:st={max(0, length - fade):.6f}:d={float(fade):.6f}"
-        chain += f",adelay={track['start_ms']}:all=1[a{idx}]"
-        filters.append(chain)
+        delay_ms = track["start_ms"]
+        if stream_delays and delay_ms > 0:
+            # Concat streams leading silence without allocating a full delay buffer per voice.
+            filters.extend([
+                f"{chain}[clip{idx}]",
+                f"aevalsrc=0|0:s=48000,atrim=end_sample={delay_ms * 48}[lead{idx}]",
+                f"[lead{idx}][clip{idx}]concat=n=2:v=0:a=1[a{idx}]",
+            ])
+        else:
+            filters.append(f"{chain},adelay={delay_ms}:all=1[a{idx}]")
         labels.append(f"[a{idx}]")
     filters.append("".join(labels) + f"amix=inputs={len(labels)}:duration=first:normalize=0,alimiter=limit=0.92:level=false:latency=true[mix]")
     return inputs, ";".join(filters)
@@ -514,7 +612,9 @@ def inspect_video(ffmpeg, video, stage, width, height, contact_sheet):
     )
     streams = result.stderr.split("Stream mapping:", 1)[0]
     require("Video: h264" in streams and "Audio: aac" in streams, "Expected H.264 video and AAC audio")
-    require(f"{width}x{height}" in streams and "24 fps" in streams, "Encoded resolution or frame rate is wrong")
+    require(f"{width}x{height}" in streams, "Encoded resolution is wrong")
+    # Concat demuxing can report a rounded average rate for short segments.
+    # Verify the actual decoded frame count below instead of trusting that label.
     encoded_frames = int([line.split("=", 1)[1] for line in result.stdout.splitlines() if line.startswith("frame=")][-1])
     require(encoded_frames == stage["total_frames"], f"Encoded video has {encoded_frames} frames")
     anchors = {
@@ -533,6 +633,43 @@ def inspect_video(ffmpeg, video, stage, width, height, contact_sheet):
     return indices
 
 
+V2_CHUNK_SECONDS = 45
+
+
+def encode_v2_chunks(stage_file, work, aspect, total_frames, godot, ffmpeg, video_filter, burn_captions):
+    stage_arg = stage_file.resolve().as_posix()
+    command = [godot, "--path", str(work), "--audio-driver", "Dummy", "--write-movie", str(work / "frame.png"),
+               "--fixed-fps", str(FPS)]
+    if os.name == "nt":
+        command += ["--rendering-driver", "opengl3_angle"]
+    chunks = []
+    for start in range(0, total_frames, FPS * V2_CHUNK_SECONDS):
+        count = min(FPS * V2_CHUNK_SECONDS, total_frames - start)
+        rendered = subprocess.run(
+            [*command, "--quit-after", str(count), "--", aspect, stage_arg, str(start)],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            encoding="utf-8", errors="replace",
+        )
+        print(rendered.stdout, end="")
+        if "SCRIPT ERROR" in rendered.stdout:
+            raise RuntimeError(f"Godot reported a script error in frames {start}–{start + count - 1}")
+        frames = sorted(work.glob("frame[0-9]*.png"))
+        require(len(frames) == count, f"Expected {count} frames starting at {start}, got {len(frames)}")
+        filters = video_filter
+        if start and burn_captions:
+            # Give the subtitle filter the original episode clock across each cut in the render batch.
+            filters = f"setpts=PTS+{start}/({FPS}*TB),{filters},setpts=PTS-STARTPTS"
+        name = f"segment-{len(chunks):04d}.mp4"
+        subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-framerate", str(FPS), "-start_number",
+                        frames[0].stem[5:], "-i", str(work / "frame%08d.png"), "-vf", filters,
+                        "-frames:v", str(count), "-c:v", "libx264", "-crf", "0", "-pix_fmt", "yuv420p",
+                        "-an", name], cwd=work, check=True)
+        chunks.append(name)
+        for path in frames:
+            path.unlink()
+    return chunks
+
+
 def render_v2(stage: dict, stage_file: Path, source_root: Path, output: Path, aspect: str, godot: str, ffmpeg: str, qc: Path | None):
     width, height = DIMENSIONS[aspect]
     scale = V2_SCALE[aspect]
@@ -543,31 +680,23 @@ def render_v2(stage: dict, stage_file: Path, source_root: Path, output: Path, as
         work = Path(directory)
         make_project_v2(work, width, height)
         (work / "runtime.txt").write_text(stage_file.resolve().as_posix(), encoding="utf-8")
-        command = [godot, "--path", str(work), "--audio-driver", "Dummy", "--write-movie", str(work / "frame.png"),
-                   "--fixed-fps", str(FPS), "--quit-after", str(stage["total_frames"])]
-        if os.name == "nt":
-            command += ["--rendering-driver", "opengl3_angle"]
-        command += ["--", aspect, str(stage_file.resolve()).replace("\\", "/")]
-        rendered = subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
-        print(rendered.stdout, end="")
-        if "SCRIPT ERROR" in rendered.stdout:
-            raise RuntimeError("Godot reported a script error")
-        frames = sorted(work.glob("frame[0-9]*.png"))
-        require(len(frames) == stage["total_frames"], f"Expected {stage['total_frames']} frames, got {len(frames)}")
+        frame_count = stage["total_frames"]
         subtitles = work / "episode.zh.srt"
         make_subtitles(stage.get("captions", []), subtitles)
         filters = f"scale={width * scale}:{height * scale}:flags=neighbor"
-        if subtitles.stat().st_size:
+        burn_captions = subtitles.stat().st_size > 0
+        if burn_captions:
             font = "Microsoft YaHei" if os.name == "nt" else "Noto Sans CJK SC"
             size = 17 if aspect == "landscape" else 11
             filters += f",subtitles=episode.zh.srt:force_style='FontName={font},FontSize={size},Outline=1.3,MarginV=15'"
-        inputs, mix = audio_mix(stage, source_root)
+        inputs, mix = audio_mix(stage, source_root, stream_delays=True)
         movie = work / "output.mp4"
-        # crf 0 keeps the integer nearest-neighbor grid intact for qc_video.
-        subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-framerate", str(FPS), "-start_number",
-                        frames[0].stem[5:], "-i", str(work / "frame%08d.png"), *inputs, "-filter_complex", mix,
-                        "-map", "0:v:0", "-map", "[mix]", "-vf", filters, "-frames:v", str(len(frames)),
-                        "-c:v", "libx264", "-crf", "0", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+        chunks = encode_v2_chunks(stage_file, work, aspect, frame_count, godot, ffmpeg, filters, burn_captions)
+        (work / "segments.txt").write_text("".join(f"file {name}\n" for name in chunks), encoding="ascii")
+        (work / "mix.txt").write_text(mix, encoding="ascii")
+        subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "1",
+                        "-i", "segments.txt", *inputs, "-filter_complex_script", "mix.txt",
+                        "-map", "0:v:0", "-map", "[mix]", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
                         "-movflags", "+faststart", str(movie)], cwd=work, check=True)
         contacts = work / "keyframes.jpg"
         sampled_frames = inspect_video(ffmpeg, movie, stage, width * scale, height * scale, contacts)
@@ -578,9 +707,10 @@ def render_v2(stage: dict, stage_file: Path, source_root: Path, output: Path, as
             qc = qc.resolve()
             qc.parent.mkdir(parents=True, exist_ok=True)
             report = {"renderer": "godot_pixel", "schema_version": 2, "width": width * scale, "height": height * scale,
-                      "fps": FPS, "frames": len(frames), "seconds": len(frames) / FPS, "decode_ok": True,
+                      "fps": FPS, "frames": frame_count, "seconds": frame_count / FPS, "decode_ok": True,
                       "captions": len(stage.get("captions", [])), "render_seconds": round(perf_counter() - started, 2),
-                      "zoom_filter": "nearest", "aspect": aspect, "scale": scale, "contact_sheet_frames": sampled_frames}
+                      "zoom_filter": "nearest", "aspect": aspect, "scale": scale, "contact_sheet_frames": sampled_frames,
+                      "render_chunks": len(chunks)}
             qc.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
 

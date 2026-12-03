@@ -11,7 +11,7 @@ from pathlib import Path
 CANVAS = {"master": [320, 320], "landscape": [320, 180], "portrait": [180, 320]}
 ACTIONS = {
     "required": ["idle", "walk", "reach", "use", "react", "sit"],
-    "optional": ["talk", "phone", "drink", "wave", "sad", "run"],
+    "optional": ["talk", "phone", "drink", "wave", "sad", "run", "ride"],
 }
 EFFECTS = ["snow", "rain", "petals", "steam", "flicker", "neon_blink", "window_glow"]
 CARDS = ["phone", "sms", "notice", "title"]
@@ -130,7 +130,7 @@ def main(argv: list[str] | None = None) -> int:
         out = Path(arguments.out)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(text + "\n", encoding="utf-8")
-    print(text)
+    sys.stdout.buffer.write((text + "\n").encode("utf-8"))
     return 0
 
 

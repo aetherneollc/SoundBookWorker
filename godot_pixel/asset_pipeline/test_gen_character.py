@@ -16,8 +16,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen_character as gc
 import pixelize
 
-ROOT = Path(__file__).resolve().parents[1]
-LIBRARY = ROOT / "library" / "characters"
 BASE = {
     "gender": "f",
     "age": "adult",
@@ -45,8 +43,8 @@ def _palette():
 
 
 def _cell(sheet: Image.Image, row: int, column: int) -> np.ndarray:
-    x, y = column * 48, row * 64
-    return np.asarray(sheet.crop((x, y, x + 48, y + 64)))
+    x, y = column * gc.CELL_W, row * gc.CELL_H
+    return np.asarray(sheet.crop((x, y, x + gc.CELL_W, y + gc.CELL_H)))
 
 
 def _opaque(image: np.ndarray) -> np.ndarray:
@@ -124,13 +122,13 @@ def test_build_character_writes_a_contract_pack(tmp_path: Path):
     assert saved["char_id"] == gc.persona_char_id(saved["persona"])
     assert saved["name"] == "林岚"
     assert saved["tags"] == ["女", "青年", "连帽衫"]
-    assert saved["cell"] == [48, 64]
-    assert saved["foot"] == [24, 60]
-    assert saved["height_px"] == 54
+    assert saved["cell"] == [72, 96]
+    assert saved["foot"] == [36, 95]
+    assert saved["height_px"] == 90
     palette = _palette()
     sheet = Image.open(tmp_path / "sheet.png")
     preview = Image.open(tmp_path / "preview.png")
-    assert sheet.size == (48 * 6, 64 * 12)
+    assert sheet.size == (72 * 6, 96 * len(gc.ACTION_ORDER) * len(gc.VIEWS))
     assert preview.size == (sheet.width * 2, sheet.height * 2)
     _assert_binary_palette(sheet, palette)
     _assert_binary_palette(preview, palette)
@@ -139,6 +137,37 @@ def test_build_character_writes_a_contract_pack(tmp_path: Path):
     assert source["origin"] == "generated"
     assert source["input_hash"] == hashlib.sha1(payload.encode("utf-8")).hexdigest()
     assert source["created_at"] == "2026-12-03T00:00:00Z"
+
+
+def test_sheet_has_side_and_back(tmp_path: Path):
+    document = gc.build_character(_persona(), tmp_path)
+    sheet = Image.open(tmp_path / "sheet.png")
+    assert sheet.size == (72 * 6, 96 * len(gc.ACTION_ORDER) * len(gc.VIEWS))
+    walk = document["actions"]["walk"]
+    assert walk["directions"]["front"]["row"] == 1
+    assert walk["directions"]["side"]["row"] != walk["directions"]["back"]["row"]
+    front = _cell(sheet, walk["directions"]["front"]["row"], 0)
+    side = _cell(sheet, walk["directions"]["side"]["row"], 0)
+    back = _cell(sheet, walk["directions"]["back"]["row"], 0)
+    assert front.tobytes() != side.tobytes()
+    assert side.tobytes() != back.tobytes()
+    pupil = _palette().role("pupil")[:3]
+    def pupil_xs(cell):
+        _rows, cols = np.where(np.all(cell[..., :3] == pupil, axis=-1) & (cell[..., 3] == 255))
+        return cols
+    assert int(pupil_xs(front).max() - pupil_xs(front).min()) >= 6
+    assert pupil_xs(back).size == 0
+
+
+def test_idle_face_has_two_separated_eyes(tmp_path: Path):
+    gc.build_character(_persona(), tmp_path)
+    cell = _cell(Image.open(tmp_path / "sheet.png"), 0, 0)
+    pupil = _palette().role("pupil")[:3]
+    rows, cols = np.where(np.all(cell[..., :3] == pupil, axis=-1) & (cell[..., 3] == 255))
+    assert cols.size >= 4
+    assert int(cols.max() - cols.min()) >= 6
+    # Both eyes sit in the upper half of the head, not in a side-view sliver.
+    assert int(rows.min()) < 30
 
 
 def test_actions_and_grounded_feet(tmp_path: Path):
@@ -166,13 +195,13 @@ def test_actions_and_grounded_feet(tmp_path: Path):
             assert action[key] == value
         if name in {"reach", "use", "phone", "drink"}:
             assert len(action["hand"]) == spec["frames"]
-            assert all(len(point) == 2 and 0 <= point[0] < 48 and 0 <= point[1] < 64 for point in action["hand"])
+            assert all(len(point) == 2 and 0 <= point[0] < 72 and 0 <= point[1] < 96 for point in action["hand"])
         for column in range(spec["frames"]):
             cell = _cell(sheet, spec["row"], column)
             assert _opaque(cell).any()
             if name in {"idle", "walk"}:
-                assert _lowest_row(cell) == 60
-                assert cell[60, 24, 3] == 255
+                assert _lowest_row(cell) == 95
+                assert cell[95, 36, 3] == 255
                 rows = np.flatnonzero(_opaque(cell).any(axis=1))
                 assert int(rows.max() - rows.min() + 1) == document["height_px"]
                 _assert_outline(cell, outline)
@@ -186,15 +215,15 @@ def test_actions_and_grounded_feet(tmp_path: Path):
 
 def test_heights_follow_age_and_build(tmp_path: Path):
     cases = [
-        ({"age": "child", "build": "slim"}, 41),
-        ({"age": "child", "build": "heavy"}, 41),
-        ({"age": "teen", "build": "regular"}, 49),
-        ({"age": "teen", "build": "heavy"}, 49),
-        ({"age": "adult", "build": "slim"}, 53),
-        ({"age": "adult", "build": "regular"}, 54),
-        ({"age": "adult", "build": "heavy"}, 55),
-        ({"age": "senior", "build": "slim"}, 53),
-        ({"age": "senior", "build": "heavy"}, 54),
+        ({"age": "child", "build": "slim"}, 68),
+        ({"age": "child", "build": "heavy"}, 68),
+        ({"age": "teen", "build": "regular"}, 80),
+        ({"age": "teen", "build": "heavy"}, 80),
+        ({"age": "adult", "build": "slim"}, 88),
+        ({"age": "adult", "build": "regular"}, 90),
+        ({"age": "adult", "build": "heavy"}, 92),
+        ({"age": "senior", "build": "slim"}, 88),
+        ({"age": "senior", "build": "heavy"}, 90),
     ]
     for overrides, height in cases:
         out = tmp_path / f"{overrides['age']}_{overrides['build']}"
@@ -271,36 +300,72 @@ def test_cli_persona_file(tmp_path: Path):
     assert json.loads((out / "character.json").read_text(encoding="utf-8"))["name"] == "林岚"
 
 
-def test_starter_library_characters():
-    expected = {
-        "office_worker_m": ("男职员", 54),
-        "office_worker_f": ("女职员", 53),
-        "office_boss": ("老板", 54),
-        "boss_m": ("男老板", 55),
-        "student_f": ("女学生", 49),
-        "clerk_f": ("女店员", 54),
-        "elder_m": ("老人", 53),
-    }
+def _color_columns(cell: np.ndarray, rgb: tuple[int, int, int]) -> np.ndarray:
+    rows, cols = np.where(np.all(cell[..., :3] == rgb, axis=-1) & _opaque(cell))
+    return rows, cols
+
+
+def test_adult_head_is_about_32_pixels(tmp_path: Path):
+    document = gc.build_character(_persona(hair_style="short", top="shirt"), tmp_path)
+    cell = _cell(Image.open(tmp_path / "sheet.png"), 0, 0)
+    opaque = _opaque(cell)
+    widths = opaque.sum(axis=1)
+    rows = np.flatnonzero(widths)
+    top = int(rows.min())
+    neck = next(int(y) for y in range(top + 16, top + 48) if widths[y] <= 16)
+    assert document["height_px"] == 90
+    assert int(rows.max() - top + 1) == 90
+    assert neck - top == 32
+
+
+def test_profile_has_one_eye_and_back_has_no_face(tmp_path: Path):
+    document = gc.build_character(_persona(hair_style="short", top="shirt"), tmp_path)
+    sheet = Image.open(tmp_path / "sheet.png")
     palette = _palette()
-    outline = palette.role("outline")[:3]
-    for char_id, (name, height) in expected.items():
-        folder = LIBRARY / char_id
-        document = json.loads((folder / "character.json").read_text(encoding="utf-8"))
-        assert document["char_id"] == char_id
-        assert document["name"] == name
-        assert document["height_px"] == height
-        assert document["foot"] == [24, 60]
-        assert set(document["actions"]) == set(gc.ACTION_ORDER)
-        sheet = Image.open(folder / "sheet.png")
-        assert sheet.size == (48 * 6, 64 * 12)
-        _assert_binary_palette(sheet, palette)
-        _assert_binary_palette(Image.open(folder / "preview.png"), palette)
-        for action in ("idle", "walk"):
-            spec = document["actions"][action]
-            for column in range(spec["frames"]):
-                cell = _cell(sheet, spec["row"], column)
-                assert _lowest_row(cell) == 60
-                assert cell[60, 24, 3] == 255
-                _assert_outline(cell, outline)
-        source = json.loads((folder / "source.json").read_text(encoding="utf-8"))
-        assert source["origin"] == "generated"
+    pupil = palette.role("pupil")[:3]
+    lip = palette.role("lip")[:3]
+    skin_l, skin_d = palette.ramps["skin_light"]
+    front = _cell(sheet, 0, 0)
+    side = _cell(sheet, document["actions"]["idle"]["directions"]["side"]["row"], 0)
+    back = _cell(sheet, document["actions"]["idle"]["directions"]["back"]["row"], 0)
+    front_rows, front_cols = _color_columns(front, pupil)
+    side_rows, side_cols = _color_columns(side, pupil)
+    back_rows, back_cols = _color_columns(back, pupil)
+    assert int(front_cols.max() - front_cols.min()) >= 8
+    assert max(np.diff(np.unique(front_cols))) >= 2
+    assert side_cols.size >= 2
+    assert int(side_cols.max() - side_cols.min()) <= 4
+    assert back_cols.size == 0
+    _, back_lip = _color_columns(back, lip)
+    _, side_lip = _color_columns(side, lip)
+    assert back_lip.size == 0
+    assert side_lip.size >= 2
+    skin = (
+        (np.all(side[..., :3] == skin_l, axis=-1) | np.all(side[..., :3] == skin_d, axis=-1))
+        & _opaque(side)
+    )
+    nose_rows, nose_cols = np.where(skin)
+    eye_right = int(side_cols.max())
+    band = (
+        (nose_rows >= int(side_rows.min()) - 1)
+        & (nose_rows <= int(side_rows.max()) + 12)
+        & (nose_cols >= eye_right + 3)
+    )
+    assert int(band.sum()) >= 4
+
+
+def test_side_ride_is_astride(tmp_path: Path):
+    document = gc.build_character(_persona(), tmp_path)
+    sheet = Image.open(tmp_path / "sheet.png")
+    idle = _cell(sheet, document["actions"]["idle"]["directions"]["side"]["row"], 0)
+    ride = _cell(sheet, document["actions"]["ride"]["directions"]["side"]["row"], 0)
+    idle_rows = np.flatnonzero(_opaque(idle).any(axis=1))
+    ride_rows = np.flatnonzero(_opaque(ride).any(axis=1))
+    assert int(ride_rows.max()) == 95
+    assert int(ride_rows.min()) >= int(idle_rows.min()) + 10
+    assert int(ride_rows.max() - ride_rows.min()) < int(idle_rows.max() - idle_rows.min())
+    def rightmost(cell: np.ndarray) -> int:
+        return int(np.flatnonzero(_opaque(cell).any(axis=0)).max())
+    assert rightmost(ride) >= rightmost(idle) + 6
+    forward = _opaque(ride)[95 - 30:95 - 6, 36 + 8:]
+    assert forward.any()

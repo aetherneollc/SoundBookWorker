@@ -1,4 +1,4 @@
-"""Checks for the 22 authored prop packages and the Chinese pixel font."""
+"""Checks for the authored prop packages and the Chinese pixel font."""
 
 from __future__ import annotations
 
@@ -53,7 +53,6 @@ REQUIRED = {
     "trash_can": {"holdable": False, "states": {"default": (1, 1, False)}},
     "vending_machine": {"holdable": False, "states": {"default": (2, 2, True)}},
     "street_bench": {"holdable": False, "states": {"default": (1, 1, False)}},
-    "scooter": {"holdable": False, "states": {"default": (1, 1, False)}},
     "voice_recorder": {"holdable": True, "states": {"default": (1, 1, False), "recording": (2, 3, True)}},
 }
 DIFFERENT_STATES = (

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -193,6 +194,37 @@ def test_validate_stage_v2_rejects_broken_shot(tmp_path):
         story.validate_stage_v2(card, tmp_path)
 
 
+def test_validate_stage_v2_accepts_scale_and_wide_master(tmp_path):
+    _library(tmp_path)
+    stage = _stage()
+    stage["shots"][0]["actors"][0]["tracks"][0]["scale"] = 2
+    stage["shots"][0]["actors"][1]["scale"] = 1
+    story.validate_stage_v2(stage, tmp_path)
+
+    bad_track = _clone(stage)
+    bad_track["shots"][0]["actors"][0]["tracks"][0]["scale"] = 3
+    with pytest.raises(ValueError, match="scale"):
+        story.validate_stage_v2(bad_track, tmp_path)
+
+    bad_actor = _clone(stage)
+    bad_actor["shots"][0]["actors"][1]["scale"] = 0
+    with pytest.raises(ValueError, match="scale"):
+        story.validate_stage_v2(bad_actor, tmp_path)
+
+    scene_path = tmp_path / "library" / "scenes" / "night_corner" / "scene.json"
+    scene = json.loads(scene_path.read_text(encoding="utf-8"))
+    scene["size"] = [640, 320]
+    scene_path.write_text(json.dumps(scene), encoding="utf-8")
+    wide = _stage()
+    wide["shots"][0]["camera"]["landscape"]["x"] = 200
+    story.validate_stage_v2(wide, tmp_path)
+
+    scene["size"] = [320, 320]
+    scene_path.write_text(json.dumps(scene), encoding="utf-8")
+    with pytest.raises(ValueError, match="outside the master"):
+        story.validate_stage_v2(wide, tmp_path)
+
+
 def test_v1_floor_seven_validate_stage_does_not_regress():
     if not LEGACY.is_file():
         pytest.skip("floor seven pixel stage is not on this machine")
@@ -314,18 +346,239 @@ def _assert_video(path: Path, width: int, height: int, scale: int) -> None:
     assert report["metrics"]["motion_ratio"] > 0
 
 
-def test_render_v2_landscape_and_portrait():
+def test_render_v2_landscape_and_portrait(monkeypatch, tmp_path):
     folder = _story_dir()
     stage_file = folder / "stage.json"
     godot, ffmpeg = find_godot(), find_ffmpeg()
     landscape = OUT / "landscape.mp4"
     portrait = OUT / "portrait.mp4"
+    baseline = tmp_path / "single-chunk.mp4"
+    story.render(stage_file, baseline, "landscape", godot, ffmpeg, None)
+    monkeypatch.setattr(story, "V2_CHUNK_SECONDS", 1)
     story.render(stage_file, landscape, "landscape", godot, ffmpeg, OUT / "landscape.qc.json")
     story.render(stage_file, portrait, "portrait", godot, ffmpeg, OUT / "portrait.qc.json")
     land = json.loads((OUT / "landscape.qc.json").read_text(encoding="utf-8"))
     port = json.loads((OUT / "portrait.qc.json").read_text(encoding="utf-8"))
     assert (land["width"], land["height"], land["frames"]) == (1280, 720, TOTAL)
     assert (port["width"], port["height"], port["frames"]) == (1080, 1920, TOTAL)
+    assert land["render_chunks"] == port["render_chunks"] == 3
+    checksums = [
+        subprocess.check_output([ffmpeg, "-v", "error", "-i", str(video), "-map", "0:v:0", "-map", "0:a:0",
+                                 "-f", "streamhash", "-hash", "sha256", "-"])
+        for video in (baseline, landscape)
+    ]
+    assert checksums[0] == checksums[1]
     assert "那天晚上很冷" in landscape.with_suffix(".zh.srt").read_text(encoding="utf-8")
     _assert_video(landscape, 1280, 720, 4)
     _assert_video(portrait, 1080, 1920, 6)
+
+
+def _stand(actor_id: str, x: int, y: int, start: int, end: int, scale=None, on_actor: bool = False) -> dict:
+    track = {
+        "start_frame": start, "end_frame": end, "action": "idle", "facing": 1,
+        "from": [x, y], "to": [x, y],
+    }
+    actor = {"id": actor_id, "tracks": [track]}
+    if scale is not None:
+        if on_actor:
+            actor["scale"] = scale
+        else:
+            track["scale"] = scale
+    return actor
+
+
+def _opaque_bounds(image: Image.Image) -> tuple[int, int, int, int]:
+    pixels = image.load()
+    xs = []
+    ys = []
+    for y in range(image.height):
+        for x in range(image.width):
+            if pixels[x, y][3]:
+                xs.append(x)
+                ys.append(y)
+    return min(xs), max(xs), min(ys), max(ys)
+
+
+def _body_rows(frame: Image.Image, x0: int, x1: int, ignore: set[tuple[int, int, int]]) -> tuple[int, int]:
+    pixels = frame.load()
+    rows = []
+    for y in range(frame.height):
+        for x in range(x0, x1):
+            color = pixels[x, y][:3]
+            if color == (20, 24, 40) or color in ignore:
+                continue
+            rows.append(y)
+            break
+    assert rows, f"no character pixels in x {x0}-{x1}"
+    return min(rows), max(rows)
+
+
+def test_godot_scale_half_keeps_feet_on_the_ground(tmp_path):
+    """One 3-frame Godot render: half-size actor, seat offset, and a 640-wide master."""
+    root = tmp_path / "story"
+    library = root / "library"
+    character_dir = library / "characters" / "scale_actor"
+    character = {
+        "schema_version": 1, "char_id": "scale_actor", "cell": [72, 96],
+        "foot": [36, 95], "shadow_w": 0,
+        "actions": {"idle": {"row": 0, "frames": 1, "fps": 1, "loop": False}},
+    }
+    _write_json(character_dir / "character.json", character)
+    sheet = Image.new("RGBA", (72, 96))
+    _fill(sheet, (27, 6, 46, 32), (202, 158, 114, 255))
+    _fill(sheet, (22, 31, 51, 68), (53, 100, 130, 255))
+    _fill(sheet, (33, 68, 41, 96), (90, 59, 40, 255))
+    sheet.save(character_dir / "sheet.png")
+    (library / "fonts").mkdir(parents=True)
+    shutil.copyfile(FONT, library / "fonts" / "default.ttf")
+
+    bg = (20, 24, 40)
+    yard = library / "scenes" / "yard"
+    yard.mkdir(parents=True)
+    Image.new("RGB", (320, 320), bg).save(yard / "bg.png")
+    _write_json(yard / "scene.json", {
+        "scene_id": "yard", "size": [320, 320],
+        "light": {"shadow": "#00000000", "actor_tint": "#ffffff"},
+    })
+    field = library / "scenes" / "field"
+    field.mkdir(parents=True)
+    wide = Image.new("RGB", (640, 320), bg)
+    wide.putpixel((10, 100), (0, 255, 0))
+    wide.putpixel((200, 100), (0, 0, 255))
+    wide.putpixel((400, 100), (255, 0, 0))
+    wide.save(field / "bg.png")
+    _write_json(field / "scene.json", {
+        "scene_id": "field", "size": [640, 320],
+        "light": {"shadow": "#00000000", "actor_tint": "#ffffff"},
+    })
+
+    def _token(prop_id: str, seat=None) -> None:
+        folder = library / "props" / prop_id
+        payload = {
+            "schema_version": 1, "prop_id": prop_id, "cell": [8, 8], "foot": [4, 7], "shadow_w": 0,
+            "states": {"default": {"row": 0, "frames": 1, "fps": 1, "loop": False}},
+        }
+        if seat is not None:
+            payload["seat"] = seat
+        _write_json(folder / "prop.json", payload)
+        Image.new("RGBA", (8, 8), (0, 255, 0, 255)).save(folder / "sheet.png")
+
+    _token("token")
+    _token("bike", {"x": 8, "y": 20})
+    _token("cart")
+
+    width, height = character["cell"]
+    foot_x, foot_y = character["foot"]
+    cell = sheet.crop((0, 0, width, height))
+    foot_color = cell.getpixel((foot_x, foot_y))[:3]
+    full_bounds = _opaque_bounds(cell)
+    half = Image.new("RGBA", (width // 2, height // 2))
+    half_pixels = half.load()
+    for y in range(half.height):
+        for x in range(half.width):
+            half_pixels[x, y] = cell.getpixel((x * 2, y * 2))
+    half_foot_color = half.getpixel((foot_x // 2, foot_y // 2))[:3]
+    half_bounds = _opaque_bounds(half)
+    full_height = full_bounds[3] - full_bounds[2] + 1
+    half_height = half_bounds[3] - half_bounds[2] + 1
+    assert half_height * 2 == full_height
+
+    def _camera(x: int, y: int, zoom: int = 1) -> dict:
+        return {
+            "landscape": {"zoom": zoom, "x": x, "y": y},
+            "portrait": {"zoom": 1, "x": 70, "y": 0},
+        }
+
+    stage = {
+        "renderer": "godot_pixel", "schema_version": 2, "fps": 24, "total_frames": 3,
+        "library": "library",
+        "cast": {name: {"char_id": "scale_actor"} for name in ("full", "half", "rider", "plain")},
+        "props": {
+            "box": {"prop_id": "token"}, "gem": {"prop_id": "token"},
+            "bike": {"prop_id": "bike"}, "cart": {"prop_id": "cart"},
+        },
+        "shots": [
+            {
+                "id": "S001", "start_frame": 0, "end_frame": 1, "scene_id": "yard",
+                "camera": _camera(0, 80),
+                "actors": [
+                    _stand("full", 72, 222, 0, 1),
+                    _stand("half", 160, 222, 0, 1, scale=2),
+                ],
+                "props": [
+                    {"id": "box", "holder": "full", "state": "default"},
+                    {"id": "gem", "holder": "half", "state": "default"},
+                ],
+                "events": [],
+            },
+            {
+                "id": "S002", "start_frame": 1, "end_frame": 2, "scene_id": "yard",
+                "camera": _camera(0, 80),
+                "actors": [
+                    _stand("rider", 100, 222, 1, 2, scale=2, on_actor=True),
+                    _stand("plain", 230, 222, 1, 2),
+                ],
+                "props": [
+                    {"id": "bike", "at": [100, 222], "state": "default"},
+                    {"id": "cart", "at": [230, 222], "state": "default"},
+                ],
+                "events": [
+                    {"frame": 1, "op": "vehicle_mount", "prop": "bike", "actor": "rider"},
+                    {"frame": 1, "op": "vehicle_mount", "prop": "cart", "actor": "plain"},
+                ],
+            },
+            {
+                "id": "S003", "start_frame": 2, "end_frame": 3, "scene_id": "field",
+                "camera": _camera(200, 40),
+                "actors": [], "props": [], "events": [],
+            },
+        ],
+        "captions": [], "audio_tracks": [],
+    }
+    story.validate_stage_v2(stage, root)
+    stage_file = root / "stage.json"
+    _write_json(stage_file, stage)
+
+    work = tmp_path / "player"
+    work.mkdir()
+    story.make_project_v2(work, 320, 180)
+    (work / "runtime.txt").write_text(stage_file.resolve().as_posix(), encoding="utf-8")
+    command = [
+        find_godot(), "--path", str(work), "--audio-driver", "Dummy",
+        "--write-movie", str(work / "frame.png"), "--fixed-fps", "24", "--quit-after", "3",
+    ]
+    if sys.platform == "win32":
+        command += ["--rendering-driver", "opengl3_angle"]
+    command += ["--", "landscape", stage_file.resolve().as_posix()]
+    result = subprocess.run(command, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+    output = (result.stdout or "") + "\n" + (result.stderr or "")
+    assert result.returncode == 0 and "SCRIPT ERROR" not in output, output
+    frames = sorted(path for path in work.glob("frame*.png") if path.stem != "frame")
+    assert len(frames) == 3, output
+    scale_frame, seat_frame, wide_frame = [Image.open(path).convert("RGB") for path in frames]
+    assert scale_frame.size == (320, 180)
+
+    full_top, full_bottom = _body_rows(scale_frame, 40, 120, {(0, 255, 0)})
+    half_top, half_bottom = _body_rows(scale_frame, 130, 210, {(0, 255, 0)})
+    assert (full_bottom, full_bottom - full_top + 1) == (142, full_height)
+    assert (half_bottom, half_bottom - half_top + 1) == (142, half_height)
+    assert scale_frame.getpixel((72, 142))[:3] == foot_color
+    assert scale_frame.getpixel((160, 142))[:3] == half_foot_color
+    pixels = scale_frame.load()
+    green = [0, 0]
+    for y in range(scale_frame.height):
+        for x in range(scale_frame.width):
+            if pixels[x, y][:3] == (0, 255, 0):
+                green[0 if x < 120 else 1] += 1
+    assert green == [64, 16]
+
+    rider_top, rider_bottom = _body_rows(seat_frame, 80, 150, {(0, 255, 0)})
+    plain_top, plain_bottom = _body_rows(seat_frame, 190, 270, {(0, 255, 0)})
+    assert (rider_bottom, rider_bottom - rider_top + 1) == (122, half_height)
+    assert (plain_bottom, plain_bottom - plain_top + 1) == (132, full_height)
+    assert seat_frame.getpixel((108, 122))[:3] == half_foot_color
+    assert seat_frame.getpixel((230, 132))[:3] == foot_color
+
+    assert wide_frame.getpixel((200, 60))[:3] == (255, 0, 0)
+    assert wide_frame.getpixel((0, 60))[:3] == (0, 0, 255)
+    assert wide_frame.getpixel((10, 60))[:3] == bg

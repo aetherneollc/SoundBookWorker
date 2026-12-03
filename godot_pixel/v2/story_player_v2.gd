@@ -22,6 +22,7 @@ var scenes := {}
 var characters := {}
 var props := {}
 var tint_cache := {}
+var prop_centers := {}
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -51,6 +52,8 @@ func _ready() -> void:
 		return
 	stage = parsed
 	total_frames = maxi(1, int(stage.get("total_frames", 1)))
+	if args.size() >= 3:
+		frame = clampi(int(args[2]), 0, total_frames - 1) - 1
 	library = stage_dir.path_join(str(stage.get("library", "pixel_library"))).replace("\\", "/")
 	_load_font(library.path_join("fonts/default.ttf").replace("\\", "/"))
 	master = Image.create_empty(MASTER, MASTER, false, Image.FORMAT_RGBA8)
@@ -73,6 +76,7 @@ func _draw() -> void:
 	var prop_items := _prop_runtime(shot, frame)
 	var states := _scene_runtime(shot, frame)
 	var scene: Dictionary = _prepare_scene(str(shot.get("scene_id", "")))
+	prop_centers.clear()
 	_paint_world(scene, states, actors, prop_items)
 	var cam := _camera(shot, actors)
 	_paint_effects(scene, shot, frame, cam)
@@ -155,7 +159,9 @@ func _sample_track(actor: Dictionary, index: int) -> Dictionary:
 		"y": roundi(lerpf(float(origin[1]), float(dest[1]), t)),
 		"action": str(track.get("action", "idle")),
 		"facing": int(track.get("facing", 1)),
+		"dir": str(track.get("dir", "front")),
 		"start": start,
+		"scale": _scale_of(track, actor),
 	}
 
 func _prop_runtime(shot: Dictionary, index: int) -> Array:
@@ -171,6 +177,7 @@ func _prop_runtime(shot: Dictionary, index: int) -> Array:
 			"id": str(raw.id),
 			"holder": holder,
 			"at": at,
+			"mounted": bool(raw.get("mount", false)),
 			"state": str(raw.get("state", "default")),
 			"state_frame": int(shot.get("start_frame", 0)),
 		})
@@ -189,6 +196,17 @@ func _prop_runtime(shot: Dictionary, index: int) -> Array:
 					item.at = null
 			"prop_place":
 				if item != null:
+					item.holder = ""
+					item.mounted = false
+					item.at = ev.get("at", item.at)
+			"vehicle_mount":
+				if item != null:
+					item.holder = str(ev.get("actor", ""))
+					item.at = null
+					item.mounted = true
+			"vehicle_dismount":
+				if item != null:
+					item.mounted = false
 					item.holder = ""
 					item.at = ev.get("at", item.at)
 			"prop_state":
@@ -256,6 +274,7 @@ func _prepare_scene(scene_id: String) -> Dictionary:
 		"fg": fg,
 		"occluders": occluders,
 		"layers": layers,
+		"master_size": _scene_master_size(data, bg),
 		"shadow": _parse_color(str(data.get("light", {}).get("shadow", "#00000066")), Color8(0, 0, 0, 102)),
 		"tint": _parse_color(str(data.get("light", {}).get("actor_tint", "#ffffff")), Color8(255, 255, 255, 255)),
 	}
@@ -275,15 +294,21 @@ func _prepare_character(char_id: String) -> Dictionary:
 	var frames := {}
 	for action_name in actions:
 		var spec: Dictionary = actions[action_name]
-		var row := int(spec.get("row", 0))
-		var count := maxi(1, int(spec.get("frames", 1)))
-		var cells: Array = []
-		for col in count:
-			var base := _cell(sheet, Rect2i(col * cell.x, row * cell.y, cell.x, cell.y))
-			var flipped := base.duplicate()
-			flipped.flip_x()
-			cells.append({"image": base, "flip": flipped})
-		frames[str(action_name)] = cells
+		var directions: Dictionary = spec.get("directions", {})
+		var by_dir := {}
+		for dir_name in ["front", "side", "back"]:
+			var row := int(spec.get("row", 0))
+			if directions.has(dir_name) and directions[dir_name] is Dictionary:
+				row = int(directions[dir_name].get("row", row))
+			var count := maxi(1, int(spec.get("frames", 1)))
+			var cells: Array = []
+			for col in count:
+				var base := _cell(sheet, Rect2i(col * cell.x, row * cell.y, cell.x, cell.y))
+				var flipped := base.duplicate()
+				flipped.flip_x()
+				cells.append({"image": base, "flip": flipped})
+			by_dir[dir_name] = cells
+		frames[str(action_name)] = by_dir
 	var packed := {
 		"id": char_id,
 		"cell": cell,
@@ -315,10 +340,16 @@ func _prepare_prop(prop_id: String) -> Dictionary:
 		for col in count:
 			cells.append(_cell(sheet, Rect2i(col * cell.x, row * cell.y, cell.x, cell.y)))
 		frames[str(state_name)] = cells
+	var seat = null
+	var raw_seat = data.get("seat", null)
+	if raw_seat is Dictionary and raw_seat.has("x") and raw_seat.has("y"):
+		seat = Vector2i(int(raw_seat.x), int(raw_seat.y))
 	var packed := {
 		"id": prop_id,
 		"cell": cell,
 		"foot": foot,
+		"seat": seat,
+		"seat_space": str(data.get("seat_space", "")),
 		"shadow_w": int(data.get("shadow_w", 0)),
 		"states": states,
 		"frames": frames,
@@ -346,10 +377,90 @@ func _prop_id(instance_id: String) -> String:
 		return str(table[instance_id].get("prop_id", ""))
 	return ""
 
+func _scale_of(track: Dictionary, actor: Dictionary) -> int:
+	var scale := 0
+	if track.get("scale") != null:
+		scale = int(track.get("scale"))
+	elif actor.get("scale") != null:
+		scale = int(actor.get("scale"))
+	if scale == 2:
+		return 2
+	return 1
+
+
+func _scene_master_size(data: Dictionary, bg: Image) -> Vector2i:
+	var size = data.get("size", null)
+	if size is Array and size.size() >= 2:
+		var w := int(size[0])
+		var h := int(size[1])
+		if w > 0 and h > 0:
+			return Vector2i(w, h)
+	return Vector2i(maxi(1, bg.get_width()), maxi(1, bg.get_height()))
+
+
+func _ensure_master(scene: Dictionary) -> void:
+	var size: Vector2i = scene.master_size
+	if master.get_width() == size.x and master.get_height() == size.y:
+		return
+	master = Image.create_empty(size.x, size.y, false, Image.FORMAT_RGBA8)
+
+
+func _blit_cover(src: Image) -> void:
+	var w := mini(src.get_width(), master.get_width())
+	var h := mini(src.get_height(), master.get_height())
+	if w > 0 and h > 0:
+		master.blit_rect(src, Rect2i(0, 0, w, h), Vector2i.ZERO)
+
+
+func _blend_cover(src: Image) -> void:
+	var w := mini(src.get_width(), master.get_width())
+	var h := mini(src.get_height(), master.get_height())
+	if w > 0 and h > 0:
+		master.blend_rect(src, Rect2i(0, 0, w, h), Vector2i.ZERO)
+
+
+func _nearest_half(image: Image) -> Image:
+	var src := image
+	if src.get_format() != Image.FORMAT_RGBA8:
+		src = src.duplicate()
+		src.convert(Image.FORMAT_RGBA8)
+	var sw := src.get_width()
+	var sh := src.get_height()
+	var dw := maxi(1, int(sw / 2.0))
+	var dh := maxi(1, int(sh / 2.0))
+	var raw := src.get_data()
+	var out := PackedByteArray()
+	out.resize(dw * dh * 4)
+	var src_stride := sw * 4
+	for y in dh:
+		var src_row := mini(y * 2, sh - 1) * src_stride
+		var dst_row := y * dw * 4
+		for x in dw:
+			var sx := mini(x * 2, sw - 1)
+			var si := src_row + sx * 4
+			var di := dst_row + x * 4
+			out[di] = raw[si]
+			out[di + 1] = raw[si + 1]
+			out[di + 2] = raw[si + 2]
+			out[di + 3] = raw[si + 3]
+	return Image.create_from_data(dw, dh, false, Image.FORMAT_RGBA8, out)
+
+
+func _rider_feet(prop: Dictionary, x: int, y: int, flip: bool) -> Vector2i:
+	var seat = prop.get("seat", null)
+	if typeof(seat) == TYPE_VECTOR2I:
+		var sx := int(seat.x)
+		if flip:
+			sx = -sx
+		return Vector2i(x + sx, y - int(seat.y))
+	return Vector2i(x, y - 10)
+
+
 func _paint_world(scene: Dictionary, states: Dictionary, actors: Dictionary, prop_items: Array) -> void:
+	_ensure_master(scene)
 	master.fill(Color8(12, 14, 22, 255))
 	var bg: Image = scene.bg
-	master.blit_rect(bg, Rect2i(0, 0, bg.get_width(), bg.get_height()), Vector2i.ZERO)
+	_blit_cover(bg)
 	var layers: Dictionary = scene.layers
 	for target in states:
 		if not layers.has(target):
@@ -398,13 +509,14 @@ func _paint_world(scene: Dictionary, states: Dictionary, actors: Dictionary, pro
 		if kind == "actor":
 			_draw_actor(scene, actors[str(entry.id)], str(entry.id), prop_items)
 		elif kind == "prop":
+			if bool(entry.item.get("mounted", false)):
+				continue
 			_draw_ground_prop(scene, entry)
 		elif kind == "occluder":
 			var occ_image: Image = entry.occ.image
 			master.blend_rect(occ_image, Rect2i(0, 0, occ_image.get_width(), occ_image.get_height()), Vector2i(int(entry.occ.x), int(entry.occ.y)))
 	if scene.fg != null:
-		var fg: Image = scene.fg
-		master.blend_rect(fg, Rect2i(0, 0, fg.get_width(), fg.get_height()), Vector2i.ZERO)
+		_blend_cover(scene.fg)
 
 func _ysort(a, b) -> bool:
 	if int(a.y) != int(b.y):
@@ -431,26 +543,65 @@ func _draw_actor(scene: Dictionary, sample: Dictionary, actor_id: String, prop_i
 		return
 	var actor := _prepare_character(char_id)
 	var action := _resolve_action(actor, str(sample.action))
+	var dir_name := str(sample.get("dir", "front"))
+	if dir_name != "front" and dir_name != "side" and dir_name != "back":
+		dir_name = "front"
+	var divisor := int(sample.get("scale", 1))
+	if divisor != 2:
+		divisor = 1
+	var riding := false
+	var planted := Vector2i(int(sample.x), int(sample.y))
+	var saddle: bool = false
+	for item in prop_items:
+		if bool(item.get("mounted", false)) and str(item.holder) == actor_id:
+			riding = true
+			var mount := _draw_mount(scene, item, int(sample.x), int(sample.y), dir_name, int(sample.facing))
+			planted = mount.point
+			saddle = mount.saddle
+			break
+	if riding and actor.frames.has("ride"):
+		action = "ride"
 	var spec: Dictionary = actor.actions.get(action, {})
 	var local := maxi(0, frame - int(sample.start))
 	var index := _anim_index(local, spec)
 	var facing := int(sample.facing)
 	if facing == 0:
 		facing = 1
-	var image := _actor_image(actor, action, index, facing, scene.tint)
+	var directions: Dictionary = spec.get("directions", {})
+	var flip_side := facing < 0 and (dir_name == "side" or directions.is_empty())
+	var image := _actor_image(actor, action, index, dir_name, flip_side, scene.tint)
 	var foot: Vector2i = actor.foot
 	var cell: Vector2i = actor.cell
-	var anchor_x := foot.x if facing > 0 else cell.x - foot.x
-	var top := Vector2i(int(sample.x) - anchor_x, int(sample.y) - foot.y)
-	if int(actor.shadow_w) > 0:
-		_shadow(int(sample.x), int(sample.y), int(actor.shadow_w), scene.shadow)
+	var anchor_x := foot.x if not flip_side else cell.x - 1 - foot.x
+	var anchor_y := foot.y
+	if divisor == 2:
+		image = _nearest_half(image)
+		anchor_x = int(anchor_x / 2.0)
+		anchor_y = int(anchor_y / 2.0)
+	var view: Dictionary = directions.get(dir_name, {})
+	var saddles: Array = view.get("saddle", [])
+	if saddle and not saddles.is_empty():
+		var contact: Array = saddles[mini(index, saddles.size() - 1)]
+		var contact_x := int(contact[0])
+		if flip_side:
+			contact_x = cell.x - 1 - contact_x
+		anchor_x = floori(float(contact_x) / divisor)
+		anchor_y = floori(float(contact[1]) / divisor)
+	var top := planted - Vector2i(anchor_x, anchor_y)
+	var shadow_w := int(actor.shadow_w)
+	if divisor == 2:
+		shadow_w = int(shadow_w / 2.0)
+	if shadow_w > 0 and not riding:
+		_shadow(int(sample.x), int(sample.y), shadow_w, scene.shadow)
 	master.blend_rect(image, Rect2i(0, 0, image.get_width(), image.get_height()), top)
-	var hand := _hand_point(spec, index, cell.x, facing)
+	var hand := _hand_point(spec, dir_name, index, cell.x, flip_side)
+	if divisor == 2:
+		hand = Vector2i(int(hand.x / 2.0), int(hand.y / 2.0))
 	var hand_world := top + hand
 	for item in prop_items:
-		if str(item.holder) != actor_id:
+		if str(item.holder) != actor_id or bool(item.get("mounted", false)):
 			continue
-		_draw_held_prop(item, hand_world)
+		_draw_held_prop(item, hand_world, divisor)
 
 func _resolve_action(actor: Dictionary, action: String) -> String:
 	if actor.frames.has(action):
@@ -468,13 +619,39 @@ func _anim_index(local: int, spec: Dictionary) -> int:
 		return posmod(tick, count)
 	return mini(tick, count - 1)
 
-func _actor_image(actor: Dictionary, action: String, index: int, facing: int, tint: Color) -> Image:
-	var cells: Array = actor.frames[action]
+func _draw_mount(scene: Dictionary, item: Dictionary, x: int, y: int, dir_name: String, facing: int) -> Dictionary:
+	var prop_id := _prop_id(str(item.id))
+	if prop_id == "":
+		return {"point": Vector2i(x, y - 10), "saddle": false}
+	var prop := _prepare_prop(prop_id)
+	var state := dir_name if prop.frames.has(dir_name) else "default"
+	var image := _prop_image(prop, state, int(item.get("state_frame", 0)))
+	var foot: Vector2i = prop.foot
+	var cell: Vector2i = prop.cell
+	var flip := dir_name == "side" and facing < 0
+	if flip:
+		image = image.duplicate()
+		image.flip_x()
+	var anchor_x := cell.x - 1 - foot.x if flip else foot.x
+	if int(prop.shadow_w) > 0:
+		_shadow(x, y, int(prop.shadow_w), scene.shadow)
+	master.blend_rect(image, Rect2i(0, 0, image.get_width(), image.get_height()), Vector2i(x - anchor_x, y - foot.y))
+	if str(prop.seat_space) == "cell" and prop.seat is Vector2i:
+		var seat: Vector2i = prop.seat
+		var seat_x := seat.x if dir_name == "side" else foot.x
+		if flip:
+			seat_x = cell.x - 1 - seat_x
+		return {"point": Vector2i(x - anchor_x + seat_x, y - seat.y), "saddle": true}
+	return {"point": _rider_feet(prop, x, y, flip), "saddle": false}
+
+func _actor_image(actor: Dictionary, action: String, index: int, dir_name: String, flip_side: bool, tint: Color) -> Image:
+	var table: Dictionary = actor.frames[action]
+	var cells: Array = table[dir_name] if table.has(dir_name) else table["front"]
 	var idx := clampi(index, 0, cells.size() - 1)
-	var base: Image = cells[idx].flip if facing < 0 else cells[idx].image
+	var base: Image = cells[idx].flip if flip_side else cells[idx].image
 	if tint.r8 == 255 and tint.g8 == 255 and tint.b8 == 255:
 		return base
-	var key := "%s|%s|%d|%d|%d%d%d" % [actor.id, action, idx, facing, tint.r8, tint.g8, tint.b8]
+	var key := "%s|%s|%s|%d|%d|%d%d%d" % [actor.id, action, dir_name, idx, int(flip_side), tint.r8, tint.g8, tint.b8]
 	if tint_cache.has(key):
 		return tint_cache[key]
 	var tinted: Image = base.duplicate()
@@ -487,27 +664,33 @@ func _actor_image(actor: Dictionary, action: String, index: int, facing: int, ti
 	tint_cache[key] = tinted
 	return tinted
 
-func _hand_point(spec: Dictionary, index: int, cell_w: int, facing: int) -> Vector2i:
+func _hand_point(spec: Dictionary, dir_name: String, index: int, cell_w: int, flipped: bool) -> Vector2i:
 	var hx := DEFAULT_HAND.x
 	var hy := DEFAULT_HAND.y
-	var hands = spec.get("hand", null)
+	var directions: Dictionary = spec.get("directions", {})
+	var view: Dictionary = directions.get(dir_name, {})
+	var hands = view.get("hand", spec.get("hand"))
 	if hands is Array and hands.size() > 0:
 		var pair = hands[mini(index, hands.size() - 1)]
 		if pair is Array and pair.size() >= 2:
 			hx = int(pair[0])
 			hy = int(pair[1])
-	if facing < 0:
-		hx = cell_w - hx
+	if flipped:
+		hx = cell_w - 1 - hx
 	return Vector2i(hx, hy)
 
-func _draw_held_prop(item: Dictionary, hand_world: Vector2i) -> void:
+func _draw_held_prop(item: Dictionary, hand_world: Vector2i, divisor: int) -> void:
 	var prop_id := _prop_id(str(item.id))
 	if prop_id == "":
 		return
 	var prop := _prepare_prop(prop_id)
 	var image := _prop_image(prop, str(item.state), int(item.state_frame))
 	var foot := prop.foot as Vector2i
+	if divisor == 2:
+		image = _nearest_half(image)
+		foot = Vector2i(int(foot.x / 2.0), int(foot.y / 2.0))
 	var top := hand_world - foot
+	prop_centers[str(item.id)] = top + image.get_size() / 2
 	master.blend_rect(image, Rect2i(0, 0, image.get_width(), image.get_height()), top)
 
 func _draw_ground_prop(scene: Dictionary, entry: Dictionary) -> void:
@@ -519,6 +702,8 @@ func _draw_ground_prop(scene: Dictionary, entry: Dictionary) -> void:
 	var image := _prop_image(prop, str(item.get("state", "default")), int(item.get("state_frame", 0)))
 	var foot: Vector2i = prop.foot
 	var top := Vector2i(int(entry.x) - foot.x, int(entry.y) - foot.y)
+	if item.has("id") and str(item.id) != "":
+		prop_centers[str(item.id)] = top + image.get_size() / 2
 	if int(prop.shadow_w) > 0:
 		_shadow(int(entry.x), int(entry.y), int(prop.shadow_w), scene.shadow)
 	master.blend_rect(image, Rect2i(0, 0, image.get_width(), image.get_height()), top)
@@ -568,21 +753,33 @@ func _camera(shot: Dictionary, actors: Dictionary) -> Dictionary:
 	var cameras: Dictionary = shot.get("camera", {})
 	var spec: Dictionary = cameras.get(aspect, {})
 	var zoom := int(spec.get("zoom", 1))
-	if zoom != 2:
+	if zoom != 2 and zoom != 4:
 		zoom = 1
 	var win_w := int(float(view_w) / float(zoom))
 	var win_h := int(float(view_h) / float(zoom))
 	var x := int(spec.get("x", 0))
 	var y := int(spec.get("y", 0))
-	if spec.has("follow") and spec.follow != null and actors.has(str(spec.follow)):
-		x = roundi(float(actors[str(spec.follow)].x) - float(win_w) / 2.0)
-	x = clampi(x, 0, MASTER - win_w)
-	y = clampi(y, 0, MASTER - win_h)
+	var prop_id := str(spec.get("prop_focus", ""))
+	if prop_centers.has(prop_id):
+		var center: Vector2i = prop_centers[prop_id]
+		var offset: Array = spec.get("focus_offset", [0, 0])
+		x = center.x - (win_w >> 1) + int(offset[0])
+		y = center.y - (win_h >> 1) + int(offset[1])
+	elif spec.has("follow") and actors.has(str(spec.follow)):
+		var actor: Dictionary = actors[str(spec.follow)]
+		if spec.has("follow_from"):
+			var origin: Array = spec.follow_from
+			x += int(actor.x) - int(origin[0])
+			y += int(actor.y) - int(origin[1])
+		else:
+			x = roundi(float(actor.x) - float(win_w) / 2.0)
+	x = clampi(x, 0, maxi(0, master.get_width() - win_w))
+	y = clampi(y, 0, maxi(0, master.get_height() - win_h))
 	return {"x": x, "y": y, "w": win_w, "h": win_h, "zoom": zoom}
 
 func _present(cam: Dictionary) -> void:
 	var region := master.get_region(Rect2i(int(cam.x), int(cam.y), int(cam.w), int(cam.h)))
-	if int(cam.zoom) == 2:
+	if int(cam.zoom) > 1:
 		region.resize(view_w, view_h, Image.INTERPOLATE_NEAREST)
 	if world_tex == null:
 		world_tex = ImageTexture.create_from_image(region)
@@ -623,10 +820,12 @@ func _rect_from(value, fallback: Rect2i) -> Rect2i:
 	return fallback
 
 func _clamp_rect(rect: Rect2i) -> Rect2i:
-	var x0 := clampi(rect.position.x, 0, MASTER)
-	var y0 := clampi(rect.position.y, 0, MASTER)
-	var x1 := clampi(rect.position.x + rect.size.x, 0, MASTER)
-	var y1 := clampi(rect.position.y + rect.size.y, 0, MASTER)
+	var mw := master.get_width()
+	var mh := master.get_height()
+	var x0 := clampi(rect.position.x, 0, mw)
+	var y0 := clampi(rect.position.y, 0, mh)
+	var x1 := clampi(rect.position.x + rect.size.x, 0, mw)
+	var y1 := clampi(rect.position.y + rect.size.y, 0, mh)
 	return Rect2i(x0, y0, maxi(0, x1 - x0), maxi(0, y1 - y0))
 
 func _draw_effect(kind: String, rect: Rect2i, index: int, period) -> void:
@@ -656,7 +855,7 @@ func _mix(n: int) -> int:
 	return x
 
 func _plot(x: int, y: int, color: Color) -> void:
-	if x < 0 or y < 0 or x >= MASTER or y >= MASTER:
+	if x < 0 or y < 0 or x >= master.get_width() or y >= master.get_height():
 		return
 	master.set_pixel(x, y, color)
 
@@ -774,7 +973,7 @@ func _shift_rect(rect: Rect2i, add_r: int, add_g: int, add_b: int) -> void:
 	var y0 := rect.position.y
 	for y in range(y0, y0 + rect.size.y):
 		for x in range(x0, x0 + rect.size.x):
-			if x < 0 or y < 0 or x >= MASTER or y >= MASTER:
+			if x < 0 or y < 0 or x >= master.get_width() or y >= master.get_height():
 				continue
 			var color := master.get_pixel(x, y)
 			if color.a8 < 128:

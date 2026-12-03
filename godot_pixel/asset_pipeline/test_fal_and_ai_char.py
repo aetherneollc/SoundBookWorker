@@ -316,4 +316,4 @@ def test_route_b_gen_character_qc(tmp_path):
     assert report["metrics"]["foot_drift_px"] == 0
     assert report["metrics"]["off_palette"] == 0
     assert report["metrics"]["semi_transparent"] == 0
-    assert 52 <= report["metrics"]["measured_height_px"] <= 56
+    assert 88 <= report["metrics"]["measured_height_px"] <= 92
