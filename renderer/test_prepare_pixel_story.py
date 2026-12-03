@@ -441,6 +441,68 @@ class V2CompilerTests(unittest.TestCase):
         self.assertLessEqual(close_l["x"] + 160, 320)
         self.assertLessEqual(close_p["y"] + 160, 320)
 
+    def test_directed_camera_preserves_cast_and_composes_each_aspect(self):
+        doc = _base_doc()
+        doc["shots"] = [_shot(
+            camera={
+                "landscape": {"framing": "medium", "focus": "lin", "motion": "locked", "lead": 0.2},
+                "portrait": {"framing": "insert", "focus": "prop:box", "lift": 0.125},
+            },
+            actors=[
+                _idle_actor("lin", **{"from": {"x": 160, "lane": "far"}}),
+                _idle_actor("boss", **{"from": {"x": 240, "lane": "far"}}),
+            ],
+        )]
+        stage, _ = self.compile(doc)
+        shot = stage["shots"][0]
+        self.assertEqual([actor["id"] for actor in shot["actors"]], ["lin", "boss"])
+        self.assertEqual(shot["camera"]["landscape"]["zoom"], 2)
+        self.assertEqual(shot["camera"]["landscape"]["x"], 48)
+        self.assertNotIn("follow", shot["camera"]["landscape"])
+        self.assertEqual(shot["camera"]["portrait"]["zoom"], 4)
+        self.assertEqual(shot["camera"]["portrait"]["prop_focus"], "box")
+        self.assertEqual(shot["camera"]["portrait"]["focus_offset"], [0, -10])
+        doc["shots"][0]["pixel"]["camera"]["portrait"]["focus"] = "prop:missing"
+        with self.assertRaisesRegex(ValueError, "missing"):
+            self.compile(doc)
+
+    def test_scale_defaults_to_one_and_is_copied_onto_tracks(self):
+        doc = _base_doc()
+        doc["shots"] = [_shot(duration=4, actors=[
+            {
+                "id": "lin", "scale": 2, "facing": 1, "action": "walk", "then": "idle",
+                "from": {"x": 40, "lane": "near"}, "to": {"x": 120, "lane": "near"},
+            },
+            _idle_actor("boss", **{"from": {"x": 200, "lane": "far"}}),
+        ])]
+        stage, _ = self.compile(doc)
+        tracks = stage["shots"][0]["actors"][0]["tracks"]
+        self.assertEqual(len(tracks), 2)
+        self.assertTrue(all(track["scale"] == 2 for track in tracks))
+        boss = next(actor for actor in stage["shots"][0]["actors"] if actor["id"] == "boss")
+        self.assertEqual(boss["tracks"][0]["scale"], 1)
+        actor = doc["shots"][0]["pixel"]["actors"][0]
+        for bad in (0, 3, True, 2.0):
+            actor["scale"] = bad
+            with self.assertRaisesRegex(ValueError, "scale"):
+                self.compile(doc)
+
+    def test_wide_master_clamps_camera_inside_scene(self):
+        _write_scene(self.library, "field", {"size": [640, 320], "walk_x": [16, 620]})
+        doc = _base_doc()
+        doc["shots"] = [_shot(
+            scene_id="field",
+            focus="lin",
+            camera={"landscape": "close", "portrait": "wide"},
+            actors=[_idle_actor("lin", **{"from": {"x": 500, "lane": "far"}})],
+        )]
+        stage, _ = self.compile(doc)
+        camera = stage["shots"][0]["camera"]
+        self.assertEqual(camera["landscape"], {"zoom": 2, "x": 420, "y": 129})
+        self.assertEqual(camera["portrait"], {"zoom": 1, "x": 410, "y": 0})
+        self.assertLessEqual(camera["landscape"]["x"] + 160, 640)
+        self.assertLessEqual(camera["portrait"]["x"] + 180, 640)
+
     def test_prop_errors_include_shot_index(self):
         doc = _base_doc()
         doc["pixel_props"] = [{"id": "box", "prop_id": "cardboard_box", "holder": "lin"}]
@@ -513,6 +575,56 @@ class V2CompilerTests(unittest.TestCase):
         self.assertEqual(stage["audio_tracks"][0]["fade_out"], 2.5)
         self.assertEqual(stage["captions"][0]["text"], "那天晚上很冷。")
         self.assertEqual(stage["captions"][0]["end_frame"], 36)
+
+    def test_foley_starts_on_the_authored_frame_in_the_second_shot(self):
+        import wave
+
+        doc = _base_doc()
+        doc["shots"] = [_shot(duration=1.25), _shot(duration=2, sound=[
+            {"at": .25, "cue": "recorder_button"}
+        ])]
+        stage, _ = self.compile(doc)
+        self.assertEqual(len(stage["audio_tracks"]), 1)
+        track = stage["audio_tracks"][0]
+        self.assertEqual(track["start_ms"], 0)
+        with wave.open(str(self.root / track["file"]), "rb") as stem:
+            onset = round(1.75 * stem.getframerate())
+            self.assertEqual(stem.readframes(onset), bytes(onset * 2))
+            self.assertTrue(any(stem.readframes(16)))
+
+        doc["shots"][1]["pixel"]["sound"][0]["at"] = 1
+        with self.assertRaisesRegex(ValueError, r"shot 2 pixel.sound at"):
+            self.compile(doc)
+
+    def test_beat_tracks_keep_authored_cut_points_and_carry_arrival(self):
+        doc = _base_doc()
+        walking = _idle_actor("lin", **{"from": {"x": 48, "lane": "near"}}, beats=[
+            {"at": 0, "action": "walk", "to": {"x": 60, "lane": "near"}},
+            {"at": 0.25, "action": "react", "dir": "front"},
+            {"at": 0.5, "action": "reach", "facing": -1},
+        ])
+        doc["shots"] = [_shot(actors=[walking]), _shot(actors=[{"id": "lin", "action": "idle"}])]
+        stage, _ = self.compile(doc)
+        tracks = stage["shots"][0]["actors"][0]["tracks"]
+        self.assertEqual([(t["start_frame"], t["end_frame"], t["action"]) for t in tracks], [
+            (0, 9, "walk"), (9, 15, "idle"), (15, 30, "react"), (30, 60, "reach"),
+        ])
+        self.assertEqual([t["dir"] for t in tracks], ["side", "side", "front", "front"])
+        self.assertEqual(tracks[-1]["facing"], -1)
+        self.assertEqual(stage["shots"][1]["actors"][0]["tracks"][0]["from"], [60, 240])
+
+    def test_invalid_authored_beats_report_shot_actor_and_beat(self):
+        doc = _base_doc()
+        for beats, error in [
+            ([{"at": 0, "action": "sad"}], "missing action 'sad'"),
+            ([{"at": 0, "action": "idle"}, {"at": 0.001, "action": "react"}], "leave at least one frame"),
+            ([{"at": 0, "action": "walk", "to": {"x": 280, "lane": "near"}},
+              {"at": 0.05, "action": "react"}], "cannot reach its destination"),
+        ]:
+            with self.subTest(beats=beats):
+                doc["shots"] = [_shot(actors=[_idle_actor("lin", beats=beats)])]
+                with self.assertRaisesRegex(ValueError, f"shot 1: actor lin beat [12].*{error}"):
+                    self.compile(doc)
 
     def test_build_pixel_stage_routes_v2(self):
         doc = _base_doc()

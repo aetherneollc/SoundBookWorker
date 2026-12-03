@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Author the 22 pixel props in godot_pixel/library/props.
+"""Author the pixel props in godot_pixel/library/props.
 
 Sprites are drawn at logical size, given a 1px dark outline, and snapped to the
 character palette when godot_pixel/palettes/character.json is present.
@@ -240,11 +240,11 @@ def measure(frames: list[Image.Image], holdable: bool) -> tuple[list[int], int]:
     return [foot_x, height - 1], max(4, min(width, shadow))
 
 
-def pack(prop_id: str, title: str, tags: list[str], holdable: bool, states: dict) -> dict:
+def pack(prop_id: str, title: str, tags: list[str], holdable: bool, states: dict, seat: dict | None = None) -> dict:
     flat = [frame for _fps, _loop, frames in states.values() for frame in frames]
     (foot, shadow) = measure(flat, holdable)
     width, height = flat[0].size
-    return {
+    spec = {
         "prop_id": prop_id,
         "title": title,
         "tags": tags,
@@ -257,6 +257,9 @@ def pack(prop_id: str, title: str, tags: list[str], holdable: bool, states: dict
             for name, (fps, loop, frames) in states.items()
         ],
     }
+    if seat is not None:
+        spec["seat"] = {"x": int(seat["x"]), "y": int(seat["y"])}
+    return spec
 
 
 # --- props -----------------------------------------------------------------
@@ -643,31 +646,6 @@ def draw_bench() -> Image.Image:
     return c.finish()
 
 
-def draw_scooter() -> Image.Image:
-    c = Canvas(44, 32)
-    c.disc(11, 24, 7, 7, C["black"])
-    c.disc(33, 24, 7, 7, C["black"])
-    c.disc(11, 24, 3, 3, C["silver"])
-    c.disc(33, 24, 3, 3, C["silver"])
-    c.disc(11, 24, 1, 1, C["char"])
-    c.disc(33, 24, 1, 1, C["char"])
-    c.rect(9, 14, 16, 4, C["steel"])
-    c.chamfer(15, 16, 15, 7, C["teal"], 1)
-    c.rect(13, 20, 17, 3, C["char"])
-    c.rect(17, 12, 10, 5, C["cyan"])
-    c.rect(29, 10, 4, 14, C["navy"])
-    c.rect(27, 6, 12, 3, C["char"])
-    c.rect(37, 5, 3, 5, C["steel"])
-    c.rect(31, 14, 4, 3, C["yellow"])
-    c.put(32, 15, C["pale"])
-    c.rect(7, 16, 4, 3, C["red"])
-    c.line(19, 21, 17, 31, C["gray"])
-    c.line(20, 21, 18, 31, C["steel"])
-    c.rect(7, 12, 10, 3, C["navy_dk"])
-    c.hline(16, 17, 12, C["sky"])
-    return c.finish()
-
-
 def draw_recorder(mode: int) -> Image.Image:
     c = Canvas(12, 16)
     c.chamfer(2, 1, 8, 15, C["char"], 1)
@@ -811,12 +789,6 @@ def prop_bench():
     })
 
 
-def prop_scooter():
-    return pack("scooter", "踏板机车", ["街道", "车辆"], False, {
-        "default": (1, False, [draw_scooter()]),
-    })
-
-
 def prop_recorder():
     return pack("voice_recorder", "录音笔", ["悬疑", "电子设备"], True, {
         "default": (1, False, [draw_recorder(0)]),
@@ -828,13 +800,13 @@ BUILDERS = [
     prop_cardboard_box, prop_cat, prop_access_card, prop_phone, prop_coffee, prop_bag,
     prop_can, prop_umbrella, prop_briefcase, prop_laptop, prop_folder, prop_keys,
     prop_mug, prop_flashlight, prop_envelope, prop_bouquet, prop_delivery, prop_trash,
-    prop_vending, prop_bench, prop_scooter, prop_recorder,
+    prop_vending, prop_bench, prop_recorder,
 ]
 PROP_IDS = [
     "cardboard_box", "cat", "access_card", "phone_handset", "coffee_cup", "convenience_bag",
     "soda_can", "umbrella", "briefcase", "laptop", "document_folder", "key_ring",
     "mug", "flashlight", "envelope", "bouquet", "delivery_box", "trash_can",
-    "vending_machine", "street_bench", "scooter", "voice_recorder",
+    "vending_machine", "street_bench", "voice_recorder",
 ]
 
 
@@ -883,7 +855,7 @@ def generate_all(library: Path | None = None) -> dict:
             }
             for index, state in enumerate(spec["states"])
         }
-        write_json(directory / "prop.json", {
+        payload = {
             "schema_version": 1,
             "prop_id": spec["prop_id"],
             "title": spec["title"],
@@ -892,8 +864,12 @@ def generate_all(library: Path | None = None) -> dict:
             "foot": spec["foot"],
             "holdable": spec["holdable"],
             "shadow_w": spec["shadow_w"],
-            "states": states,
-        })
+        }
+        if "seat" in spec:
+            payload["seat"] = spec["seat"]
+            payload["seat_space"] = "cell"
+        payload["states"] = states
+        write_json(directory / "prop.json", payload)
         write_json(directory / "source.json", {
             "origin": "authored",
             "provider": "gen_props",

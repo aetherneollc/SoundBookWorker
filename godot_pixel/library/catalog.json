@@ -671,35 +671,12 @@
   ],
   "characters": [
     {
-      "char_id": "boss_m",
-      "name": "男老板",
-      "tags": [
-        "男",
-        "壮",
-        "西装"
-      ],
-      "actions": [
-        "idle",
-        "walk",
-        "reach",
-        "use",
-        "react",
-        "sit",
-        "talk",
-        "phone",
-        "drink",
-        "wave",
-        "sad",
-        "run"
-      ]
-    },
-    {
-      "char_id": "clerk_f",
-      "name": "女店员",
+      "char_id": "lin_raincoat",
+      "name": "林满",
       "tags": [
         "女",
         "青年",
-        "背心"
+        "大衣"
       ],
       "actions": [
         "idle",
@@ -709,126 +686,7 @@
         "react",
         "sit",
         "talk",
-        "phone",
-        "drink",
-        "wave",
-        "sad",
-        "run"
-      ]
-    },
-    {
-      "char_id": "elder_m",
-      "name": "老人",
-      "tags": [
-        "男",
-        "老年",
-        "毛衣"
-      ],
-      "actions": [
-        "idle",
-        "walk",
-        "reach",
-        "use",
-        "react",
-        "sit",
-        "talk",
-        "phone",
-        "drink",
-        "wave",
-        "sad",
-        "run"
-      ]
-    },
-    {
-      "char_id": "office_boss",
-      "name": "老板",
-      "tags": [
-        "男",
-        "青年",
-        "西装"
-      ],
-      "actions": [
-        "idle",
-        "walk",
-        "reach",
-        "use",
-        "react",
-        "sit",
-        "talk",
-        "phone",
-        "drink",
-        "wave",
-        "sad",
-        "run"
-      ]
-    },
-    {
-      "char_id": "office_worker_f",
-      "name": "女职员",
-      "tags": [
-        "女",
-        "青年",
-        "衬衫"
-      ],
-      "actions": [
-        "idle",
-        "walk",
-        "reach",
-        "use",
-        "react",
-        "sit",
-        "talk",
-        "phone",
-        "drink",
-        "wave",
-        "sad",
-        "run"
-      ]
-    },
-    {
-      "char_id": "office_worker_m",
-      "name": "男职员",
-      "tags": [
-        "男",
-        "青年",
-        "衬衫"
-      ],
-      "actions": [
-        "idle",
-        "walk",
-        "reach",
-        "use",
-        "react",
-        "sit",
-        "talk",
-        "phone",
-        "drink",
-        "wave",
-        "sad",
-        "run"
-      ]
-    },
-    {
-      "char_id": "student_f",
-      "name": "女学生",
-      "tags": [
-        "女",
-        "少年",
-        "制服"
-      ],
-      "actions": [
-        "idle",
-        "walk",
-        "reach",
-        "use",
-        "react",
-        "sit",
-        "talk",
-        "phone",
-        "drink",
-        "wave",
-        "sad",
-        "run"
+        "sad"
       ]
     }
   ],
@@ -1023,18 +881,6 @@
       "holdable": true
     },
     {
-      "prop_id": "scooter",
-      "title": "踏板机车",
-      "tags": [
-        "街道",
-        "车辆"
-      ],
-      "states": [
-        "default"
-      ],
-      "holdable": false
-    },
-    {
       "prop_id": "soda_can",
       "title": "易拉罐",
       "tags": [
@@ -1124,7 +970,8 @@
       "drink",
       "wave",
       "sad",
-      "run"
+      "run",
+      "ride"
     ]
   },
   "effects": [

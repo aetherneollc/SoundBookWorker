@@ -5,21 +5,26 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
 
 try:
+    from pixel_foley import compile_foley
     from timeline_common import build_voice_locked_timeline, frame
 except ModuleNotFoundError:
+    from renderer.pixel_foley import compile_foley
     from renderer.timeline_common import build_voice_locked_timeline, frame
 
 
 FPS = 24
 MASTER = 320
+VIEW = {"landscape": (320, 180), "portrait": (180, 320)}
 ASPECT_SIZES = {"landscape": (1280, 720), "portrait": (1080, 1920)}
 REQUIRED_ACTIONS = ("idle", "walk", "reach", "use", "react", "sit")
-OPTIONAL_ACTIONS = ("talk", "phone", "drink", "wave", "sad", "run")
+OPTIONAL_ACTIONS = ("talk", "phone", "drink", "wave", "sad", "run", "ride")
+LOCOMOTION_ACTIONS = ("walk", "run", "ride")
 LANE_DEFAULTS = {"far": 204, "mid": 222, "near": 240}
 DEFAULT_WALK_X = [16, 304]
 SPACING = 18
@@ -197,24 +202,85 @@ def _character_actions(character):
     return character.get("actions") if isinstance(character.get("actions"), dict) else {}
 
 
+_VEHICLE_ID_RE = re.compile(r"(scooter|sedan|car|vehicle|bike|bicycle|motor|moped|truck|van|bus|taxi|train)", re.IGNORECASE)
+_VEHICLE_TEXT_RE = re.compile(r"(电驴|电动车|摩托车|自行车|单车|轿车|汽车|卡车|货车|公交|巴士|出租车|载具|车辆)")
+
+
+def _shot_tag(shot_no: int) -> str:
+    return f"镜头 {shot_no} (S{shot_no:02d})"
+
+
+def _infer_prop_kind(prop_id: str, item: dict | None = None, shots: list | None = None, slot_id: str = "") -> str:
+    row = item if isinstance(item, dict) else {}
+    if row.get("kind") == "vehicle" or row.get("type") == "vehicle":
+        return "vehicle"
+    if _VEHICLE_ID_RE.search(str(prop_id or "")) or _VEHICLE_ID_RE.search(str(slot_id or "")):
+        return "vehicle"
+    blob = " ".join(str(row.get(k) or "") for k in ("name", "title", "description", "kind", "type"))
+    if _VEHICLE_TEXT_RE.search(blob):
+        return "vehicle"
+    for shot in shots or []:
+        intent = shot.get("pixel") if isinstance(shot, dict) and isinstance(shot.get("pixel"), dict) else {}
+        for ev in intent.get("events") or []:
+            if isinstance(ev, dict) and ev.get("op") in ("vehicle_mount", "vehicle_dismount"):
+                if ev.get("prop") in {slot_id, prop_id} - {""}:
+                    return "vehicle"
+    return "prop"
+
+
+def _first_shot_for_actor(shots: list | None, actor_id: str) -> int:
+    for idx, shot in enumerate(shots or [], 1):
+        intent = shot.get("pixel") if isinstance(shot, dict) and isinstance(shot.get("pixel"), dict) else {}
+        if intent.get("focus") == actor_id:
+            return idx
+        for actor in intent.get("actors") or []:
+            if isinstance(actor, dict) and actor.get("id") == actor_id:
+                return idx
+        for ev in intent.get("events") or []:
+            if isinstance(ev, dict) and (ev.get("actor") == actor_id or ev.get("to") == actor_id or ev.get("from") == actor_id):
+                return idx
+    return 1
+
+
+def _first_shot_for_prop(shots: list | None, slot_id: str, prop_id: str, holder: str | None = None, scene_id: str | None = None) -> int:
+    targets = {x for x in (slot_id, prop_id) if x}
+    for idx, shot in enumerate(shots or [], 1):
+        intent = shot.get("pixel") if isinstance(shot, dict) and isinstance(shot.get("pixel"), dict) else {}
+        focus = str(intent.get("focus") or "")
+        if focus.startswith("prop:") and focus.split(":", 1)[1] in targets:
+            return idx
+        for ev in intent.get("events") or []:
+            if isinstance(ev, dict) and ev.get("prop") in targets:
+                return idx
+    for idx, shot in enumerate(shots or [], 1):
+        intent = shot.get("pixel") if isinstance(shot, dict) and isinstance(shot.get("pixel"), dict) else {}
+        if scene_id and intent.get("scene_id") == scene_id:
+            return idx
+        if holder:
+            for actor in intent.get("actors") or []:
+                if isinstance(actor, dict) and actor.get("id") == holder:
+                    return idx
+    return 1
+
+
 def _resolve_action(action, character, shot_no, actor_id, warnings, *, locomote=False):
     actions = _character_actions(character)
+    char_id = character.get("char_id") or actor_id
     if action in actions:
         return action
     if locomote and action == "run" and "walk" in actions:
         _warn(f"镜头 {shot_no}：角色 {actor_id} 缺少可选动作 run，回退 walk", warnings)
         return "walk"
+    if locomote and action == "ride":
+        raise ValueError(f"{_shot_tag(shot_no)}：角色 {actor_id} (character:{char_id}) 缺少骑乘动作 action=ride")
     if action in OPTIONAL_ACTIONS:
         if "idle" not in actions:
-            raise ValueError(f"镜头 {shot_no}：角色 {actor_id} 缺少必备动作 idle")
+            raise ValueError(f"{_shot_tag(shot_no)}：角色 {actor_id} (character:{char_id}) 缺少必备动作 idle")
         _warn(f"镜头 {shot_no}：角色 {actor_id} 缺少可选动作 {action}，回退 idle", warnings)
         return "idle"
     if action in REQUIRED_ACTIONS:
-        raise ValueError(f"镜头 {shot_no}：角色 {actor_id} 缺少必备动作 {action}")
-    if "idle" not in actions:
-        raise ValueError(f"镜头 {shot_no}：角色 {actor_id} 缺少必备动作 idle")
-    _warn(f"镜头 {shot_no}：角色 {actor_id} 缺少可选动作 {action}，回退 idle", warnings)
-    return "idle"
+        raise ValueError(f"{_shot_tag(shot_no)}：角色 {actor_id} (character:{char_id}) 缺少必备动作 {action}")
+    raise ValueError(f"{_shot_tag(shot_no)}：角色 {actor_id} (character:{char_id}) 请求了未知动作 action={action!r}")
 
 
 def _action_speed(character, action):
@@ -273,41 +339,147 @@ def _facing(origin, dest, requested):
     return 1
 
 
-def _track(start, end, action, facing, origin, dest):
+def _direction(origin, dest, requested, action):
+    """Side when the step is mostly horizontal, front toward the camera, back when leaving."""
+    if requested in ("front", "side", "back"):
+        return requested
+    dx = dest[0] - origin[0]
+    dy = dest[1] - origin[1]
+    if abs(dx) <= 1 and abs(dy) <= 1:
+        return "side" if action == "ride" else "front"
+    if abs(dx) >= abs(dy):
+        return "side"
+    return "front" if dy > 0 else "back"
+
+
+def _actor_scale(actor, shot_no):
+    if "scale" not in actor or actor.get("scale") is None:
+        return 1
+    scale = actor.get("scale")
+    if isinstance(scale, bool) or not isinstance(scale, int) or scale not in (1, 2):
+        raise ValueError(f"镜头 {shot_no}：角色 {actor.get('id')} 的 scale 只能是 1 或 2")
+    return scale
+
+
+def _track(start, end, action, facing, origin, dest, view, scale):
     return {
         "start_frame": start, "end_frame": end, "action": action, "facing": facing,
+        "dir": view, "scale": scale,
         "from": [int(origin[0]), int(origin[1])], "to": [int(dest[0]), int(dest[1])],
     }
 
 
-def _compile_tracks(actor, origin, dest, start, end, character, warnings, shot_no):
+def _compile_beats(actor, origin, start, end, character, shot_no, scale, scene):
+    label = f"shot {shot_no}: actor {actor['id']}"
+    beats = actor["beats"]
+    if not isinstance(beats, list) or not beats:
+        raise ValueError(f"{label} beats must be a non-empty list")
+    if actor.get("to") is not None or actor.get("then") is not None:
+        raise ValueError(f"{label} must put movement inside beats, not in actor to/then")
+    actions = _character_actions(character)
+    keys = []
+    previous_at = -1
+    for index, beat in enumerate(beats, 1):
+        cue = f"{label} beat {index}"
+        if not isinstance(beat, dict):
+            raise ValueError(f"{cue} must be an object")
+        at = finite(beat.get("at"), f"{cue} at")
+        if not 0 <= at < 1 or at <= previous_at or (index == 1 and at != 0):
+            raise ValueError(f"{cue} timing must increase from 0 and remain below 1")
+        first = start + round(at * (end - start))
+        if first >= end or (keys and first <= keys[-1][0]):
+            raise ValueError(f"{cue} timing must leave at least one frame per beat")
+        action = beat.get("action")
+        if not isinstance(action, str) or action not in actions:
+            raise ValueError(f"{cue} character pack is missing action {action!r}")
+        keys.append((first, beat))
+        previous_at = at
+
+    tracks = []
+    facing = actor.get("facing", 1)
+    if type(facing) is not int or facing not in (-1, 1):
+        raise ValueError(f"{label} facing must be -1 or 1")
+    view = actor.get("dir")
+    for index, (first, beat) in enumerate(keys):
+        cue = f"{label} beat {index + 1}"
+        last = keys[index + 1][0] if index + 1 < len(keys) else end
+        action = beat["action"]
+        facing = beat.get("facing", facing)
+        view = beat.get("dir", view)
+        if type(facing) is not int or facing not in (-1, 1):
+            raise ValueError(f"{cue} facing must be -1 or 1")
+        if view is not None and view not in ("front", "side", "back"):
+            raise ValueError(f"{cue} dir must be front, side, or back")
+        if beat.get("to") is None:
+            if action in LOCOMOTION_ACTIONS:
+                raise ValueError(f"{cue} action {action} needs a destination")
+            track_view = _direction(origin, origin, view, action)
+            tracks.append(_track(first, last, action, facing, origin, origin, track_view, scale))
+            continue
+        if action not in LOCOMOTION_ACTIONS:
+            raise ValueError(f"{cue} only walk, run, or ride can have a destination")
+        target = resolve_pos(beat["to"], scene, f"{cue} destination")
+        travel = _hypot(origin, target)
+        speed, _, _ = _action_speed(character, action)
+        if travel <= 0 or speed <= 0:
+            raise ValueError(f"{cue} needs a positive travel distance and stride speed")
+        allotted = last - first
+        hint = min(allotted, max(1, round(travel / speed * FPS)))
+        count = _fit_walk_frames(travel, speed, hint, allotted)
+        if _stride_error(travel, speed, count) > STRIDE_TOLERANCE:
+            raise ValueError(f"{cue} cannot reach its destination in {allotted} frames at the authored stride")
+        facing = _facing(origin, target, facing)
+        track_view = _direction(origin, target, view, action)
+        movement_end = first + count
+        tracks.append(_track(first, movement_end, action, facing, origin, target, track_view, scale))
+        if movement_end < last:
+            if "idle" not in actions:
+                raise ValueError(f"{cue} character pack is missing action 'idle' for arrival")
+            tracks.append(_track(movement_end, last, "idle", facing, target, target, track_view, scale))
+        origin = target
+    return tracks, origin
+
+
+def _compile_tracks(actor, origin, dest, start, end, character, warnings, shot_no, scale, scene):
+    if "beats" in actor:
+        return _compile_beats(actor, origin, start, end, character, shot_no, scale, scene)
     actor_id = actor["id"]
     shot_frames = end - start
     then = actor.get("then") or "idle"
     requested = actor.get("action") or "idle"
     facing_in = actor.get("facing")
+    view_in = actor.get("dir")
+    char_id = character.get("char_id") or actor_id
+    if facing_in is not None and (type(facing_in) is not int or facing_in not in (-1, 1)):
+        raise ValueError(f"{_shot_tag(shot_no)}：角色 {actor_id} (character:{char_id}) 的 facing={facing_in!r} 无效（必须是 -1 或 1）")
+    if view_in is not None and view_in not in ("front", "side", "back"):
+        raise ValueError(f"{_shot_tag(shot_no)} / shot {shot_no}: actor {actor_id} (character:{char_id}) has invalid dir {view_in!r}")
     distance = _hypot(origin, dest)
     if distance < 0.5:
         action = _resolve_action(requested, character, shot_no, actor_id, warnings)
         facing = facing_in if facing_in in (-1, 1) else 1
-        return [_track(start, end, action, facing, origin, origin)], origin
-    if requested not in ("walk", "run"):
-        raise ValueError(f"镜头 {shot_no}：角色 {actor_id} 有终点的动作必须是 walk 或 run")
+        view = _direction(origin, origin, view_in, action)
+        return [_track(start, end, action, facing, origin, origin, view, scale)], origin
+    if requested not in LOCOMOTION_ACTIONS:
+        raise ValueError(f"镜头 {shot_no}：角色 {actor_id} 有终点的动作必须是 walk、run 或 ride")
     action = _resolve_action(requested, character, shot_no, actor_id, warnings, locomote=True)
     origin, dest, walk_frames = _locomotion(
         origin, dest, shot_frames, character, action, warnings, shot_no, actor_id,
     )
     facing = _facing(origin, dest, facing_in)
+    view = _direction(origin, dest, view_in, action)
     if walk_frames <= 0:
         action = _resolve_action(then, character, shot_no, actor_id, warnings)
-        return [_track(start, end, action, facing, origin, origin)], origin
+        view = _direction(origin, origin, view_in, action)
+        return [_track(start, end, action, facing, origin, origin, view, scale)], origin
     if walk_frames >= shot_frames:
-        return [_track(start, end, action, facing, origin, dest)], dest
+        return [_track(start, end, action, facing, origin, dest, view, scale)], dest
     then_action = _resolve_action(then, character, shot_no, actor_id, warnings)
     mid = start + walk_frames
+    then_view = view
     return [
-        _track(start, mid, action, facing, origin, dest),
-        _track(mid, end, then_action, facing, dest, dest),
+        _track(start, mid, action, facing, origin, dest, view, scale),
+        _track(mid, end, then_action, facing, dest, dest, then_view, scale),
     ], dest
 
 
@@ -329,18 +501,36 @@ def _focus_point(focus, actors_start, actor_ends, props_at, scene):
     return [int(foot[0]), int(foot[1])], focus
 
 
-def _camera_for_aspect(kind, aspect, focus_xy, focus_actor, actor_end, scene):
+def _master_size(scene):
+    size = scene.get("size") if isinstance(scene, dict) else None
+    if (
+        isinstance(size, (list, tuple))
+        and len(size) == 2
+        and type(size[0]) is int
+        and type(size[1]) is int
+        and size[0] > 0
+        and size[1] > 0
+    ):
+        return size[0], size[1]
+    return MASTER, MASTER
+
+
+def _camera_for_aspect(kind, aspect, focus_xy, focus_actor, actor_end, scene, master, focus_height):
     cam_def = scene.get("camera_default") or {}
     fx, fy = focus_xy
     aim_y = fy - 30 if focus_actor else fy
+    mw, mh = master
+    view_w, view_h = VIEW[aspect]
     if kind == "wide":
         if aspect == "landscape":
-            y = _clamp_int((cam_def.get("landscape") or {}).get("y", 80), 0, 140)
+            y = _clamp_int((cam_def.get("landscape") or {}).get("y", 80), 0, max(0, mh - view_h))
             cam = {"zoom": 1, "x": 0, "y": y}
         else:
+            x_max = max(0, mw - view_w)
             x = int((cam_def.get("portrait") or {}).get("x", 70))
             if not (x + 24 <= fx <= x + 156):
-                x = _clamp_int(fx - 90, 0, 140)
+                x = _clamp_int(fx - view_w / 2, 0, x_max)
+            x = _clamp_int(x, 0, x_max)
             cam = {"zoom": 1, "x": x, "y": 0}
             if focus_actor and actor_end is not None:
                 ex = actor_end[0]
@@ -349,29 +539,82 @@ def _camera_for_aspect(kind, aspect, focus_xy, focus_actor, actor_end, scene):
         return cam
     if kind != "close":
         raise ValueError(f"不支持的相机 {kind}")
-    if aspect == "landscape":
-        win_w, win_h = 160, 90
-    else:
-        win_w, win_h = 90, 160
-    x = _clamp_int(fx - win_w / 2, 0, MASTER - win_w)
-    y = _clamp_int(aim_y - win_h / 2, 0, MASTER - win_h)
+    win_w, win_h = view_w // 2, view_h // 2
+    x = _clamp_int(fx - win_w / 2, 0, max(0, mw - win_w))
+    y = _clamp_int(aim_y - win_h / 2, 0, max(0, mh - win_h))
+    if focus_actor and focus_height > 60:
+        # Keep the crown in the close-up throughout vertical movement.
+        foot_y = min(fy, actor_end[1]) if actor_end else fy
+        y = min(y, max(0, foot_y - focus_height - 5))
     cam = {"zoom": 2, "x": x, "y": y}
     if focus_actor and actor_end is not None and _hypot(focus_xy, actor_end) > JUMP_PX:
         cam["follow"] = focus_actor
     return cam
 
 
-def _compile_camera(intent, actors_start, actor_ends, props_at, scene):
-    camera = intent.get("camera")
-    if not isinstance(camera, dict) or any(camera.get(aspect) not in ("wide", "close") for aspect in ASPECT_SIZES):
-        raise ValueError("镜头需要横竖两种 wide/close 相机")
-    focus_xy, focus_actor = _focus_point(intent.get("focus"), actors_start, actor_ends, props_at, scene)
-    actor_end = actor_ends.get(focus_actor) if focus_actor else None
-    aim = [focus_xy[0], (actors_start[focus_actor][1] if focus_actor else focus_xy[1])]
-    return {
-        aspect: _camera_for_aspect(camera[aspect], aspect, aim, focus_actor, actor_end, scene)
-        for aspect in ASPECT_SIZES
+def _directed_camera(spec, aspect, focus, focus_xy, focus_actor, actor_end, master, focus_height):
+    framing = spec.get("framing")
+    zooms = {"wide": 1, "medium": 2, "close": 4, "insert": 4}
+    if not isinstance(framing, str) or framing not in zooms:
+        raise ValueError(f"{aspect} camera has invalid framing: {framing!r}")
+    motion = spec.get("motion", "auto")
+    if motion not in ("auto", "locked", "follow"):
+        raise ValueError(f"{aspect} camera has invalid motion: {motion!r}")
+
+    zoom = zooms[framing]
+    vw, vh = VIEW[aspect]
+    width, height = vw // zoom, vh // zoom
+    lead = finite(spec.get("lead", 0), f"{aspect} camera lead")
+    lift = finite(spec.get("lift", 0), f"{aspect} camera lift")
+    if abs(lead) > 0.25 or abs(lift) > 0.25:
+        raise ValueError(f"{aspect} camera lead/lift must be within -0.25 to 0.25")
+    offset = [round(-width * lead), round(-height * lift)]
+    x, y = focus_xy
+    if focus_actor:
+        # Frame by eye line, torso, or full stature instead of the ground anchor.
+        target = {"wide": 0.50, "medium": 0.60, "close": 0.85, "insert": 0.65}[framing]
+        y -= round((focus_height or 54) * target)
+    elif focus.startswith("prop:"):
+        y -= 5
+    mw, mh = master
+    result = {
+        "zoom": zoom,
+        "x": _clamp_int(x - width / 2 + offset[0], 0, max(0, mw - width)),
+        "y": _clamp_int(y - height / 2 + offset[1], 0, max(0, mh - height)),
     }
+    if motion != "locked":
+        if focus.startswith("prop:"):
+            result["prop_focus"] = focus.removeprefix("prop:")
+            if any(offset):
+                result["focus_offset"] = offset
+        elif focus_actor and (motion == "follow" or actor_end != focus_xy):
+            result["follow"] = focus_actor
+            result["follow_from"] = focus_xy
+        elif motion == "follow":
+            raise ValueError(f"{aspect} camera follow needs an actor or prop focus")
+    return result
+
+
+def _compile_camera(intent, actors_start, actor_ends, props_at, scene, actor_heights):
+    camera = intent.get("camera")
+    if not isinstance(camera, dict):
+        raise ValueError("shot needs landscape and portrait cameras")
+    master = _master_size(scene)
+    cameras = {}
+    for aspect in ASPECT_SIZES:
+        selection = camera.get(aspect)
+        if not isinstance(selection, (str, dict)):
+            raise ValueError(f"shot needs a {aspect} camera")
+        spec = selection if isinstance(selection, dict) else {"framing": selection}
+        focus = spec.get("focus", intent.get("focus"))
+        point, actor = _focus_point(focus, actors_start, actor_ends, props_at, scene)
+        endpoint = actor_ends.get(actor)
+        height = actor_heights.get(actor, 0)
+        if isinstance(selection, str) and selection in ("wide", "close"):
+            cameras[aspect] = _camera_for_aspect(selection, aspect, point, actor, endpoint, scene, master, height)
+        else:
+            cameras[aspect] = _directed_camera(spec, aspect, focus, point, actor, endpoint, master, height)
+    return cameras
 
 
 def _default_scene_state(scene):
@@ -389,6 +632,8 @@ def _visible_props(world, scene_id, present):
         holder = item.get("holder")
         if holder and holder in present:
             entry["holder"] = holder
+            if item.get("mounted"):
+                entry["mount"] = True
             visible.append(entry)
         elif holder is None and item.get("scene_id") == scene_id and item.get("at"):
             entry["at"] = [int(item["at"][0]), int(item["at"][1])]
@@ -437,8 +682,11 @@ def _compile_events(raw_events, start, end, scene, scene_id, present, world, sce
             prop = event.get("prop")
             dest = event.get("to")
             item = world.get(prop)
-            holder = item.get("holder") if item else None
-            if not item or holder is None or holder not in present or dest not in present:
+            if not item:
+                kind = _infer_prop_kind(str(prop or ""), event)
+                raise ValueError(f"{_shot_tag(shot_no)}：缺少{'载具' if kind == 'vehicle' else '道具'}资产 {kind}:{prop}（事件 prop_give 引用的资产不在素材目录或 pixel_props 中）")
+            holder = item.get("holder")
+            if holder is None or holder not in present or dest not in present:
                 raise ValueError(f"镜头 {shot_no}：道具 {prop} 给出者未持有或接收者不在本镜")
             if event.get("from") and event["from"] != holder:
                 raise ValueError(f"镜头 {shot_no}：道具 {prop} 给出者未持有或接收者不在本镜")
@@ -450,7 +698,10 @@ def _compile_events(raw_events, start, end, scene, scene_id, present, world, sce
             prop = event.get("prop")
             actor = event.get("actor")
             item = world.get(prop)
-            if not item or actor not in present or _prop_ground_pos(world, prop, scene_id) is None:
+            if not item:
+                kind = _infer_prop_kind(str(prop or ""), event)
+                raise ValueError(f"{_shot_tag(shot_no)}：缺少{'载具' if kind == 'vehicle' else '道具'}资产 {kind}:{prop}（事件 prop_take 引用的资产不在素材目录或 pixel_props 中）")
+            if actor not in present or _prop_ground_pos(world, prop, scene_id) is None:
                 raise ValueError(f"镜头 {shot_no}：道具 {prop} 不在本场景地面或拾取者不在本镜")
             item["holder"] = actor
             item["at"] = None
@@ -459,8 +710,11 @@ def _compile_events(raw_events, start, end, scene, scene_id, present, world, sce
         elif op == "prop_place":
             prop = event.get("prop")
             item = world.get(prop)
-            holder = item.get("holder") if item else None
-            if not item or holder is None or holder not in present:
+            if not item:
+                kind = _infer_prop_kind(str(prop or ""), event)
+                raise ValueError(f"{_shot_tag(shot_no)}：缺少{'载具' if kind == 'vehicle' else '道具'}资产 {kind}:{prop}（事件 prop_place 引用的资产不在素材目录或 pixel_props 中）")
+            holder = item.get("holder")
+            if holder is None or holder not in present:
                 raise ValueError(f"镜头 {shot_no}：放置者未持有道具 {prop}")
             pos = resolve_pos(event.get("pos"), scene, "prop_place")
             if pos is None:
@@ -474,7 +728,8 @@ def _compile_events(raw_events, start, end, scene, scene_id, present, world, sce
             state = event.get("state")
             item = world.get(prop)
             if not item:
-                raise ValueError(f"镜头 {shot_no}：未知道具 {prop}")
+                kind = _infer_prop_kind(str(prop or ""), event)
+                raise ValueError(f"{_shot_tag(shot_no)}：未知道具 / 缺少{'载具' if kind == 'vehicle' else '道具'}资产 {kind}:{prop}")
             allowed = (prop_defs.get(prop) or {}).get("states")
             if allowed is not None and state not in allowed:
                 raise ValueError(f"镜头 {shot_no}：道具 {prop} 没有状态 {state}")
@@ -498,6 +753,36 @@ def _compile_events(raw_events, start, end, scene, scene_id, present, world, sce
                 "title": event.get("title", ""), "text": event.get("text", ""),
                 "frames": max(1, round(seconds * FPS)),
             })
+        elif op == "vehicle_mount":
+            prop = event.get("prop")
+            actor = event.get("actor")
+            item = world.get(prop)
+            if not item:
+                raise ValueError(f"{_shot_tag(shot_no)}：缺少载具资产 vehicle:{prop}（事件 vehicle_mount 引用的载具不在素材目录或 pixel_props 中，禁止替换其他车辆）")
+            if actor not in present or _prop_ground_pos(world, prop, scene_id) is None:
+                raise ValueError(f"镜头 {shot_no}：载具 {prop} 不在本场景地面或骑乘者不在本镜")
+            item["holder"] = actor
+            item["mounted"] = True
+            item["at"] = None
+            item["scene_id"] = None
+            compiled.append({"frame": stamp, "op": op, "prop": prop, "actor": actor})
+        elif op == "vehicle_dismount":
+            prop = event.get("prop")
+            actor = event.get("actor")
+            item = world.get(prop)
+            if not item:
+                raise ValueError(f"{_shot_tag(shot_no)}：缺少载具资产 vehicle:{prop}（事件 vehicle_dismount 引用的载具不在素材目录或 pixel_props 中，禁止替换其他车辆）")
+            holder = item.get("holder")
+            if not item.get("mounted") or holder != actor or actor not in present:
+                raise ValueError(f"镜头 {shot_no}：角色 {actor} 没有骑着载具 {prop}")
+            pos = resolve_pos(event.get("pos"), scene, "vehicle_dismount")
+            if pos is None:
+                raise ValueError(f"镜头 {shot_no}：vehicle_dismount 缺少 pos")
+            item["holder"] = None
+            item["mounted"] = False
+            item["at"] = pos
+            item["scene_id"] = scene_id
+            compiled.append({"frame": stamp, "op": op, "prop": prop, "actor": actor, "at": pos})
         elif op == "effect":
             seconds = finite(event.get("seconds", 2), "effect.seconds")
             payload = {
@@ -513,13 +798,22 @@ def _compile_events(raw_events, start, end, scene, scene_id, present, world, sce
     return compiled
 
 
-def _load_scene(library, scene_id, cache):
+def _load_scene(library, scene_id, cache, shot_no=1):
     if scene_id in cache:
         return cache[scene_id]
-    path = Path(library) / "scenes" / scene_id / "scene.json"
-    if not path.is_file():
-        raise ValueError(f"缺少场景包 {scene_id}")
+    path = Path(library) / "scenes" / str(scene_id or "") / "scene.json"
+    if not scene_id or not path.is_file():
+        raise ValueError(f"{_shot_tag(shot_no)}：缺少场景包 scene:{scene_id}")
     scene = _read_json(path)
+    for amb in scene.get("ambient") or []:
+        if isinstance(amb, dict) and amb.get("type") == "prop":
+            amb_prop = str(amb.get("prop_id") or "")
+            amb_dir = Path(library) / "props" / amb_prop
+            if not amb_prop or not (amb_dir / "prop.json").is_file() or not (amb_dir / "sheet.png").is_file():
+                kind = _infer_prop_kind(amb_prop, amb)
+                raise ValueError(
+                    f"{_shot_tag(shot_no)}：场景 {scene_id} 的环境资产缺少{'载具' if kind == 'vehicle' else '道具'}包 {kind}:{amb_prop}"
+                )
     cache[scene_id] = scene
     return scene
 
@@ -542,7 +836,7 @@ def _prop_states(library, prop_id):
     return None
 
 
-def _assemble_cast(doc, library, dest, warnings):
+def _assemble_cast(doc, library, dest, warnings, shots=None):
     cast_out = {}
     characters = {}
     generated = {}
@@ -551,7 +845,7 @@ def _assemble_cast(doc, library, dest, warnings):
         if not isinstance(member, dict) or not member.get("id"):
             raise ValueError("pixel_cast 项缺少 id")
         actor_id = member["id"]
-        if member.get("persona") is not None:
+        if member.get("persona") is not None and not member.get("char_id"):
             make_id, make_char = _gen_character()
             char_id = make_id(member["persona"])
             out_dir = (dest / "characters" / char_id) if dest else (Path(library) / "characters" / char_id)
@@ -568,17 +862,22 @@ def _assemble_cast(doc, library, dest, warnings):
                 characters[actor_id] = _load_character(out_dir / "character.json")
             else:
                 characters[actor_id] = generated[char_id]
+            characters[actor_id].setdefault("char_id", char_id)
             used_char_dirs[char_id] = out_dir
         elif member.get("char_id"):
-            char_id = member["char_id"]
+            char_id = str(member["char_id"]).strip()
             src = Path(library) / "characters" / char_id
-            if not (src / "character.json").is_file():
-                raise ValueError(f"缺少角色包 {char_id}")
+            if not (src / "character.json").is_file() or not (src / "sheet.png").is_file():
+                shot_no = _first_shot_for_actor(shots, actor_id)
+                raise ValueError(
+                    f"{_shot_tag(shot_no)}：缺少角色包 character:{char_id}（演员 {actor_id}，禁止回退生成替代角色）"
+                )
             if dest is not None:
                 _copy_dir(src, dest / "characters" / char_id)
                 characters[actor_id] = _load_character(dest / "characters" / char_id / "character.json")
             else:
                 characters[actor_id] = _load_character(src / "character.json")
+            characters[actor_id].setdefault("char_id", char_id)
             used_char_dirs[char_id] = src
         else:
             raise ValueError(f"角色 {actor_id} 需要 char_id 或 persona")
@@ -586,7 +885,7 @@ def _assemble_cast(doc, library, dest, warnings):
     return cast_out, characters
 
 
-def _init_props(doc, library, dest, scenes):
+def _init_props(doc, library, dest, scenes, shots=None):
     props_out = {}
     world = {}
     prop_defs = {}
@@ -594,10 +893,18 @@ def _init_props(doc, library, dest, scenes):
         if not isinstance(item, dict) or not item.get("id") or not item.get("prop_id"):
             raise ValueError("pixel_props 项缺少 id 或 prop_id")
         slot_id = item["id"]
-        prop_id = item["prop_id"]
+        prop_id = str(item["prop_id"]).strip()
         src = Path(library) / "props" / prop_id
-        if not src.is_dir():
-            raise ValueError(f"缺少道具包 {prop_id}")
+        if not (src / "prop.json").is_file() or not (src / "sheet.png").is_file():
+            kind = _infer_prop_kind(prop_id, item, shots, slot_id)
+            shot_no = _first_shot_for_prop(shots, slot_id, prop_id, item.get("holder"), item.get("scene_id"))
+            if kind == "vehicle":
+                raise ValueError(
+                    f"{_shot_tag(shot_no)}：缺少载具包 vehicle:{prop_id}（槽位 {slot_id}，禁止回退替换其他车辆）"
+                )
+            raise ValueError(
+                f"{_shot_tag(shot_no)}：缺少道具包 prop:{prop_id}（槽位 {slot_id}，禁止回退替换其他道具）"
+            )
         if dest is not None:
             _copy_dir(src, dest / "props" / prop_id)
         props_out[slot_id] = {"prop_id": prop_id}
@@ -609,6 +916,9 @@ def _init_props(doc, library, dest, scenes):
             "at": None,
             "scene_id": item.get("scene_id"),
         }
+        if states is not None and entry["state"] not in states:
+            shot_no = _first_shot_for_prop(shots, slot_id, prop_id, item.get("holder"), item.get("scene_id"))
+            raise ValueError(f"{_shot_tag(shot_no)}：道具 prop:{prop_id}（槽位 {slot_id}）没有状态 {entry['state']}")
         if entry["holder"]:
             entry["scene_id"] = None
         elif item.get("pos") is not None:
@@ -624,12 +934,14 @@ def _init_props(doc, library, dest, scenes):
 
 def _used_scene_ids(shots):
     ids = []
-    for shot in shots:
+    first_shot = {}
+    for idx, shot in enumerate(shots, 1):
         intent = shot.get("pixel") if isinstance(shot.get("pixel"), dict) else {}
         scene_id = intent.get("scene_id")
         if scene_id and scene_id not in ids:
             ids.append(scene_id)
-    return ids
+            first_shot[scene_id] = idx
+    return ids, first_shot
 
 
 def _timeline(doc, media_root, shots):
@@ -684,14 +996,19 @@ def compile_stage_v2(doc, media_root, library_dir=None, stage_path=None):
     dest = Path(stage_path).parent / "pixel_library" if stage_path is not None else None
     warnings = []
     scene_cache = {}
-    used_scenes = _used_scene_ids(shots)
+    used_scenes, first_scene_shot = _used_scene_ids(shots)
     for scene_id in used_scenes:
-        scene_cache[scene_id] = _load_scene(library, scene_id, scene_cache)
+        scene = _load_scene(library, scene_id, scene_cache, shot_no=first_scene_shot.get(scene_id, 1))
+        scene_cache[scene_id] = scene
         if dest is not None:
             src = library / "scenes" / scene_id
             _copy_dir(src, dest / "scenes" / scene_id)
+            for amb in scene.get("ambient") or []:
+                if isinstance(amb, dict) and amb.get("type") == "prop" and amb.get("prop_id"):
+                    amb_prop = str(amb["prop_id"])
+                    _copy_dir(library / "props" / amb_prop, dest / "props" / amb_prop)
 
-    cast_out, characters = _assemble_cast(doc, library, dest, warnings)
+    cast_out, characters = _assemble_cast(doc, library, dest, warnings, shots=shots)
     if dest is not None:
         fonts = library / "fonts"
         if fonts.is_dir():
@@ -703,7 +1020,7 @@ def compile_stage_v2(doc, media_root, library_dir=None, stage_path=None):
         if scene_id:
             _load_scene(library, scene_id, scene_cache)
 
-    props_out, world, prop_defs = _init_props(doc, library, dest, scene_cache)
+    props_out, world, prop_defs = _init_props(doc, library, dest, scene_cache, shots=shots)
     spans, total_frames, audio, captions = _timeline(doc, Path(media_root), shots)
 
     last_scene = None
@@ -717,7 +1034,7 @@ def compile_stage_v2(doc, media_root, library_dir=None, stage_path=None):
         if not isinstance(intent, dict) or not intent:
             raise ValueError(f"shot {shot_no} is missing pixel direction")
         scene_id = intent.get("scene_id")
-        scene = scene_cache.get(scene_id) or _load_scene(library, scene_id, scene_cache)
+        scene = scene_cache.get(scene_id) or _load_scene(library, scene_id, scene_cache, shot_no=shot_no)
         start, end = spans[index]
         raw_actors = intent.get("actors") or []
         if not isinstance(raw_actors, list) or not raw_actors:
@@ -748,10 +1065,14 @@ def compile_stage_v2(doc, media_root, library_dir=None, stage_path=None):
         actor_starts = {}
         actor_ends = {}
         compiled_actors = []
+        actor_heights = {}
         for actor, origin, dest in zip(raw_actors, origins, dests):
+            character = characters[actor["id"]]
+            divisor = _actor_scale(actor, shot_no)
             tracks, final = _compile_tracks(
-                actor, origin, dest, start, end, characters[actor["id"]], warnings, shot_no,
+                actor, origin, dest, start, end, character, warnings, shot_no, divisor, scene,
             )
+            actor_heights[actor["id"]] = (character.get("height_px") or 0) // divisor
             compiled_actors.append({"id": actor["id"], "tracks": tracks})
             actor_starts[actor["id"]] = list(origin)
             actor_ends[actor["id"]] = list(final)
@@ -765,7 +1086,7 @@ def compile_stage_v2(doc, media_root, library_dir=None, stage_path=None):
                 props_at[item["id"]] = item["at"]
             elif item.get("holder") in actor_starts:
                 props_at[item["id"]] = actor_starts[item["holder"]]
-        camera = _compile_camera(intent, actor_starts, actor_ends, props_at, scene)
+        camera = _compile_camera(intent, actor_starts, actor_ends, props_at, scene, actor_heights)
         start_state = dict(scene_states.setdefault(scene_id, _default_scene_state(scene)))
         events = _compile_events(
             intent.get("events"), start, end, scene, scene_id, present, world,
@@ -778,6 +1099,9 @@ def compile_stage_v2(doc, media_root, library_dir=None, stage_path=None):
         })
         last_scene = scene_id
 
+    foley = compile_foley(shots, spans, total_frames, FPS, media_root)
+    if foley is not None:
+        audio.append(foley)
     stage = {
         "renderer": "godot_pixel", "schema_version": 2, "fps": FPS,
         "total_frames": total_frames,

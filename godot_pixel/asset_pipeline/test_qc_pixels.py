@@ -55,15 +55,15 @@ def _scene_json(**overrides) -> dict:
 
 def _draw_actor(cell: Image.Image, shift: int = 0) -> None:
     draw = ImageDraw.Draw(cell)
-    left = 16 + shift
-    draw.rectangle((left, 7, left + 15, 60), fill=OUTLINE)
-    draw.rectangle((left + 1, 8, left + 14, 59), fill=FILL)
+    left = 28 + shift
+    draw.rectangle((left, 6, left + 16, 95), fill=OUTLINE)
+    draw.rectangle((left + 1, 7, left + 15, 94), fill=FILL)
 
 
 def _character_sheet(frames_walk: int = 6) -> Image.Image:
     rows = 6
-    width = max(frames_walk, 2) * 48
-    sheet = Image.new("RGBA", (width, rows * 64), (0, 0, 0, 0))
+    width = max(frames_walk, 2) * 72
+    sheet = Image.new("RGBA", (width, rows * 96), (0, 0, 0, 0))
     layout = [
         ("idle", 0, 2, 0),
         ("walk", 1, frames_walk, 1),
@@ -74,9 +74,9 @@ def _character_sheet(frames_walk: int = 6) -> Image.Image:
     ]
     for _name, row, frames, wiggle in layout:
         for frame in range(frames):
-            cell = Image.new("RGBA", (48, 64), (0, 0, 0, 0))
+            cell = Image.new("RGBA", (72, 96), (0, 0, 0, 0))
             _draw_actor(cell, shift=wiggle if frame % 2 else 0)
-            sheet.paste(cell, (frame * 48, row * 64))
+            sheet.paste(cell, (frame * 72, row * 96))
     return sheet
 
 
@@ -87,9 +87,9 @@ def _character_json() -> dict:
         "name": "林岚",
         "tags": ["女"],
         "persona": {},
-        "cell": [48, 64],
-        "foot": [24, 60],
-        "height_px": 54,
+        "cell": [72, 96],
+        "foot": [36, 95],
+        "height_px": 90,
         "shadow_w": 20,
         "actions": {
             "idle": {"row": 0, "frames": 2, "fps": 2, "loop": True},
@@ -174,15 +174,16 @@ def test_qc_character_measures_height_and_zero_foot_drift(tmp_path):
     report = qc_character(folder)
     assert report["ok"], report["issues"]
     assert report["metrics"]["foot_drift_px"] == 0
-    assert 52 <= report["metrics"]["measured_height_px"] <= 56
+    assert 88 <= report["metrics"]["measured_height_px"] <= 92
 
 
 def test_qc_character_flags_foot_drift(tmp_path):
     folder = tmp_path / "drift"
     _make_character(folder)
     sheet = Image.open(folder / "sheet.png").convert("RGBA")
-    sheet.putpixel((20, 61), OUTLINE)
-    sheet.save(folder / "sheet.png")
+    pixels = np.array(sheet)
+    pixels[95, 0:72, 3] = 0
+    Image.fromarray(pixels).save(folder / "sheet.png")
     report = qc_character(folder)
     assert not report["ok"]
     assert report["metrics"]["foot_drift_px"] >= 1

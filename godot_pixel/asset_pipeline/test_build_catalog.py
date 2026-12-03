@@ -23,7 +23,7 @@ def test_build_catalog_empty(tmp_path):
     assert catalog["characters"] == []
     assert catalog["props"] == []
     assert catalog["actions"]["required"] == ["idle", "walk", "reach", "use", "react", "sit"]
-    assert catalog["actions"]["optional"] == ["talk", "phone", "drink", "wave", "sad", "run"]
+    assert catalog["actions"]["optional"] == ["talk", "phone", "drink", "wave", "sad", "run", "ride"]
     assert catalog["effects"] == ["snow", "rain", "petals", "steam", "flicker", "neon_blink", "window_glow"]
     assert catalog["cards"] == ["phone", "sms", "notice", "title"]
 

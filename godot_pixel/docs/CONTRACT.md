@@ -125,9 +125,9 @@ renderer/prepare_pixel_story.py   清单 → 舞台 的编译器（v1 和 v2）
   "name": "林岚",
   "tags": ["女", "青年", "连帽衫"],
   "persona": {},
-  "cell": [48, 64],
-  "foot": [24, 60],
-  "height_px": 54,
+  "cell": [72, 96],
+  "foot": [36, 95],
+  "height_px": 90,
   "shadow_w": 20,
   "actions": {
     "idle":  {"row": 0, "frames": 2, "fps": 2, "loop": true},
@@ -140,13 +140,14 @@ renderer/prepare_pixel_story.py   清单 → 舞台 的编译器（v1 和 v2）
 }
 ```
 
-- `sheet.png`：每格 48×64，一行一个动作，所有帧朝右，透明背景，alpha 只有 0 和 255。
-- 脚底锚点在每格的 `(24, 60)`。同一个动作里着地脚的最低像素必须都落在第 60 行。
-- 人物身高 52 到 56 像素（成人），带 1 像素深色描边。
-- 必备动作：`idle`、`walk`、`reach`、`use`、`react`、`sit`。可选动作：`talk`、`phone`、`drink`、`wave`、`sad`、`run`。缺可选动作时播放器和编译器回退到 `idle`。
+- `sheet.png`：每格 72×96，每个动作视角占一行，原始侧面朝右，透明背景，alpha 只有 0 和 255。
+- 脚底锚点在每格的 `(36, 95)`。同一个动作里着地脚的最低像素必须都落在第 95 行。
+- 人物身高 88 到 92 像素（成人），带 1 像素深色描边。
+- 必备动作：`idle`、`walk`、`reach`、`use`、`react`、`sit`。可选动作：`talk`、`phone`、`drink`、`wave`、`sad`、`run`、`ride`。缺可选动作时播放器和编译器回退到 `idle`。
+- 每个动作除正面 `row` 外，还有 `directions.front`、`directions.side`、`directions.back`。侧面朝左由播放器水平翻转。轨道 `dir`：水平移动为 `side`，朝镜头为 `front`，离开镜头为 `back`。
+- 载具事件 `vehicle_mount`（`prop`、`actor`，载具在本场景地面）和 `vehicle_dismount`（再加 `pos`）。骑上后动作用 `ride`，载具跟着脚底移动。
 - `walk.stride_px` 是每个动画帧走过的地面像素，行走速度 = `stride_px × fps` 像素每秒。
-- `hand` 是每帧手的位置（格内坐标），拿着的道具画在这里。没有 `hand` 的动作用 `[36, 38]`。
-- 朝左时整格水平翻转。
+- `directions.<视角>.hand` 按帧存放格内手部锚点。旧角色包可用动作级 `hand`，缺省时使用 `[36, 38]`。镜像侧面时，手与脚的横坐标统一按 `cell_width - 1 - x` 换算。
 
 人设 `persona`（用于按需生成角色，`char_id = "p_" + sha1(规范化 JSON)[:10]`）：
 
@@ -245,9 +246,7 @@ CF 产出、Worker 编译器读取。语义化，用锚点和车道，时间用�
   "renderer": "godot_pixel", "pixel_stage_version": 2,
   "orientation": "portrait", "width": 1080, "height": 1920, "fps": 24,
   "pixel_cast": [
-    {"id": "lin", "name": "林岚", "persona": {"gender": "f", "age": "adult", "hair_style": "long", "hair_color": "black",
-      "top": "hoodie", "top_color": "gray", "bottom": "skirt", "bottom_color": "navy", "shoes_color": "blue", "accessory": "none"}},
-    {"id": "boss", "name": "老板", "char_id": "office_boss"}
+    {"id": "lin", "name": "林满", "char_id": "lin_raincoat"}
   ],
   "pixel_props": [{"id": "box", "prop_id": "cardboard_box", "holder": "lin"}]
 }
@@ -261,7 +260,7 @@ CF 产出、Worker 编译器读取。语义化，用锚点和车道，时间用�
   "camera": {"landscape": "wide", "portrait": "close"},
   "focus": "lin",
   "actors": [
-    {"id": "lin", "facing": 1, "action": "walk", "from": {"anchor": "door"}, "to": {"x": 190, "lane": "near"}, "then": "sit"}
+    {"id": "lin", "facing": 1, "action": "walk", "from": {"anchor": "door"}, "to": {"x": 190, "lane": "near"}, "then": "idle"}
   ],
   "events": [
     {"at": 0.6, "op": "prop_place", "prop": "box", "pos": {"x": 206, "lane": "near"}},
@@ -278,6 +277,8 @@ CF 产出、Worker 编译器读取。语义化，用锚点和车道，时间用�
 - 道具只在第一次出现时由 `pixel_props` 给初始持有者或位置，之后的归属由事件推出来。
 - 编译器按行走速度算到达时间。到不了就把终点截短到走得到的位置，不加速超过 1.25 倍。
 
+可选 `pixel.sound` 按镜头放置拟音。每条填写事件位置 `at` 和 `cue`，可选 `volume`（0 到 1）。现有音型为 `recorder_button`、`recorder_handoff`、`light_switch`、`door_knock`。音效与画面帧对齐，统一混入一条音轨。
+
 ## 10. 素材目录 catalog.json
 
 `build_catalog.py` 从 `library/` 生成。CF 侧保存一份快照，给模型选 ID 用。
@@ -289,7 +290,7 @@ CF 产出、Worker 编译器读取。语义化，用锚点和车道，时间用�
   "scenes": [{"scene_id": "konbini_night", "title": "深夜便利店门口", "template": "street_storefront",
     "time_of_day": "night", "tags": [], "lanes": {"far": 204, "mid": 222, "near": 240}, "walk_x": [16, 304],
     "anchors": {"door": {"x": 160, "lane": "far", "desc": "店门口"}}, "states": {"door": ["closed", "open"]}}],
-  "characters": [{"char_id": "office_boss", "name": "老板", "tags": [], "actions": ["idle", "walk"]}],
+  "characters": [{"char_id": "lin_raincoat", "name": "林满", "tags": [], "actions": ["idle", "walk"]}],
   "props": [{"prop_id": "cardboard_box", "title": "纸箱", "tags": [], "states": ["default"], "holdable": true}],
   "actions": {"required": ["idle", "walk", "reach", "use", "react", "sit"],
     "optional": ["talk", "phone", "drink", "wave", "sad", "run"]},
