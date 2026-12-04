@@ -49,26 +49,43 @@ static func _lamp(im: Image, x: int, y: int, scale: int) -> void:
 		_rect(im, x + 7 + scale * 2 - glow * 2, y - height + glow * 2, 4 + glow * 4, 1, Color8(106, 105, 86))
 
 
-static func _shopfront(im: Image, x: int, y: int, right_side: bool, seed: int) -> void:
-	# Small repeated street facades recede into the junction, rather than a flat verge.
-	var facade := Color8(41, 52, 59)
-	_rect(im, x, y, 34, 39, facade)
-	_rect(im, x, y, 34, 3, Color8(91, 95, 83))
-	_rect(im, x + 3, y + 6, 26, 8, Color8(24, 43, 52))
-	_rect(im, x + 4, y + 7, 24, 5, Color8(96, 137, 138) if seed % 2 else Color8(138, 100, 82))
-	for block in range(4):
-		_rect(im, x + 5 + block * 5, y + 10, 3, 1, Color8(215, 188, 122))
-	_rect(im, x + 4, y + 17, 25, 17, Color8(13, 25, 37))
-	_rect(im, x + 6, y + 18, 21, 14, Color8(54, 83, 91))
-	_rect(im, x + 7, y + 18, 18, 2, Color8(102, 130, 132))
-	_rect(im, x + 16, y + 19, 2, 14, Color8(19, 35, 48))
-	_rect(im, x + 9, y + 27, 6, 2, Color8(168, 136, 90))
-	_rect(im, x + 20, y + 26, 4, 3, Color8(164, 135, 89))
-	_rect(im, x + 2, y + 35, 30, 2, Color8(92, 95, 82))
-	if right_side:
-		_rect(im, x, y + 3, 3, 32, Color8(15, 27, 40))
+static func _shopfront(im: Image, x: int, y: int, width: int, height: int, seed: int) -> void:
+	var brick := Color8(41, 52, 59) if seed % 3 else Color8(51, 54, 57)
+	var trim := Color8(92, 99, 91) if seed % 2 else Color8(105, 85, 79)
+	var sign := Color8(64, 121, 127) if seed % 2 else Color8(129, 74, 75)
+	_rect(im, x, y, width, height, brick)
+	_rect(im, x - 1, y - 2, width + 2, 3, Color8(25, 36, 46))
+	_rect(im, x, y + 1, width, 2, trim)
+	# Brick courses and offset mortar break up the wall without adding random noise.
+	for yy in range(y + 4, y + height - 4, 6):
+		_rect(im, x + 2, yy, width - 4, 1, Color8(48, 62, 68))
+		for xx in range(x + 3 + (yy % 12) / 2, x + width - 2, 11):
+			_rect(im, xx, yy - 4, 1, 4, Color8(52, 64, 68))
+	# Sign boxes have deliberately different sizes, accents, and light falloff.
+	var sign_y := y + maxi(5, height / 6)
+	_rect(im, x + 2, sign_y - 1, width - 4, 8, Color8(15, 29, 40))
+	_rect(im, x + 3, sign_y, width - 6, 5, sign)
+	_rect(im, x + 3, sign_y, width - 6, 1, Color8(144, 177, 162) if seed % 2 else Color8(192, 129, 109))
+	for block in range(maxi(2, width / 9)):
+		_rect(im, x + 5 + block * 7, sign_y + 3, 3 + block % 2, 1, Color8(225, 191, 126))
+	_rect(im, x + 3, sign_y + 7, width - 6, 2, trim)
+	var glazing_y := sign_y + 10
+	var glazing_h := maxi(5, y + height - glazing_y - 4)
+	_rect(im, x + 4, glazing_y, width - 8, glazing_h, Color8(13, 25, 37))
+	_rect(im, x + 6, glazing_y + 2, width - 12, glazing_h - 4, Color8(46, 75, 83))
+	_rect(im, x + 7, glazing_y + 2, width - 14, 2, Color8(94, 129, 131))
+	_rect(im, x + width / 2, glazing_y + 2, 2, glazing_h - 4, Color8(19, 35, 48))
+	_rect(im, x + 8, glazing_y + glazing_h - 8, maxi(3, width / 6), 2, Color8(170, 136, 91))
+	_rect(im, x + width - 14, glazing_y + glazing_h - 10, 4, 3, Color8(178, 145, 96))
+	_rect(im, x + 1, y + height - 4, width - 2, 2, trim)
+	_rect(im, x + 2, y + height - 2, width - 4, 1, Color8(139, 115, 88))
+	if seed % 2 == 0:
+		# One storefront has a striped awning, another a flat brick parapet.
+		_rect(im, x + 2, glazing_y - 2, width - 4, 3, Color8(128, 87, 76))
+		for stripe in range(x + 3, x + width - 3, 7):
+			_rect(im, stripe, glazing_y - 2, 3, 3, Color8(167, 149, 110))
 	else:
-		_rect(im, x + 31, y + 3, 3, 32, Color8(15, 27, 40))
+		_rect(im, x + 2, glazing_y - 1, width - 4, 1, Color8(100, 120, 116))
 
 
 static func paint(im: Image, spec: Dictionary, frame_index: int) -> void:
@@ -124,11 +141,11 @@ static func paint(im: Image, spec: Dictionary, frame_index: int) -> void:
 		if dash_phase < 16:
 			_rect(im, center - maxi(1, roundi(t * 2.0)), y, maxi(1, roundi(t * 3.0)), 1, Color8(235, 224, 166))
 		# Narrow, broken reflections; a solid bright stripe reads like a flat vector road.
-		if y > horizon + 20:
-			for n in range(7):
+		if y > horizon + 20 and y % 4 == 0:
+			for n in range(3):
 				var rx := left + 5 + _hash(y / 4, n) % maxi(1, spread * 2 - 11)
-				if _hash(n + frame_index / 3, y) % 9 < 2:
-					_rect(im, rx, y, 1 + roundi(t * 3.0), 1, Color8(75, 91, 99) if n % 2 else Color8(105, 97, 82))
+				if _hash(n + frame_index / 3, y) % 5 < 2:
+					_rect(im, rx, y, 2 + roundi(t * 3.0), 1, Color8(70, 92, 104) if n % 2 else Color8(101, 91, 74))
 		if y > horizon + 32 and y % 9 == 0:
 			_rect(im, left - 26, y, maxi(1, roundi(t * 10.0)), 1, Color8(95, 89, 73))
 			_rect(im, right + 15, y, maxi(1, roundi(t * 8.0)), 1, Color8(95, 89, 73))
@@ -136,20 +153,33 @@ static func paint(im: Image, spec: Dictionary, frame_index: int) -> void:
 			_rect(im, left + 15, y, maxi(3, roundi(t * 28.0)), 2, Color8(56, 83, 96))
 			_rect(im, right - 28, y, maxi(3, roundi(t * 24.0)), 1, Color8(96, 84, 71))
 
-	# Streetfronts in the foreground are clipped naturally by the later cabin trim.
-	for side in range(2):
-		for n in range(3):
-			var street_x := 28 + n * 28 - yaw / 3 if side == 0 else w - 59 - n * 28 - yaw / 3
-			_shopfront(im, street_x, 133 + n * 8, side == 1, n + side)
+	# Pools are clusters of stepped ink and deliberate amber reflections.
+	for pool in range(4):
+		var py := horizon + 42 + pool * 15
+		var pt := float(py - horizon) / float(depth)
+		var px: int = vanishing + int([-24, 19, -38, 32][pool])
+		for dy in range(8 + pool * 2):
+			var band := maxi(2, 11 + pool * 4 - absi(dy - 4 - pool) * 2)
+			_rect(im, px - band / 2, py + dy, band, 1, Color8(43, 65, 78) if dy % 2 else Color8(48, 71, 82))
+			if dy % 3 == 0:
+				_rect(im, px - 2 + dy % 5, py + dy, maxi(2, roundi(4.0 * pt)), 1, Color8(157, 130, 91))
+	# Bespoke depths and silhouettes rather than six same-size repeated facades.
+	_shopfront(im, -15 - yaw / 4, 106, 62, 90, 2)
+	_shopfront(im, 51 - yaw / 3, 123, 43, 64, 3)
+	_shopfront(im, 101 - yaw / 2, 137, 25, 40, 4)
+	_shopfront(im, w - 47 - yaw / 4, 109, 65, 89, 5)
+	_shopfront(im, w - 93 - yaw / 3, 126, 39, 61, 6)
+	_shopfront(im, w - 130 - yaw / 2, 139, 24, 38, 7)
 
 	# Perspective depth cues: repeated lamps and roadside bollards grow toward camera.
-	for index in range(3):
-		var t: float = float([0.16, 0.35, 0.63][index])
+	for index in range(2):
+		var t: float = float([0.29, 0.61][index])
 		var yy := horizon + roundi(float(depth) * t)
 		var cx := vanishing + roundi(float(spec.get("bend", 0)) * t * t)
 		var edge := roundi(float(half_near) * pow(t, 1.38)) + 8
-		_lamp(im, cx - edge - 12, yy, index + 1)
-		_lamp(im, cx + edge + 8, yy, index + 1)
+		_lamp(im, cx - edge - 12, yy, index + 2)
+		if index == 1:
+			_lamp(im, cx + edge + 8, yy, index + 2)
 		for side in [-1, 1]:
 			var post_x: int = cx + side * (edge + 2)
 			_rect(im, post_x, yy - 5 - index * 3, 2 + index, 6 + index * 3, Color8(194, 181, 129))

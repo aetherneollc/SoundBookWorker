@@ -477,6 +477,30 @@ func _car_line(x0: int, y0: int, x1: int, y1: int, color: Color) -> void:
 		_plot(roundi(lerpf(float(x0), float(x1), t)), roundi(lerpf(float(y0), float(y1), t)), color)
 
 
+func _car_digits(value: String, x: int, y: int, color: Color) -> void:
+	var glyphs := {
+		"0": ["111", "101", "101", "101", "111"],
+		"1": ["010", "110", "010", "010", "111"],
+		"2": ["111", "001", "111", "100", "111"],
+		"3": ["111", "001", "111", "001", "111"],
+		"4": ["101", "101", "111", "001", "001"],
+		"5": ["111", "100", "111", "001", "111"],
+		"6": ["111", "100", "111", "101", "111"],
+		"7": ["111", "001", "010", "010", "010"],
+		"8": ["111", "101", "111", "101", "111"],
+		"9": ["111", "101", "111", "001", "111"],
+	}
+	for digit_index in range(value.length()):
+		var digit := value.substr(digit_index, 1)
+		if not glyphs.has(digit):
+			continue
+		var rows: Array = glyphs[digit]
+		for yy in range(5):
+			for xx in range(3):
+				if rows[yy].substr(xx, 1) == "1":
+					_plot(x + digit_index * 4 + xx, y + yy, color)
+
+
 func _paint_vehicle_interior(spec: Dictionary) -> void:
 	var w := master.get_width()
 	var h := master.get_height()
@@ -527,6 +551,10 @@ func _paint_vehicle_interior(spec: Dictionary) -> void:
 		_car_rect(side_x, 218, side_x + side_width, 221, trim)
 		_car_rect(side_x + 5, 232, side_x + side_width - 4, 235, Color8(74, 94, 101))
 		_car_rect(side_x + 11, 247, side_x + side_width - 9, 250, Color8(35, 50, 61))
+		_car_rect(side_x + 11, 239, side_x + 26, 242, Color8(91, 113, 114))
+		_car_rect(side_x + 14, 240, side_x + 23, 241, Color8(169, 172, 147))
+		for stitch_y in range(262, 318, 7):
+			_plot(side_x + side_width - 8, stitch_y, Color8(84, 98, 95))
 	# Droplets sit on the glass; sparse pixels preserve the depth of the street art.
 	for i in range(34):
 		var rx := 18 + (i * 71 + 23) % 284
@@ -535,6 +563,14 @@ func _paint_vehicle_interior(spec: Dictionary) -> void:
 			_plot(rx, ry, Color8(119, 171, 183))
 			if i % 3 == 0:
 				_plot(rx, ry + 1, Color8(75, 112, 129))
+	# A restrained wiped crescent and blade at the foot of the windshield.
+	for i in range(36):
+		var wipe_x := 54 + i * 3
+		var wipe_y := 217 - roundi(10.0 * sin(float(i) * PI / 35.0))
+		if i % 3 != 0:
+			_plot(wipe_x, wipe_y, Color8(82, 120, 132))
+	_car_line(103, 222, 151, 210, Color8(31, 45, 55))
+	_car_line(112, 219, 153, 209, Color8(120, 143, 140))
 	# Curved dashboard brow and its two bands of reflected street light.
 	for x in range(0, w):
 		var u := absf(float(x - cx)) / float(w / 2)
@@ -550,6 +586,12 @@ func _paint_vehicle_interior(spec: Dictionary) -> void:
 	_car_rect(0, 256, w, h, Color8(23, 32, 46))
 	for x in range(7, w - 7, 16):
 		_car_rect(x, 257, x + 9, 258, Color8(33, 49, 62))
+	for x in range(7, w - 7, 9):
+		_plot(x, 276, Color8(59, 70, 75))
+	# Warm reflected traffic light on the stitched dash edge.
+	for x in range(24, w - 24, 6):
+		if (x / 6 + frame / 12) % 5 == 0:
+			_plot(x, 247, Color8(116, 91, 69))
 	# Recessed centre binnacle and asymmetric vents create a recognisable cabin.
 	_car_rect(cx - 65, 238, cx + 66, 296, shadow)
 	_car_rect(cx - 63, 239, cx + 64, 241, Color8(74, 101, 109))
@@ -559,6 +601,9 @@ func _paint_vehicle_interior(spec: Dictionary) -> void:
 		_car_rect(vent_x + 2, 250, vent_x + 16, 252, glint)
 		for vy in range(254, 268, 4):
 			_car_rect(vent_x + 3, vy, vent_x + 15, vy + 1, Color8(68, 91, 98))
+		_car_rect(vent_x + 7, 254, vent_x + 9, 265, Color8(111, 129, 127))
+	_car_rect(cx - 58, 283, cx + 59, 286, Color8(87, 107, 111))
+	_car_rect(cx - 56, 286, cx + 57, 287, Color8(148, 136, 103))
 	# Instrument dials: shaded bezels, luminous ticks, colored needles.
 	for gauge_x in [cx - 31, cx + 31]:
 		for y in range(248, 283):
@@ -568,12 +613,18 @@ func _paint_vehicle_interior(spec: Dictionary) -> void:
 					_plot(x, y, Color8(101, 126, 131) if r > 0.78 else (Color8(16, 28, 40) if r < 0.68 else Color8(53, 74, 84)))
 		for tick in range(-3, 4):
 			_car_rect(gauge_x + tick * 4 - 1, 252 + absi(tick) * 2, gauge_x + tick * 4 + 1, 254 + absi(tick) * 2, warm if tick > 1 else Color8(133, 210, 198))
+		for tick_y in range(259, 273, 5):
+			_car_rect(gauge_x - 15, tick_y, gauge_x - 13, tick_y + 1, Color8(148, 204, 190))
+			_car_rect(gauge_x + 14, tick_y, gauge_x + 16, tick_y + 1, warm)
+		_car_digits("0", gauge_x - 11, 268, Color8(151, 189, 184))
+		_car_digits("4", gauge_x - 2, 257, Color8(151, 189, 184))
+		_car_digits("8", gauge_x + 9, 268, Color8(198, 163, 105))
 		_car_line(gauge_x, 270, gauge_x + 9, 258, Color8(242, 102, 83))
 		_car_rect(gauge_x - 2, 268, gauge_x + 3, 273, Color8(174, 198, 188))
 	_car_rect(cx - 10, 252, cx + 11, 279, shadow)
 	_car_rect(cx - 8, 256, cx + 9, 274, Color8(17, 51, 56))
-	_car_rect(cx - 5, 259, cx + 6, 261, Color8(118, 229, 201))
-	_car_rect(cx - 4, 265, cx + 5, 267, Color8(98, 194, 177))
+	_car_digits("68", cx - 4, 259, Color8(118, 229, 201))
+	_car_rect(cx - 6, 266, cx + 7, 267, Color8(67, 118, 113))
 	_car_rect(cx - 2, 271, cx + 3, 272, warm)
 	# Pixel stitched leather rim, three spokes and metal hub.
 	for y in range(262, 321):
@@ -583,6 +634,8 @@ func _paint_vehicle_interior(spec: Dictionary) -> void:
 				_plot(x, y, Color8(13, 20, 29) if ring > 0.96 else (Color8(99, 116, 119) if y < 278 else Color8(40, 54, 63)))
 				if (x + y) % 13 == 0 and ring > 0.92:
 					_plot(x, y, Color8(171, 148, 104))
+				if ring > 0.78 and ring < 0.88 and (x + y * 3) % 11 < 2:
+					_plot(x, y, Color8(74, 91, 96))
 	_car_line(cx - 43, 280, cx - 8, 294, Color8(101, 121, 126))
 	_car_line(cx + 43, 280, cx + 8, 294, Color8(101, 121, 126))
 	for k in range(4):
@@ -593,6 +646,10 @@ func _paint_vehicle_interior(spec: Dictionary) -> void:
 	_car_rect(cx - 12, 288, cx + 13, 299, Color8(74, 91, 101))
 	_car_rect(cx - 7, 290, cx + 8, 292, Color8(128, 151, 150))
 	_car_rect(cx - 3, 294, cx + 4, 296, warm)
+	_car_rect(cx - 38, 276, cx - 30, 278, Color8(102, 113, 109))
+	_car_rect(cx + 31, 276, cx + 39, 278, Color8(102, 113, 109))
+	_car_rect(cx - 31, 278, cx - 27, 279, warm)
+	_car_rect(cx + 27, 278, cx + 31, 279, Color8(102, 179, 160))
 
 func _paint_world(scene: Dictionary, states: Dictionary, actors: Dictionary, prop_items: Array) -> void:
 	_ensure_master(scene)
