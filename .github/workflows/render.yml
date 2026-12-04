@@ -427,7 +427,10 @@ jobs:
         run: |
           orientation="$(python -c 'import json;print(json.load(open("manifest.json", encoding="utf-8"))["orientation"])')"
           godot="$(bash scripts/find_godot_linux.sh)"
-          xvfb-run -a -s '-screen 0 1920x1080x24' python godot_pixel/render_pixel_story.py \
+          # Portrait v2 renders at 1080x1920; the virtual display must contain that window.
+          screen='1920x1080x24'
+          if [ "$orientation" = 'portrait' ]; then screen='1920x2160x24'; fi
+          xvfb-run -a -s "-screen 0 $screen" python godot_pixel/render_pixel_story.py \
             pixel_stage.json output.mp4 --aspect "$orientation" --godot "$godot" --qc qc.json
       - name: Install Remotion
         if: ${{ steps.renderer.outputs.mode == 'remotion' }}

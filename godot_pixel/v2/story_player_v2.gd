@@ -456,11 +456,36 @@ func _rider_feet(prop: Dictionary, x: int, y: int, flip: bool) -> Vector2i:
 	return Vector2i(x, y - 10)
 
 
+func _paint_road_perspective(spec: Dictionary) -> void:
+	var horizon := int(spec.get("horizon", 125))
+	var vanishing_x := int(spec.get("vanishing_x", master.get_width() / 2))
+	var half_near := int(spec.get("half_near", 125))
+	var speed := int(spec.get("speed", 2))
+	var depth := maxi(1, master.get_height() - horizon)
+	for y in range(horizon, master.get_height()):
+		var t := float(y - horizon) / float(depth)
+		var half_width := maxi(2, roundi(float(half_near) * t * t))
+		var center := vanishing_x + roundi(float(spec.get("bend", 0)) * t * t)
+		var marker := (int(t * t * 160.0) + frame * speed) % 32 < 15
+		for x in range(maxi(0, center - half_width - 3), mini(master.get_width(), center + half_width + 4)):
+			var delta := absi(x - center)
+			var color := Color8(48, 49, 65, 255)
+			if delta > half_width:
+				color = Color8(213, 182, 89, 255)
+			elif delta < maxi(1, roundi(t * 2.0)) and marker:
+				color = Color8(236, 226, 172, 255)
+			elif delta > half_width - 3:
+				color = Color8(108, 112, 126, 255)
+			master.set_pixel(x, y, color)
+
+
 func _paint_world(scene: Dictionary, states: Dictionary, actors: Dictionary, prop_items: Array) -> void:
 	_ensure_master(scene)
 	master.fill(Color8(12, 14, 22, 255))
 	var bg: Image = scene.bg
 	_blit_cover(bg)
+	if scene.data.has("road_perspective"):
+		_paint_road_perspective(scene.data.road_perspective)
 	var layers: Dictionary = scene.layers
 	for target in states:
 		if not layers.has(target):

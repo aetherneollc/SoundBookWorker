@@ -210,6 +210,21 @@ def _load_prop_states(library: Path, prop_id: str, shot_id: str = "S01", kind: s
     _library_file(folder, "sheet.png")
     states = data.get("states")
     require(isinstance(states, dict) and states, f"{kind}:{prop_id} in {shot_id} needs states")
+    role = data.get("role", "prop")
+    require(role in ("prop", "weapon", "vehicle"), f"{kind}:{prop_id} in {shot_id} has invalid role")
+    if role in ("weapon", "vehicle"):
+        cell, foot = data.get("cell"), data.get("foot")
+        require(isinstance(cell, list) and len(cell) == 2 and all(_is_int(v) and v > 0 for v in cell), f"{role}:{prop_id} needs cell [w,h]")
+        require(isinstance(foot, list) and len(foot) == 2 and all(_is_int(v) for v in foot)
+                and 0 <= foot[0] < cell[0] and 0 <= foot[1] < cell[1], f"{role}:{prop_id} needs foot inside cell")
+        require("default" in states, f"{role}:{prop_id} needs default state")
+        if role == "weapon":
+            require(data.get("holdable") is True, f"weapon:{prop_id} must be holdable")
+        else:
+            seat = data.get("seat")
+            require(isinstance(seat, dict) and all(_is_int(seat.get(axis)) and 0 <= seat[axis] < cell[i]
+                    for i, axis in enumerate(("x", "y"))) and data.get("seat_space") == "cell",
+                    f"vehicle:{prop_id} needs seat inside cell")
     for name, spec in states.items():
         require(isinstance(name, str) and isinstance(spec, dict), "invalid prop state")
         require(_is_int(spec.get("row")) and spec["row"] >= 0, "prop state row must be an integer")
@@ -223,6 +238,21 @@ def _load_scene_v2(library: Path, scene_id: str) -> tuple[dict, Path]:
     folder = library / "scenes" / _named_id(scene_id, "scene_id")
     data = _read_json_object(folder / "scene.json")
     _library_file(folder, "bg.png")
+    if "road_perspective" in data:
+        road = data["road_perspective"]
+        size = data.get("size", [320, 320])
+        require(isinstance(road, dict) and isinstance(size, list) and len(size) == 2,
+                "road_perspective needs a scene size and object")
+        require(_is_int(road.get("horizon")) and 0 <= road["horizon"] < size[1] - 20,
+                "road_perspective horizon outside scene")
+        require(_is_int(road.get("vanishing_x")) and 0 <= road["vanishing_x"] < size[0],
+                "road_perspective vanishing_x outside scene")
+        require(_is_int(road.get("half_near")) and 10 <= road["half_near"] <= size[0],
+                "road_perspective half_near invalid")
+        require(_is_int(road.get("speed", 2)) and 0 <= road.get("speed", 2) <= 20,
+                "road_perspective speed invalid")
+        require(_is_int(road.get("bend", 0)) and abs(road.get("bend", 0)) <= size[0] // 3,
+                "road_perspective bend invalid")
     for occ in data.get("occluders") or []:
         require(isinstance(occ, dict), "occluder must be an object")
         _library_file(folder, occ.get("file"))

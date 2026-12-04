@@ -887,6 +887,47 @@ def generate_all(library: Path | None = None) -> dict:
     return {"props": written, "palette": palette, "dir": str(props_root)}
 
 
+def generate_role_asset(library: Path, prop_id: str, role: str, description: str,
+                        image_provider, *, cell: tuple[int, int], seat: tuple[int, int] | None = None) -> Path:
+    """Author one opt-in weapon/vehicle asset using an injected image provider.
+
+    ``image_provider(prompt, size)`` returns an RGBA PIL image; callers own provider
+    credentials and costs. This function never invokes a hosted service itself.
+    """
+    if role not in ("weapon", "vehicle") or not prop_id or not prop_id.replace("_", "").isalnum():
+        raise ValueError("role must be weapon/vehicle and prop_id must be an identifier")
+    width, height = cell
+    if not (8 <= width <= 256 and 8 <= height <= 256):
+        raise ValueError("cell must be between 8 and 256 pixels")
+    if role == "vehicle" and (seat is None or not (0 <= seat[0] < width and 0 <= seat[1] < height)):
+        raise ValueError("vehicle needs a seat anchor inside cell")
+    prompt = (f"Pixel art sprite, {role}, {description}. One complete object, transparent background, "
+              f"three-quarter rear view for vehicle driving shot" if role == "vehicle" else
+              f"Pixel art sprite, weapon, {description}. One complete side-view object, transparent background, grip visible")
+    image = image_provider(prompt, cell)
+    if not isinstance(image, Image.Image) or image.size != cell:
+        raise ValueError("provider must return a PIL image at the requested cell size")
+    sheet = maybe_quantize(image.convert("RGBA"))
+    if not sheet.getbbox():
+        raise ValueError("generated sprite is empty")
+    directory = Path(library) / "props" / prop_id
+    directory.mkdir(parents=True, exist_ok=True)
+    sheet.save(directory / "sheet.png")
+    metadata = {"schema_version": 1, "prop_id": prop_id, "role": role,
+                "title": description, "cell": list(cell), "foot": [width // 2, height - 1],
+                "holdable": role == "weapon", "shadow_w": max(4, width // 2),
+                "states": {"default": {"row": 0, "frames": 1, "fps": 1, "loop": False}}}
+    if role == "vehicle":
+        metadata.update(seat={"x": seat[0], "y": seat[1]}, seat_space="cell")
+    write_json(directory / "prop.json", metadata)
+    write_json(directory / "source.json", {"origin": "generated", "provider": "injected",
+               "model": "", "prompt": prompt, "seed": 0, "cost_usd": 0,
+               "license": "caller-supplied", "author": "", "source_url": "",
+               "input_hash": hashlib.sha256((directory / "sheet.png").read_bytes()).hexdigest(),
+               "created_at": CREATED_AT})
+    return directory
+
+
 def build_preview(library: Path, dest: Path, scale: int = 3) -> None:
     labels_font = ImageFont.load_default()
     tiles = []
