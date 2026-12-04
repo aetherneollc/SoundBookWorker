@@ -5,6 +5,7 @@ const FONT_SIZE := 12
 const INK_ABOVE := 10
 const LINE_STEP := 14
 const DEFAULT_HAND := Vector2i(36, 38)
+const RoadArt = preload("res://road_art.gd")
 
 var aspect := "landscape"
 var view_w := 320
@@ -457,109 +458,141 @@ func _rider_feet(prop: Dictionary, x: int, y: int, flip: bool) -> Vector2i:
 
 
 func _paint_road_perspective(spec: Dictionary) -> void:
-	var horizon := int(spec.get("horizon", 125))
-	var yaw := float(spec.get("yaw_amplitude", 0)) * sin(float(frame) * float(spec.get("yaw_rate", 0.04)))
-	var vanishing_x := int(spec.get("vanishing_x", master.get_width() / 2)) + roundi(yaw)
-	var half_near := int(spec.get("half_near", 125))
-	var speed := int(spec.get("speed", 2))
-	var depth := maxi(1, master.get_height() - horizon)
-	for y in range(horizon, master.get_height()):
-		var t := float(y - horizon) / float(depth)
-		var half_width := maxi(2, roundi(float(half_near) * t * t))
-		var center := vanishing_x + roundi(float(spec.get("bend", 0)) * t * t)
-		var marker := (int(t * t * 160.0) + frame * speed) % 32 < 15
-		for x in range(maxi(0, center - half_width - 3), mini(master.get_width(), center + half_width + 4)):
-			var delta := absi(x - center)
-			var color := Color8(48, 49, 65, 255)
-			if delta > half_width:
-				color = Color8(213, 182, 89, 255)
-			elif delta < maxi(1, roundi(t * 2.0)) and marker:
-				color = Color8(236, 226, 172, 255)
-			elif delta > half_width - 3:
-				color = Color8(108, 112, 126, 255)
-			master.set_pixel(x, y, color)
+	RoadArt.paint(master, spec, frame)
+
+
+func _car_rect(x0: int, y0: int, x1: int, y1: int, color: Color) -> void:
+	var left := clampi(x0, 0, master.get_width())
+	var top := clampi(y0, 0, master.get_height())
+	var right := clampi(x1, left, master.get_width())
+	var bottom := clampi(y1, top, master.get_height())
+	if right > left and bottom > top:
+		master.fill_rect(Rect2i(left, top, right - left, bottom - top), color)
+
+
+func _car_line(x0: int, y0: int, x1: int, y1: int, color: Color) -> void:
+	var steps := maxi(absi(x1 - x0), absi(y1 - y0))
+	for i in range(steps + 1):
+		var t := float(i) / float(maxi(1, steps))
+		_plot(roundi(lerpf(float(x0), float(x1), t)), roundi(lerpf(float(y0), float(y1), t)), color)
 
 
 func _paint_vehicle_interior(spec: Dictionary) -> void:
 	var w := master.get_width()
 	var h := master.get_height()
 	var yaw := roundi(float(spec.get("yaw_amplitude", 0)) * sin(float(frame) * float(spec.get("yaw_rate", 0.04))))
-	var view_shift := roundi(float(yaw) * 0.5)
-	var side := absi(yaw) > 25
+	var gaze := clampi(roundi(float(yaw) * 0.50), -30, 30)
+	var cx := w / 2 - gaze
+	var turn := absi(yaw)
 	var side_left := yaw < 0
-	var side_width := clampi(roundi(float(absi(yaw) - 25) * 2.5), 0, 90) if side else 0
-	var pillar_x := (side_width + 9) if side_left else (w - side_width - 9)
-	# Interior trim follows head motion; the instrument panel shifts opposite the gaze.
-	for y in range(0, h):
-		for x in range(0, w):
-			var border := y < 8 or (y < 220 and (x < 8 or x >= w - 8))
-			var dash := y >= 232 - roundi(8.0 * absf(float(x - w / 2)) / float(w / 2))
-			if border or dash:
-				master.set_pixel(x, y, Color8(24, 31, 43, 255))
-			if y >= 224 and y < 232 and x >= 8 and x < w - 8:
-				master.set_pixel(x, y, Color8(80, 93, 104, 255))
-	# Windshield sloping A pillars and roof. The side glazing expands on the turn side.
-	for y in range(8, 230):
-		var slope := roundi(float(y - 8) * 0.11)
-		for k in range(0, 9):
-			_plot(9 + slope + k, y, Color8(42, 51, 63, 255))
-			_plot(w - 10 - slope - k, y, Color8(42, 51, 63, 255))
-	if side:
-		var x0 := 8 if side_left else w - side_width - 8
-		for y in range(38, 212):
-			for x in range(x0, x0 + side_width):
-				var edge := y < 45 or y > 203 or x < x0 + 5 or x > x0 + side_width - 5
-				var glass := Color8(113, 151, 158, 255) if y < 112 else Color8(51, 98, 77, 255)
-				_plot(x, y, Color8(31, 41, 53, 255) if edge else glass)
-		for y in range(38, 220):
-			for k in range(0, 13):
-				_plot(pillar_x + k if side_left else pillar_x - k, y, Color8(31, 39, 50, 255))
-		# Side mirror mounted below the side window.
-		var mx := x0 + side_width - 27 if side_left else x0 + 9
-		for y in range(148, 166):
-			for x in range(mx, mx + 23):
-				_plot(x, y, Color8(26, 34, 44, 255) if x < mx + 3 or y < 151 or y > 162 else Color8(110, 140, 149, 255))
-	# Steerer's gauge cluster: twin dials, ticks, pointer and numeric speed.
-	var dx := clampi(-view_shift, -38, 38)
-	var gauge_x := w / 2 + dx
-	for y in range(248, 290):
-		for x in range(gauge_x - 57, gauge_x + 58):
-			if x >= 0 and x < w:
-				master.set_pixel(x, y, Color8(39, 49, 61, 255))
-	for center in [gauge_x - 29, gauge_x + 29]:
-		for y in range(256, 283):
-			for x in range(center - 15, center + 16):
-				var r: int = (x - center) * (x - center) + (y - 269) * (y - 269)
-				if r < 210:
-					_plot(x, y, Color8(113, 128, 132, 255) if r > 142 else Color8(14, 23, 32, 255))
-		for tick in range(-2, 3):
-			_plot(center + tick * 5, 260, Color8(240, 193, 86, 255))
-		for k in range(0, 10):
-			_plot(center + k, 269 - k / 2, Color8(235, 99, 72, 255))
-	for y in range(260, 280):
-		for x in range(gauge_x - 5, gauge_x + 6):
-			_plot(x, y, Color8(33, 49, 62, 255))
-	for x in range(gauge_x - 4, gauge_x + 5):
-		_plot(x, 268, Color8(134, 221, 196, 255))
-		_plot(x, 272, Color8(134, 221, 196, 255))
-	# Steering wheel is a hollow ring with spokes, not a solid grey disc.
-	var wheel_x := w / 2 + dx
-	for y in range(261, 319):
-		for x in range(wheel_x - 46, wheel_x + 47):
-			var r := pow(float(x - wheel_x) / 46.0, 2.0) + pow(float(y - 291) / 30.0, 2.0)
-			if r > 0.68 and r < 1.0:
-				_plot(x, y, Color8(19, 25, 33, 255))
-			elif r > 0.58 and r <= 0.68:
-				_plot(x, y, Color8(115, 119, 117, 255))
-	for k in range(0, 29):
-		_plot(wheel_x - 5 - k, 291 - k / 3, Color8(31, 37, 45, 255))
-		_plot(wheel_x + 5 + k, 291 - k / 3, Color8(31, 37, 45, 255))
-		_plot(wheel_x, 296 + k / 2, Color8(31, 37, 45, 255))
-	for y in range(284, 300):
-		for x in range(wheel_x - 12, wheel_x + 13):
-			if pow(float(x - wheel_x) / 12.0, 2.0) + pow(float(y - 292) / 8.0, 2.0) < 1.0:
-				_plot(x, y, Color8(74, 83, 91, 255))
-
+	var side_width := clampi(roundi(float(turn - 16) * 1.55), 0, 72)
+	var shadow := Color8(15, 23, 35)
+	var body := Color8(29, 41, 56)
+	var trim := Color8(53, 70, 82)
+	var glint := Color8(122, 156, 165)
+	var warm := Color8(224, 156, 90)
+	# Thin roof and angled A pillars leave the landscape visible through the glass.
+	var roof_y := 119 if aspect == "landscape" else 0
+	_car_rect(0, roof_y, w, roof_y + 3, Color8(49, 67, 81))
+	_car_rect(0, roof_y + 3, w, roof_y + 5, Color8(89, 112, 120))
+	for y in range(roof_y + 3, 222):
+		var inset := roundi(float(y - roof_y) * 0.22)
+		_car_rect(0, y, 8 + inset, y + 1, body)
+		_car_rect(8 + inset, y, 11 + inset, y + 1, trim)
+		_car_rect(w - 8 - inset, y, w, y + 1, body)
+		_car_rect(w - 11 - inset, y, w - 8 - inset, y + 1, trim)
+		if y % 7 == 0:
+			_plot(10 + inset, y, glint)
+			_plot(w - 11 - inset, y, glint)
+	# Window drops from the roof into a real side window when the driver turns.
+	if side_width > 0:
+		var side_x := 0 if side_left else w - side_width
+		var edge_x := side_width if side_left else w - side_width
+		_car_rect(side_x, 126, side_x + side_width, 129, body)
+		_car_rect(side_x, 126, side_x + side_width, 127, glint)
+		_car_rect(side_x, 205, side_x + side_width, 214, body)
+		_car_rect(side_x, 205, side_x + side_width, 207, trim)
+		_car_rect(edge_x - 5, 127, edge_x + 5, 214, shadow)
+		_car_rect(edge_x - 4, 127, edge_x - 2, 208, glint)
+		for y in range(133, 202, 17):
+			var bead_x := side_x + 9 + (y * 13) % maxi(1, side_width - 16)
+			_car_rect(bead_x, y, bead_x + 1, y + 3, Color8(143, 191, 194))
+		var mirror_x := side_width - 29 if side_left else w - side_width + 3
+		_car_rect(mirror_x, 169, mirror_x + 25, 187, shadow)
+		_car_rect(mirror_x + 3, 172, mirror_x + 22, 183, Color8(51, 100, 122))
+		_car_line(mirror_x + 5, 181, mirror_x + 18, 175, Color8(145, 184, 179))
+		_car_rect(mirror_x + 10, 187, mirror_x + 14, 208, body)
+		# Upholstered door below the side glazing, with thin metallic trim.
+		_car_rect(side_x, 216, side_x + side_width, h, shadow)
+		_car_rect(side_x, 218, side_x + side_width, 221, trim)
+		_car_rect(side_x + 5, 232, side_x + side_width - 4, 235, Color8(74, 94, 101))
+		_car_rect(side_x + 11, 247, side_x + side_width - 9, 250, Color8(35, 50, 61))
+	# Droplets sit on the glass; sparse pixels preserve the depth of the street art.
+	for i in range(34):
+		var rx := 18 + (i * 71 + 23) % 284
+		var ry := 127 + (i * 47 + frame / 3) % 80
+		if rx > 18 + roundi(float(ry - 120) * 0.22) and rx < w - 18 - roundi(float(ry - 120) * 0.22):
+			_plot(rx, ry, Color8(119, 171, 183))
+			if i % 3 == 0:
+				_plot(rx, ry + 1, Color8(75, 112, 129))
+	# Curved dashboard brow and its two bands of reflected street light.
+	for x in range(0, w):
+		var u := absf(float(x - cx)) / float(w / 2)
+		var lip := 219 + roundi(10.0 * (1.0 - u * u))
+		if side_width > 0 and ((side_left and x < side_width) or (not side_left and x >= w - side_width)):
+			continue
+		_car_rect(x, lip, x + 1, lip + 2, Color8(99, 128, 133))
+		_car_rect(x, lip + 2, x + 1, lip + 5, trim)
+		_car_rect(x, lip + 5, x + 1, h, body if (x + frame / 18) % 17 < 13 else Color8(34, 47, 61))
+		if x % 23 < 9:
+			_plot(x, lip + 7, Color8(57, 77, 91))
+	_car_rect(0, 253, w, 256, shadow)
+	_car_rect(0, 256, w, h, Color8(23, 32, 46))
+	for x in range(7, w - 7, 16):
+		_car_rect(x, 257, x + 9, 258, Color8(33, 49, 62))
+	# Recessed centre binnacle and asymmetric vents create a recognisable cabin.
+	_car_rect(cx - 65, 238, cx + 66, 296, shadow)
+	_car_rect(cx - 63, 239, cx + 64, 241, Color8(74, 101, 109))
+	_car_rect(cx - 60, 243, cx + 61, 291, Color8(37, 53, 68))
+	for vent_x in [cx - 84, cx + 70]:
+		_car_rect(vent_x, 248, vent_x + 18, 269, shadow)
+		_car_rect(vent_x + 2, 250, vent_x + 16, 252, glint)
+		for vy in range(254, 268, 4):
+			_car_rect(vent_x + 3, vy, vent_x + 15, vy + 1, Color8(68, 91, 98))
+	# Instrument dials: shaded bezels, luminous ticks, colored needles.
+	for gauge_x in [cx - 31, cx + 31]:
+		for y in range(248, 283):
+			for x in range(gauge_x - 19, gauge_x + 20):
+				var r := pow(float(x - gauge_x) / 19.0, 2.0) + pow(float(y - 266) / 18.0, 2.0)
+				if r < 1.0:
+					_plot(x, y, Color8(101, 126, 131) if r > 0.78 else (Color8(16, 28, 40) if r < 0.68 else Color8(53, 74, 84)))
+		for tick in range(-3, 4):
+			_car_rect(gauge_x + tick * 4 - 1, 252 + absi(tick) * 2, gauge_x + tick * 4 + 1, 254 + absi(tick) * 2, warm if tick > 1 else Color8(133, 210, 198))
+		_car_line(gauge_x, 270, gauge_x + 9, 258, Color8(242, 102, 83))
+		_car_rect(gauge_x - 2, 268, gauge_x + 3, 273, Color8(174, 198, 188))
+	_car_rect(cx - 10, 252, cx + 11, 279, shadow)
+	_car_rect(cx - 8, 256, cx + 9, 274, Color8(17, 51, 56))
+	_car_rect(cx - 5, 259, cx + 6, 261, Color8(118, 229, 201))
+	_car_rect(cx - 4, 265, cx + 5, 267, Color8(98, 194, 177))
+	_car_rect(cx - 2, 271, cx + 3, 272, warm)
+	# Pixel stitched leather rim, three spokes and metal hub.
+	for y in range(262, 321):
+		for x in range(cx - 49, cx + 50):
+			var ring := pow(float(x - cx) / 48.0, 2.0) + pow(float(y - 293) / 30.0, 2.0)
+			if ring > 0.73 and ring < 1.08:
+				_plot(x, y, Color8(13, 20, 29) if ring > 0.96 else (Color8(99, 116, 119) if y < 278 else Color8(40, 54, 63)))
+				if (x + y) % 13 == 0 and ring > 0.92:
+					_plot(x, y, Color8(171, 148, 104))
+	_car_line(cx - 43, 280, cx - 8, 294, Color8(101, 121, 126))
+	_car_line(cx + 43, 280, cx + 8, 294, Color8(101, 121, 126))
+	for k in range(4):
+		_car_line(cx - 41, 280 + k, cx - 8, 294 + k, shadow)
+		_car_line(cx + 41, 280 + k, cx + 8, 294 + k, shadow)
+	_car_rect(cx - 5, 296, cx + 6, 321, shadow)
+	_car_rect(cx - 15, 286, cx + 16, 301, Color8(19, 29, 41))
+	_car_rect(cx - 12, 288, cx + 13, 299, Color8(74, 91, 101))
+	_car_rect(cx - 7, 290, cx + 8, 292, Color8(128, 151, 150))
+	_car_rect(cx - 3, 294, cx + 4, 296, warm)
 
 func _paint_world(scene: Dictionary, states: Dictionary, actors: Dictionary, prop_items: Array) -> void:
 	_ensure_master(scene)

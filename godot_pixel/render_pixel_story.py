@@ -618,7 +618,7 @@ textures/canvas_textures/default_texture_filter=0
 
 def make_project_v2(root: Path, width: int, height: int) -> None:
     v2 = ROOT / "v2"
-    for filename in ("story_player_v2.gd", "story_player_v2.tscn"):
+    for filename in ("story_player_v2.gd", "story_player_v2.tscn", "road_art.gd"):
         shutil.copyfile(v2 / filename, root / filename)
     (root / "project.godot").write_text(f'''config_version=5
 [application]
