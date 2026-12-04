@@ -253,6 +253,14 @@ def _load_scene_v2(library: Path, scene_id: str) -> tuple[dict, Path]:
                 "road_perspective speed invalid")
         require(_is_int(road.get("bend", 0)) and abs(road.get("bend", 0)) <= size[0] // 3,
                 "road_perspective bend invalid")
+        if "vehicle_interior" in data:
+            cockpit = data["vehicle_interior"]
+            require(isinstance(cockpit, dict) and _is_int(cockpit.get("yaw_amplitude", 0))
+                    and 0 <= cockpit.get("yaw_amplitude", 0) <= size[0] // 3,
+                    "vehicle_interior yaw_amplitude invalid")
+            require(type(cockpit.get("yaw_rate", 0.04)) in (int, float)
+                    and 0 < cockpit.get("yaw_rate", 0.04) <= 0.3,
+                    "vehicle_interior yaw_rate invalid")
     for occ in data.get("occluders") or []:
         require(isinstance(occ, dict), "occluder must be an object")
         _library_file(folder, occ.get("file"))
@@ -502,6 +510,8 @@ def validate_stage_v2(stage: dict, root: Path) -> None:
         present = {}
         raw_props = shot.get("props", [])
         require(isinstance(raw_props, list), "shot props must be a list")
+        if "vehicle_interior" in scene:
+            require(not actors and not raw_props, "cockpit shot cannot draw external actors or props")
         for item in raw_props:
             require(isinstance(item, dict), "shot prop must be an object")
             prop_id = item.get("id")

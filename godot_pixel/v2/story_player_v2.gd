@@ -458,7 +458,8 @@ func _rider_feet(prop: Dictionary, x: int, y: int, flip: bool) -> Vector2i:
 
 func _paint_road_perspective(spec: Dictionary) -> void:
 	var horizon := int(spec.get("horizon", 125))
-	var vanishing_x := int(spec.get("vanishing_x", master.get_width() / 2))
+	var yaw := float(spec.get("yaw_amplitude", 0)) * sin(float(frame) * float(spec.get("yaw_rate", 0.04)))
+	var vanishing_x := int(spec.get("vanishing_x", master.get_width() / 2)) + roundi(yaw)
 	var half_near := int(spec.get("half_near", 125))
 	var speed := int(spec.get("speed", 2))
 	var depth := maxi(1, master.get_height() - horizon)
@@ -479,6 +480,87 @@ func _paint_road_perspective(spec: Dictionary) -> void:
 			master.set_pixel(x, y, color)
 
 
+func _paint_vehicle_interior(spec: Dictionary) -> void:
+	var w := master.get_width()
+	var h := master.get_height()
+	var yaw := roundi(float(spec.get("yaw_amplitude", 0)) * sin(float(frame) * float(spec.get("yaw_rate", 0.04))))
+	var view_shift := roundi(float(yaw) * 0.5)
+	var side := absi(yaw) > 25
+	var side_left := yaw < 0
+	var side_width := clampi(roundi(float(absi(yaw) - 25) * 2.5), 0, 90) if side else 0
+	var pillar_x := (side_width + 9) if side_left else (w - side_width - 9)
+	# Interior trim follows head motion; the instrument panel shifts opposite the gaze.
+	for y in range(0, h):
+		for x in range(0, w):
+			var border := y < 8 or (y < 220 and (x < 8 or x >= w - 8))
+			var dash := y >= 232 - roundi(8.0 * absf(float(x - w / 2)) / float(w / 2))
+			if border or dash:
+				master.set_pixel(x, y, Color8(24, 31, 43, 255))
+			if y >= 224 and y < 232 and x >= 8 and x < w - 8:
+				master.set_pixel(x, y, Color8(80, 93, 104, 255))
+	# Windshield sloping A pillars and roof. The side glazing expands on the turn side.
+	for y in range(8, 230):
+		var slope := roundi(float(y - 8) * 0.11)
+		for k in range(0, 9):
+			_plot(9 + slope + k, y, Color8(42, 51, 63, 255))
+			_plot(w - 10 - slope - k, y, Color8(42, 51, 63, 255))
+	if side:
+		var x0 := 8 if side_left else w - side_width - 8
+		for y in range(38, 212):
+			for x in range(x0, x0 + side_width):
+				var edge := y < 45 or y > 203 or x < x0 + 5 or x > x0 + side_width - 5
+				var glass := Color8(113, 151, 158, 255) if y < 112 else Color8(51, 98, 77, 255)
+				_plot(x, y, Color8(31, 41, 53, 255) if edge else glass)
+		for y in range(38, 220):
+			for k in range(0, 13):
+				_plot(pillar_x + k if side_left else pillar_x - k, y, Color8(31, 39, 50, 255))
+		# Side mirror mounted below the side window.
+		var mx := x0 + side_width - 27 if side_left else x0 + 9
+		for y in range(148, 166):
+			for x in range(mx, mx + 23):
+				_plot(x, y, Color8(26, 34, 44, 255) if x < mx + 3 or y < 151 or y > 162 else Color8(110, 140, 149, 255))
+	# Steerer's gauge cluster: twin dials, ticks, pointer and numeric speed.
+	var dx := clampi(-view_shift, -38, 38)
+	var gauge_x := w / 2 + dx
+	for y in range(248, 290):
+		for x in range(gauge_x - 57, gauge_x + 58):
+			if x >= 0 and x < w:
+				master.set_pixel(x, y, Color8(39, 49, 61, 255))
+	for center in [gauge_x - 29, gauge_x + 29]:
+		for y in range(256, 283):
+			for x in range(center - 15, center + 16):
+				var r: int = (x - center) * (x - center) + (y - 269) * (y - 269)
+				if r < 210:
+					_plot(x, y, Color8(113, 128, 132, 255) if r > 142 else Color8(14, 23, 32, 255))
+		for tick in range(-2, 3):
+			_plot(center + tick * 5, 260, Color8(240, 193, 86, 255))
+		for k in range(0, 10):
+			_plot(center + k, 269 - k / 2, Color8(235, 99, 72, 255))
+	for y in range(260, 280):
+		for x in range(gauge_x - 5, gauge_x + 6):
+			_plot(x, y, Color8(33, 49, 62, 255))
+	for x in range(gauge_x - 4, gauge_x + 5):
+		_plot(x, 268, Color8(134, 221, 196, 255))
+		_plot(x, 272, Color8(134, 221, 196, 255))
+	# Steering wheel is a hollow ring with spokes, not a solid grey disc.
+	var wheel_x := w / 2 + dx
+	for y in range(261, 319):
+		for x in range(wheel_x - 46, wheel_x + 47):
+			var r := pow(float(x - wheel_x) / 46.0, 2.0) + pow(float(y - 291) / 30.0, 2.0)
+			if r > 0.68 and r < 1.0:
+				_plot(x, y, Color8(19, 25, 33, 255))
+			elif r > 0.58 and r <= 0.68:
+				_plot(x, y, Color8(115, 119, 117, 255))
+	for k in range(0, 29):
+		_plot(wheel_x - 5 - k, 291 - k / 3, Color8(31, 37, 45, 255))
+		_plot(wheel_x + 5 + k, 291 - k / 3, Color8(31, 37, 45, 255))
+		_plot(wheel_x, 296 + k / 2, Color8(31, 37, 45, 255))
+	for y in range(284, 300):
+		for x in range(wheel_x - 12, wheel_x + 13):
+			if pow(float(x - wheel_x) / 12.0, 2.0) + pow(float(y - 292) / 8.0, 2.0) < 1.0:
+				_plot(x, y, Color8(74, 83, 91, 255))
+
+
 func _paint_world(scene: Dictionary, states: Dictionary, actors: Dictionary, prop_items: Array) -> void:
 	_ensure_master(scene)
 	master.fill(Color8(12, 14, 22, 255))
@@ -486,6 +568,8 @@ func _paint_world(scene: Dictionary, states: Dictionary, actors: Dictionary, pro
 	_blit_cover(bg)
 	if scene.data.has("road_perspective"):
 		_paint_road_perspective(scene.data.road_perspective)
+		if scene.data.has("vehicle_interior"):
+			_paint_vehicle_interior(scene.data.vehicle_interior)
 	var layers: Dictionary = scene.layers
 	for target in states:
 		if not layers.has(target):

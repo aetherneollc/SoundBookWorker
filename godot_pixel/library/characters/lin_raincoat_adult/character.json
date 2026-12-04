@@ -1,0 +1,526 @@
+{
+  "schema_version": 1,
+  "char_id": "lin_raincoat_adult",
+  "name": "Lin (adult proportion)",
+  "tags": [
+    "女",
+    "青年",
+    "大衣",
+    "adult proportions"
+  ],
+  "persona": {
+    "accessory": "scarf",
+    "age": "adult",
+    "bottom": "pants",
+    "bottom_color": "navy",
+    "build": "slim",
+    "gender": "f",
+    "hair_color": "black",
+    "hair_style": "bob",
+    "shoes_color": "brown",
+    "skin": "light",
+    "top": "coat",
+    "top_color": "teal"
+  },
+  "cell": [
+    72,
+    96
+  ],
+  "foot": [
+    36,
+    95
+  ],
+  "height_px": 93,
+  "shadow_w": 20,
+  "actions": {
+    "idle": {
+      "fps": 2,
+      "loop": true,
+      "frames": 1,
+      "directions": {
+        "front": {
+          "row": 0,
+          "hand": [
+            [
+              49,
+              52
+            ]
+          ]
+        },
+        "side": {
+          "row": 1,
+          "hand": [
+            [
+              37,
+              52
+            ]
+          ]
+        },
+        "back": {
+          "row": 2,
+          "hand": [
+            [
+              49,
+              51
+            ]
+          ]
+        }
+      },
+      "row": 0,
+      "hand": [
+        [
+          49,
+          52
+        ]
+      ]
+    },
+    "walk": {
+      "fps": 8,
+      "loop": true,
+      "stride_px": 4,
+      "frames": 4,
+      "directions": {
+        "front": {
+          "row": 3,
+          "hand": [
+            [
+              49,
+              52
+            ],
+            [
+              49,
+              52
+            ],
+            [
+              49,
+              52
+            ],
+            [
+              49,
+              52
+            ]
+          ]
+        },
+        "side": {
+          "row": 4,
+          "hand": [
+            [
+              50,
+              41
+            ],
+            [
+              42,
+              44
+            ],
+            [
+              52,
+              33
+            ],
+            [
+              51,
+              41
+            ]
+          ]
+        },
+        "back": {
+          "row": 5,
+          "hand": [
+            [
+              49,
+              51
+            ],
+            [
+              49,
+              51
+            ],
+            [
+              49,
+              51
+            ],
+            [
+              49,
+              51
+            ]
+          ]
+        }
+      },
+      "row": 3,
+      "hand": [
+        [
+          49,
+          52
+        ],
+        [
+          49,
+          52
+        ],
+        [
+          49,
+          52
+        ],
+        [
+          49,
+          52
+        ]
+      ]
+    },
+    "reach": {
+      "fps": 6,
+      "loop": false,
+      "frames": 2,
+      "directions": {
+        "front": {
+          "row": 6,
+          "hand": [
+            [
+              49,
+              52
+            ],
+            [
+              49,
+              52
+            ]
+          ]
+        },
+        "side": {
+          "row": 7,
+          "hand": [
+            [
+              37,
+              52
+            ],
+            [
+              52,
+              34
+            ]
+          ]
+        },
+        "back": {
+          "row": 8,
+          "hand": [
+            [
+              49,
+              51
+            ],
+            [
+              49,
+              51
+            ]
+          ]
+        }
+      },
+      "row": 6,
+      "hand": [
+        [
+          49,
+          52
+        ],
+        [
+          49,
+          52
+        ]
+      ]
+    },
+    "use": {
+      "fps": 6,
+      "loop": false,
+      "frames": 2,
+      "directions": {
+        "front": {
+          "row": 9,
+          "hand": [
+            [
+              49,
+              52
+            ],
+            [
+              49,
+              52
+            ]
+          ]
+        },
+        "side": {
+          "row": 10,
+          "hand": [
+            [
+              52,
+              34
+            ],
+            [
+              49,
+              22
+            ]
+          ]
+        },
+        "back": {
+          "row": 11,
+          "hand": [
+            [
+              49,
+              51
+            ],
+            [
+              49,
+              51
+            ]
+          ]
+        }
+      },
+      "row": 9,
+      "hand": [
+        [
+          49,
+          52
+        ],
+        [
+          49,
+          52
+        ]
+      ]
+    },
+    "react": {
+      "fps": 10,
+      "loop": false,
+      "frames": 3,
+      "directions": {
+        "front": {
+          "row": 12,
+          "hand": [
+            [
+              49,
+              52
+            ],
+            [
+              49,
+              52
+            ],
+            [
+              49,
+              52
+            ]
+          ]
+        },
+        "side": {
+          "row": 13,
+          "hand": [
+            [
+              37,
+              52
+            ],
+            [
+              37,
+              52
+            ],
+            [
+              37,
+              52
+            ]
+          ]
+        },
+        "back": {
+          "row": 14,
+          "hand": [
+            [
+              49,
+              51
+            ],
+            [
+              49,
+              51
+            ],
+            [
+              49,
+              51
+            ]
+          ]
+        }
+      },
+      "row": 12,
+      "hand": [
+        [
+          49,
+          52
+        ],
+        [
+          49,
+          52
+        ],
+        [
+          49,
+          52
+        ]
+      ]
+    },
+    "sit": {
+      "fps": 1,
+      "loop": false,
+      "frames": 1,
+      "directions": {
+        "front": {
+          "row": 15,
+          "hand": [
+            [
+              49,
+              66
+            ]
+          ]
+        },
+        "side": {
+          "row": 16,
+          "hand": [
+            [
+              37,
+              66
+            ]
+          ]
+        },
+        "back": {
+          "row": 17,
+          "hand": [
+            [
+              49,
+              65
+            ]
+          ]
+        }
+      },
+      "row": 15,
+      "hand": [
+        [
+          49,
+          66
+        ]
+      ]
+    },
+    "talk": {
+      "fps": 6,
+      "loop": true,
+      "frames": 2,
+      "directions": {
+        "front": {
+          "row": 18,
+          "hand": [
+            [
+              49,
+              52
+            ],
+            [
+              49,
+              52
+            ]
+          ]
+        },
+        "side": {
+          "row": 19,
+          "hand": [
+            [
+              37,
+              52
+            ],
+            [
+              37,
+              52
+            ]
+          ]
+        },
+        "back": {
+          "row": 20,
+          "hand": [
+            [
+              49,
+              51
+            ],
+            [
+              49,
+              51
+            ]
+          ]
+        }
+      },
+      "row": 18,
+      "hand": [
+        [
+          49,
+          52
+        ],
+        [
+          49,
+          52
+        ]
+      ]
+    },
+    "sad": {
+      "fps": 5,
+      "loop": false,
+      "frames": 3,
+      "directions": {
+        "front": {
+          "row": 21,
+          "hand": [
+            [
+              49,
+              52
+            ],
+            [
+              49,
+              52
+            ],
+            [
+              49,
+              52
+            ]
+          ]
+        },
+        "side": {
+          "row": 22,
+          "hand": [
+            [
+              37,
+              52
+            ],
+            [
+              37,
+              52
+            ],
+            [
+              37,
+              52
+            ]
+          ]
+        },
+        "back": {
+          "row": 23,
+          "hand": [
+            [
+              49,
+              51
+            ],
+            [
+              49,
+              51
+            ],
+            [
+              49,
+              51
+            ]
+          ]
+        }
+      },
+      "row": 21,
+      "hand": [
+        [
+          49,
+          52
+        ],
+        [
+          49,
+          52
+        ],
+        [
+          49,
+          52
+        ]
+      ]
+    }
+  }
+}

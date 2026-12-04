@@ -1,4 +1,4 @@
-"""Isolated pseudo-3D road preview with a near-camera kart."""
+"""Isolated pseudo-3D road preview with a driver cockpit."""
 import json
 import shutil
 from pathlib import Path
@@ -13,16 +13,19 @@ def build_road():
     stage = json.loads(stage_path.read_text(encoding='utf-8'))
     shot = stage['shots'][0]
     shot.update(scene_id='road_demo', scene_state={}, actors=[], events=[],
-                props=[{'id': 'kart', 'at': [160, 248], 'state': 'default'}],
-                camera={'landscape': {'zoom': 1, 'x': 0, 'y': 90}, 'portrait': {'zoom': 1, 'x': 70, 'y': 0}})
+                props=[],
+                camera={'landscape': {'zoom': 1, 'x': 0, 'y': 120}, 'portrait': {'zoom': 1, 'x': 70, 'y': 0}})
     stage['cast'] = {}
-    stage['props'] = {'kart': {'prop_id': 'road_kart_sample'}}
+    stage['props'] = {}
+    shot['end_frame'] = 120
+    stage['total_frames'] = 120
     stage_path.write_text(json.dumps(stage, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     folder = target / 'pixel_library/scenes/road_demo'
     folder.mkdir(parents=True, exist_ok=True)
     scene = {'schema_version': 1, 'scene_id': 'road_demo', 'size': [320, 320],
              'layers': [{'file': 'bg.png', 'z': 'back'}], 'occluders': [], 'states': {}, 'ambient': [],
-             'road_perspective': {'horizon': 122, 'vanishing_x': 160, 'half_near': 140, 'bend': 11, 'speed': 3}}
+             'road_perspective': {'horizon': 140, 'vanishing_x': 160, 'half_near': 140, 'bend': 11, 'speed': 3, 'yaw_amplitude': 55, 'yaw_rate': 0.06},
+             'vehicle_interior': {'yaw_amplitude': 55, 'yaw_rate': 0.06}}
     (folder / 'scene.json').write_text(json.dumps(scene, indent=2) + '\n', encoding='utf-8')
     bg = Image.new('RGBA', (320, 320), '#91aabc')
     draw = ImageDraw.Draw(bg)
@@ -34,22 +37,6 @@ def build_road():
         draw.rectangle((x, 108, x + 3, 166), fill='#293f3c')
         draw.ellipse((x - 12, 88, x + 15, 126), fill='#285347')
     bg.save(folder / 'bg.png')
-    vehicle = target / 'pixel_library/props/road_kart_sample'
-    vehicle.mkdir(parents=True, exist_ok=True)
-    data = {'schema_version': 1, 'prop_id': 'road_kart_sample', 'role': 'vehicle',
-            'cell': [72, 48], 'foot': [36, 45], 'seat': {'x': 36, 'y': 25}, 'seat_space': 'cell',
-            'shadow_w': 54, 'states': {'default': {'row': 0, 'frames': 1, 'fps': 1, 'loop': False}}}
-    (vehicle / 'prop.json').write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
-    kart = Image.new('RGBA', (72, 48))
-    draw = ImageDraw.Draw(kart)
-    draw.ellipse((3, 32, 68, 47), fill='#121c26')
-    draw.polygon([(4, 25), (13, 19), (56, 19), (68, 26), (62, 38), (10, 38)], fill='#c65036')
-    draw.polygon([(17, 18), (24, 10), (49, 10), (55, 18)], fill='#394e63')
-    draw.rectangle((30, 10, 42, 24), fill='#263744')
-    draw.rectangle((7, 27, 19, 31), fill='#f2c26d')
-    draw.rectangle((53, 27, 65, 31), fill='#f2c26d')
-    draw.rectangle((18, 35, 54, 38), fill='#742d32')
-    kart.save(vehicle / 'sheet.png')
     return stage_path
 
 if __name__ == '__main__':
