@@ -65,6 +65,7 @@ ERA_BY_ID = {
     "qing_bannerman": "ming_1644",
     "apoc_raider": "post_apoc",
     "apoc_survivor": "post_apoc",
+    "apoc_survivor_v3": "post_apoc",
     "raincoat_biker": "post_apoc",
     "lin_raincoat": "modern",
     "lin_raincoat_adult": "modern",

@@ -1,0 +1,34 @@
+{
+  "char_id": "apoc_survivor_v3",
+  "meta": {
+    "name": "废土幸存者",
+    "title": "废土幸存者",
+    "era": "post_apoc",
+    "world": "apocalypse",
+    "tags": ["末日", "幸存者"],
+    "persona": {"age": "adult", "gender": "m", "build": "regular"}
+  },
+  "colours": 32,
+  "reference": {
+    "look": "clean cel-shaded 2D game character art, bold dark outlines, flat colours, exact side profile facing right, plain magenta backdrop",
+    "character": "rugged man in his thirties, short dark hair and stubble, amber dust goggles on his forehead, olive-green hooded canvas jacket, brown leather backpack, dark blue jeans, brown lace-up boots, fingerless gloves",
+    "image_model": "fal-ai/flux-2/klein/4b (seed 7101); armed variant by klein edit (seed 7201)",
+    "video_model": "fal-ai/kling-video/v2.1/standard/image-to-video, 5 s per action"
+  },
+  "sheets": {
+    "base": {
+      "idle": {"clip": "look.mp4", "static": true, "frames": [0, 10], "fps": 6, "loop": true},
+      "look_around": {"clip": "look.mp4", "static": true},
+      "walk": {"clip": "walk.mp4", "cycle": [8, 16], "fps": 24},
+      "run": {"clip": "run.mp4", "cycle": [4, 10], "fps": 16},
+      "draw_weapon": {"clip": "shoot.mp4", "static": true, "frames": [4, 16]},
+      "aim_rifle": {"clip": "shoot.mp4", "static": true, "frames": [19, 26], "fps": 8, "loop": true, "muzzle": true},
+      "shoot_rifle": {"clip": "shoot.mp4", "static": true, "frames": [26, 32], "loop": true, "muzzle": true},
+      "crouch_cover": {"clip": "kneel.mp4", "static": true, "frames": [40, 58], "fps": 8, "loop": true, "muzzle": true}
+    },
+    "assault_rifle": {
+      "idle": {"clip": "shoot.mp4", "static": true, "frames": [0, 4], "fps": 6, "loop": true},
+      "look_around": {"clip": "shoot.mp4", "static": true, "frames": [0, 4], "fps": 6}
+    }
+  }
+}
