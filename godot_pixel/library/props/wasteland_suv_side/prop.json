@@ -41,7 +41,17 @@
       "row": 3,
       "frames": 1,
       "fps": 1,
-      "loop": false
+      "loop": false,
+      "beam": {
+        "from": [
+          -93,
+          -48
+        ],
+        "dir": -1,
+        "reach": 150,
+        "alpha": 0.3,
+        "color": "#fff0c8"
+      }
     },
     "enter_seq": {
       "row": 4,
@@ -60,6 +70,22 @@
       "frames": 6,
       "fps": 24,
       "loop": true
+    },
+    "driving_lights": {
+      "row": 7,
+      "frames": 6,
+      "fps": 24,
+      "loop": true,
+      "beam": {
+        "from": [
+          -93,
+          -48
+        ],
+        "dir": -1,
+        "reach": 150,
+        "alpha": 0.3,
+        "color": "#fff0c8"
+      }
     }
   },
   "cell": [

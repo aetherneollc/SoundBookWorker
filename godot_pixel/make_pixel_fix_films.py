@@ -250,16 +250,17 @@ def approach_door(suv_x: int, camera_x: int, walk_frames: int = 72, lead_frames:
 
 
 def enter_and_leave(suv_x: int, camera_x: int, exit_x: int = -150, leave_frames: int | None = None,
-                    card_at: int | None = None):
-    """The baked driver opens the door and climbs in, the lights come on, the car pulls out.
+                    card_at: int | None = None, lights: bool = False):
+    """The baked driver opens the door and climbs in, then the car pulls out.
 
+    lights: only after dark. The lamps come on before it moves and stay on as it leaves.
     leave_frames caps how long the pull-out takes; the rest of the shot is the empty road.
     """
     def edit(shot: dict) -> None:
         start, end = shot["start_frame"], shot["end_frame"]
         seated = start + door_frames()
-        lights = seated + 8
-        go = lights + 16
+        lamps_on = seated + 8
+        go = lamps_on + 16
         if card_at is not None:
             for event in shot.get("events") or []:
                 if event.get("op") == "card":
@@ -268,8 +269,10 @@ def enter_and_leave(suv_x: int, camera_x: int, exit_x: int = -150, leave_frames:
         shot["props"] = [{"id": "suv", "state": "default", "at": [suv_x, GROUND_Y]}]
         shot["events"] = list(shot.get("events") or []) + [
             {"frame": start, "op": "prop_state", "prop": "suv", "state": "enter_seq"},
-            {"frame": lights, "op": "prop_state", "prop": "suv", "state": "headlights_on"},
-            {"frame": go, "op": "prop_state", "prop": "suv", "state": "driving"},
+            {"frame": lamps_on, "op": "prop_state", "prop": "suv",
+             "state": "headlights_on" if lights else "occupied"},
+            {"frame": go, "op": "prop_state", "prop": "suv",
+             "state": "driving_lights" if lights else "driving"},
             {"frame": go, "op": "prop_move", "prop": "suv", "to": [exit_x, GROUND_Y],
              "frames": max(1, min(end - go, leave_frames or end - go)), "ease": "in"},
         ]
@@ -277,19 +280,25 @@ def enter_and_leave(suv_x: int, camera_x: int, exit_x: int = -150, leave_frames:
     return edit
 
 
-def arrive_and_exit(suv_x: int, camera_x: int, from_x: int, roll_frames: int = 60):
-    """The car rolls in and stops, the baked driver opens the door and steps down."""
+def arrive_and_exit(suv_x: int, camera_x: int, from_x: int, roll_frames: int = 60, lights: bool = False):
+    """The car rolls in and stops, the baked driver opens the door and steps down.
+
+    lights: only after dark. They go off when the car has stopped.
+    """
     def edit(shot: dict) -> None:
         start, end = shot["start_frame"], shot["end_frame"]
         door = end - door_frames()
         if door < start + roll_frames + 6:
             raise ValueError("arrive_and_exit: the shot is too short for the roll-in plus the door sequence")
         shot["actors"] = []
-        shot["props"] = [{"id": "suv", "state": "driving", "at": [from_x, GROUND_Y]}]
+        shot["props"] = [{"id": "suv", "state": "driving_lights" if lights else "driving",
+                          "at": [from_x, GROUND_Y]}]
         shot["events"] = list(shot.get("events") or []) + [
             {"frame": start, "op": "prop_move", "prop": "suv", "to": [suv_x, GROUND_Y],
              "frames": roll_frames, "ease": "out"},
-            {"frame": start + roll_frames, "op": "prop_state", "prop": "suv", "state": "occupied"},
+            {"frame": start + roll_frames, "op": "prop_state", "prop": "suv",
+             "state": "headlights_on" if lights else "occupied"},
+            {"frame": start + roll_frames + 10, "op": "prop_state", "prop": "suv", "state": "occupied"},
             {"frame": door, "op": "prop_state", "prop": "suv", "state": "exit_seq"},
         ]
         shot["camera"] = fixed_camera(camera_x)
@@ -503,7 +512,7 @@ def apoc_film() -> list[tuple[dict, object]]:
         (_beat("standoff_dialogue", 144, "vehicle_transition", "旧镇只剩下几只烧着的油桶。他把车横在街心，下了车。", town,
                actors=[], props=[suv(town_suv)],
                sfx=[_loop("suv_v8_loop.wav", 0, 62, 0.5)]),
-         arrive_and_exit(town_suv, town_cam, from_x=620)),
+         arrive_and_exit(town_suv, town_cam, from_x=620, lights=True)),
         (_beat("establish_wide", 132, "tension_probe", "引擎声跟进了街口。那个人没有放弃。", town,
                actors=[hero(stand_x(town_suv), facing=-1)], props=[suv(town_suv)],
                sfx=[_loop("moto_sport_loop.wav", 30, 132, 0.32)]),
@@ -561,7 +570,7 @@ def apoc_film() -> list[tuple[dict, object]]:
                chapter_end=True, actors=[], props=[suv(town_suv)],
                sfx=[_loop("suv_v8_loop.wav", 76, 176, 0.55)],
                card={"kind": "title", "title": "荒原突围", "text": "第一章完", "frames": 72}),
-         enter_and_leave(town_suv, town_cam, leave_frames=64, card_at=112)),
+         enter_and_leave(town_suv, town_cam, leave_frames=64, card_at=112, lights=True)),
     ]
     return pairs
 

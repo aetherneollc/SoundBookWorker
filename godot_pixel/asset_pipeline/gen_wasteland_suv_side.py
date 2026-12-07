@@ -298,10 +298,12 @@ def _mix(a: dict, b: dict, t: float) -> dict:
     out = {}
     for name, va in a.items():
         vb = b[name]
-        if isinstance(va, tuple):
+        if isinstance(va, tuple) and isinstance(vb, tuple):
             out[name] = tuple(va[i] + (vb[i] - va[i]) * t for i in range(len(va)))
-        else:
+        elif isinstance(va, (int, float)) and isinstance(vb, (int, float)):
             out[name] = va + (vb - va) * t
+        else:
+            out[name] = vb if t >= 0.5 else va   # optional pose entries (None or a knee hint) do not blend
     return out
 
 
@@ -422,17 +424,22 @@ class Compositor:
         return cell
 
     def _beam(self, cell: np.ndarray) -> None:
-        """Headlight cone thrown ahead of the bumper, dithered so alpha stays 0 or 255."""
+        """A lit headlamp: the lens glows. The beam itself is light, so the player paints it
+        over the road from the state's `beam` entry instead of it being pixels of the car."""
         lamp_x, lamp_y = OFF_X + LAMP[0], OFF_Y + LAMP[1]
         cell[lamp_y - 2:lamp_y + 3, lamp_x:lamp_x + 3] = (*BEAM_CORE, 255)
-        for reach in range(1, lamp_x + 1):
-            x = lamp_x - reach
-            half = 1.5 + reach * 0.3
-            for y in range(int(lamp_y - half), int(lamp_y + half) + 1):
-                near_axis = abs(y - lamp_y) <= half * 0.4
-                if reach <= 6 or near_axis or (x + y) % 2 == 0:
-                    if cell[y, x, 3] == 0:
-                        cell[y, x] = (*(BEAM_CORE if near_axis and reach <= 10 else BEAM), 255)
+        cell[lamp_y - 1:lamp_y + 2, lamp_x - 1] = (*BEAM, 255)
+
+
+def beam_spec() -> dict:
+    """Where the low beam starts, relative to the prop's foot, and how far it reaches."""
+    return {
+        "from": [OFF_X + LAMP[0] - 1 - FOOT[0], OFF_Y + LAMP[1] - FOOT[1]],
+        "dir": -1,
+        "reach": 150,
+        "alpha": 0.3,
+        "color": "#fff0c8",
+    }
 
 
 # ---------------------------------------------------------------- sheet
@@ -449,8 +456,10 @@ def build(out_root: Path = LIBRARY, review: Path | None = None) -> Path:
         ("headlights_on", [comp.frame(entry=seated, lights=True)], 1, False),
         ("enter_seq", enter, SEQ_FPS, False),
         ("exit_seq", enter[::-1], SEQ_FPS, False),
-        ("driving", [comp.frame(entry=seated, lights=True, wheel=step) for step in range(DRIVE_FRAMES)], 24, True),
+        ("driving", [comp.frame(entry=seated, wheel=step) for step in range(DRIVE_FRAMES)], 24, True),
+        ("driving_lights", [comp.frame(entry=seated, lights=True, wheel=step) for step in range(DRIVE_FRAMES)], 24, True),
     ]
+    lit = {"headlights_on", "driving_lights"}
     columns = max(len(frames) for _, frames, _, _ in rows)
     sheet = np.zeros((len(rows) * CELL_H, columns * CELL_W, 4), dtype=np.uint8)
     states = {}
@@ -458,6 +467,8 @@ def build(out_root: Path = LIBRARY, review: Path | None = None) -> Path:
         for index, frame in enumerate(frames):
             sheet[row * CELL_H:(row + 1) * CELL_H, index * CELL_W:(index + 1) * CELL_W] = frame
         states[name] = {"row": row, "frames": len(frames), "fps": fps, "loop": loop}
+        if name in lit:
+            states[name]["beam"] = beam_spec()
     folder = out_root / PROP_ID
     folder.mkdir(parents=True, exist_ok=True)
     sheet_path = folder / "sheet.png"

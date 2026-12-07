@@ -2754,6 +2754,46 @@ func _draw_ground_prop(scene: Dictionary, entry: Dictionary) -> void:
 		_shadow(int(entry.x), int(entry.y), int(prop.shadow_w), scene.shadow)
 	if not _commit_hi_prop(prop_id, state_name, int(entry.x), int(entry.y), false):
 		_commit_sprite(image, top)
+	var state_spec = prop.states.get(state_name, {})
+	if draw_scale == 1 and state_spec is Dictionary and state_spec.get("beam", null) is Dictionary:
+		_paint_beam(int(entry.x), int(entry.y), state_spec.beam)
+
+
+func _paint_beam(foot_x: int, ground_y: int, beam: Dictionary) -> void:
+	# Headlights are light, not an object: a faint wedge from the lamp down to the road and the
+	# lit strip of road beyond it, blended over whatever is there. `from` is the lamp relative
+	# to the prop's foot.
+	var origin: Array = beam.get("from", [0, -30])
+	var dir := -1 if int(beam.get("dir", -1)) < 0 else 1
+	var reach := maxi(8, int(beam.get("reach", 150)))
+	var strength := clampf(float(beam.get("alpha", 0.3)), 0.0, 1.0)
+	var tint := Color.from_string(str(beam.get("color", "#fff0c8")), Color(1.0, 0.94, 0.78))
+	var lamp_x := foot_x + int(origin[0])
+	var lamp_y := ground_y + int(origin[1])
+	var mw := master.get_width()
+	var mh := master.get_height()
+	for d in range(1, reach + 1):
+		var x := lamp_x + dir * d
+		if x < 0 or x >= mw:
+			continue
+		var fade := pow(1.0 - float(d) / float(reach), 1.4)
+		var top := lamp_y - 1 - int(float(d) * 0.04)
+		var bottom := mini(ground_y - 2, lamp_y + 2 + int(float(d) * 0.8))
+		var span := maxf(1.0, float(bottom - top))
+		# The pool on the road starts where the wedge lands and is a few pixels deep, soft above and below.
+		var landed := clampf(float(d - 24) / 16.0, 0.0, 1.0)
+		for y in range(top, ground_y + 9):
+			if y < 0 or y >= mh:
+				continue
+			var amount := 0.0
+			if y <= bottom:
+				amount = strength * fade * 0.5 * (0.3 + 0.7 * float(y - top) / span)   # dust in the air
+			var off := float(y - ground_y - 1) / 4.5
+			amount = maxf(amount, strength * fade * 1.5 * landed * exp(-off * off))   # the road catches the light
+			if amount <= 0.004:
+				continue
+			var p := master.get_pixel(x, y)
+			master.set_pixel(x, y, Color(lerpf(p.r, tint.r, amount), lerpf(p.g, tint.g, amount), lerpf(p.b, tint.b, amount), p.a))
 
 func _prop_image(prop: Dictionary, state: String, state_frame: int) -> Image:
 	var name := state if prop.frames.has(state) else ""
