@@ -374,6 +374,10 @@ def _base_pose() -> dict:
         "skirt": 0.0,
         # 1.0 while striding: seen from the front or back the step goes into depth, not sideways.
         "depth_step": 0.0,
+        # Side view only: where the knee should sit relative to the hip, for poses the default
+        # "knee ahead of the ankle" guess gets wrong (a knee resting on the ground).
+        "knee_a": None,
+        "knee_b": None,
     }
 
 
@@ -606,11 +610,21 @@ def pose_at(action: str, frame: int, count: int, view: str) -> dict:
         )
         return pose
     if action == "crouch_cover":
-        return _keys(frame, count, [
-            {"hip_drop": 4.0, "hunch": 1.2, "lean": 1.5 if side else 0.3, "foot_a": (2.5, 0.0), "foot_b": (-2.0, 0.0)},
-            {"hip_drop": 8.5, "hunch": 2.2, "lean": 3.0 if side else 0.6, "arm_a": (9.0, 4.0), "arm_b": (2.0, 7.0), "foot_a": (5.0, 0.0), "foot_b": (-4.5, 0.0)},
-            {"hip_drop": 10.5, "hunch": 2.6, "lean": 3.8 if side else 0.8, "arm_a": (11.5, 3.0), "arm_b": (4.5, 5.5), "foot_a": (6.0, 0.0), "foot_b": (-5.5, 0.0)},
-        ])
+        # A held kneel: rear knee on the ground, front shin upright. The loop only breathes.
+        breath = 0.4 if frame % 3 == 1 else 0.0
+        if side:
+            return _pose(
+                _base_pose(),
+                hip_drop=17.0, hunch=1.6 + breath, lean=3.4, head_dy=0.4,
+                foot_a=(11.0, 0.0), foot_b=(-11.3, 0.0), knee_b=(-1.0, 15.0),
+                arm_a=(11.5, 4.0), arm_b=(5.5, 6.0),
+            )
+        # Facing the camera a kneel cannot read at this size; duck instead.
+        return _pose(
+            _base_pose(),
+            hip_drop=6.5, hunch=2.6 + breath, lean=0.4, head_dy=1.0,
+            foot_a=(2.0, 0.0), foot_b=(-2.0, 0.0), arm_a=(1.0, 14.0), arm_b=(-1.0, 14.0),
+        )
     if action == "pickup_low":
         return _keys(frame, count, [
             {"hip_drop": 2.0, "hunch": 1.0},
@@ -802,12 +816,15 @@ def _layout(spec: dict, pose: dict, view: str) -> dict:
     hand_a = _clamp_hand(hand_a)
     hand_b = _clamp_hand(hand_b)
 
-    def _leg(hip: tuple[float, float], foot_x: float, lift: float, knee_forward: float) -> dict:
+    def _leg(hip: tuple[float, float], foot_x: float, lift: float, knee_forward: float, knee_at=None) -> dict:
         ankle_y = metrics["ankle_y"] + pose["hip_drop"] * 0.0 - lift
         # Planted feet stay on the sole even while the hip drops.
         ankle_y = min(ankle_y, float(SOLE_Y - metrics["boot_h"] + 1))
         ankle = (max(6.0, min(58.0, foot_x)), ankle_y)
-        knee = _ik(hip[0], hip[1], ankle[0], ankle[1], metrics["thigh"], metrics["shin"], (ankle[0] + knee_forward, (hip[1] + ankle[1]) * 0.5))
+        prefer = (ankle[0] + knee_forward, (hip[1] + ankle[1]) * 0.5)
+        if knee_at is not None and view == "side":
+            prefer = (hip[0] + knee_at[0], hip[1] + knee_at[1])
+        knee = _ik(hip[0], hip[1], ankle[0], ankle[1], metrics["thigh"], metrics["shin"], prefer)
         return {"hip": hip, "knee": knee, "ankle": ankle, "lift": lift}
 
     hip = (hip_x, hip_y)
@@ -817,8 +834,8 @@ def _layout(spec: dict, pose: dict, view: str) -> dict:
     else:
         hip_a = (hip_x + stance * 0.45, hip_y)
         hip_b = (hip_x - stance * 0.45, hip_y)
-    leg_a = _leg(hip_a, foot_ax, pose["foot_a"][1], knee_a)
-    leg_b = _leg(hip_b, foot_bx, pose["foot_b"][1], knee_b)
+    leg_a = _leg(hip_a, foot_ax, pose["foot_a"][1], knee_a, pose.get("knee_a"))
+    leg_b = _leg(hip_b, foot_bx, pose["foot_b"][1], knee_b, pose.get("knee_b"))
     elbow_a_pt = _ik(
         shoulder_a[0], shoulder_a[1], hand_a[0], hand_a[1], metrics["upper"], metrics["fore"],
         ((shoulder_a[0] + hand_a[0]) * 0.5 + elbow_a, (shoulder_a[1] + hand_a[1]) * 0.5 + 3.2),
