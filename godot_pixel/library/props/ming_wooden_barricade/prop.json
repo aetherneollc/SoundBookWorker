@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "prop_id": "ming_wooden_barricade",
+  "title": "明代木拒马",
+  "role": "prop",
+  "era": "ming_1644",
+  "world": "ming",
+  "style_tier": "production_v2",
+  "allowed_roles": [
+    "cover",
+    "obstacle",
+    "destructible"
+  ],
+  "deprecated": false,
+  "tags": [
+    "明代",
+    "拒马",
+    "鹿砦",
+    "城防"
+  ],
+  "cell": [
+    36,
+    30
+  ],
+  "foot": [
+    18,
+    29
+  ],
+  "shadow_w": 26,
+  "holdable": false,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "damaged": {
+      "row": 1,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "wrecked": {
+      "row": 2,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

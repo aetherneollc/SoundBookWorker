@@ -10,7 +10,15 @@ import pytest
 from PIL import Image, ImageDraw
 
 from pixelize import load_palette
-from qc_pixels import qc_character, qc_image, qc_prop, qc_scene, qc_video
+from qc_pixels import (
+    qc_character,
+    qc_cinematic_character,
+    qc_image,
+    qc_prop,
+    qc_scene,
+    qc_video,
+    quarantine_failed_asset,
+)
 
 PIPELINE = Path(__file__).resolve().parent
 SOURCE = {
@@ -253,3 +261,153 @@ def test_qc_cli_image(tmp_path):
     assert completed.returncode == 0, completed.stderr
     payload = json.loads(completed.stdout)
     assert payload["ok"] is True
+
+
+def _paint_proportioned(cell: np.ndarray, *, head_h: int = 12, body_h: int = 76, foot_y: int = 92) -> tuple[int, int]:
+    """Blocky adult with a real neck, or a chibi when head_h is large. Returns a torso anchor."""
+    top = foot_y - body_h + 1
+    cx = 32
+
+    def rect(y0: int, y1: int, half: int) -> None:
+        for y in range(y0, y1 + 1):
+            for x in range(cx - half, cx + half + 1):
+                edge = y in (y0, y1) or x in (cx - half, cx + half)
+                cell[y, x] = OUTLINE if edge else FILL
+
+    rect(top, top + head_h - 1, 6)
+    neck0 = top + head_h
+    rect(neck0, neck0 + 2, 2)
+    rect(neck0 + 3, foot_y, 8)
+    return cx + 4, min(foot_y - 8, neck0 + 12)
+
+
+def _write_cinematic_pack(folder: Path, *, head_h: int = 12, body_h: int = 76) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    actions = [
+        ("idle", 2, True, None),
+        ("walk", 4, True, 5),
+        ("reach", 2, False, None),
+        ("use", 2, False, None),
+        ("react", 2, False, None),
+        ("sit", 2, True, None),
+    ]
+    max_frames = max(item[1] for item in actions)
+    sheet = np.zeros((len(actions) * 3 * 96, max_frames * 64, 4), dtype=np.uint8)
+    anchor = (36, 60)
+    doc_actions = {}
+    for index, (name, frames, loop, stride) in enumerate(actions):
+        directions = {}
+        for view_index, view in enumerate(("front", "side", "back")):
+            row = index * 3 + view_index
+            for frame in range(frames):
+                cell = np.zeros((96, 64, 4), dtype=np.uint8)
+                anchor = _paint_proportioned(cell, head_h=head_h, body_h=body_h)
+                sheet[row * 96:(row + 1) * 96, frame * 64:(frame + 1) * 64] = cell
+            directions[view] = {
+                "row": row,
+                "hand": [list(anchor) for _ in range(frames)],
+                "offhand": [[anchor[0] - 8, anchor[1]] for _ in range(frames)],
+            }
+        entry = {"frames": frames, "fps": 6, "loop": loop, "directions": directions, "grounded_frames": list(range(frames))}
+        if stride is not None:
+            entry["stride_px"] = stride
+        doc_actions[name] = entry
+    Image.fromarray(sheet, "RGBA").save(folder / "sheet.png")
+    _write_json(folder / "character.json", {
+        "schema_version": 1,
+        "char_id": "cine_demo",
+        "name": "测试",
+        "persona": {"age": "adult", "gender": "m", "build": "lean"},
+        "cell": [64, 96],
+        "foot": [32, 92],
+        "height_px": body_h,
+        "body_height_px": body_h,
+        "head_height_px": head_h,
+        "head_body_ratio": round(body_h / head_h, 3),
+        "era": "ming_1644",
+        "world": "ming",
+        "style_tier": "production_v2",
+        "actions": doc_actions,
+    })
+    _write_json(folder / "palette.json", {
+        "name": "cine_demo",
+        "colors": ["#%02x%02x%02x" % OUTLINE[:3], "#%02x%02x%02x" % FILL[:3]],
+        "roles": {"outline": "#%02x%02x%02x" % OUTLINE[:3], "shadow": "#00000066", "actor_tint": "#ffffff"},
+    })
+    _write_json(folder / "source.json", SOURCE)
+
+
+def test_qc_character_accepts_cinematic_64x96(tmp_path):
+    folder = tmp_path / "cine"
+    _write_cinematic_pack(folder)
+    report = qc_character(folder)
+    assert report["ok"], report["issues"]
+    assert report["metrics"]["cell"] == [64, 96]
+    assert report["metrics"]["foot"] == [32, 92]
+    assert report["metrics"]["foot_drift_px"] == 0
+    assert 64 <= report["metrics"]["measured_height_px"] <= 84
+
+
+def test_qc_cinematic_character_measures_adult_proportion(tmp_path):
+    folder = tmp_path / "cine"
+    _write_cinematic_pack(folder)
+    report = qc_cinematic_character(folder)
+    assert report["ok"], report["issues"]
+    assert report["metrics"]["cell"] == [64, 96]
+    assert report["metrics"]["foot"] == [32, 92]
+    assert report["metrics"]["head_height_px"] == 12
+    assert report["metrics"]["body_height_px"] == 76
+    assert 6.0 <= report["metrics"]["head_body_ratio"] <= 6.8
+    assert report["metrics"]["semi_transparent"] == 0
+    assert report["metrics"]["foot_drift_px"] == 0
+    assert report["metrics"]["flicker_score"] == 0.0
+    assert report["metrics"]["era"] == "ming_1644"
+
+
+def test_qc_cinematic_character_rejects_chibi_alpha_and_drift(tmp_path):
+    chibi = tmp_path / "chibi"
+    _write_cinematic_pack(chibi, head_h=22, body_h=70)
+    short = qc_cinematic_character(chibi)
+    assert not short["ok"]
+    assert any("ratio" in issue for issue in short["issues"])
+
+    fuzzy = tmp_path / "fuzzy"
+    _write_cinematic_pack(fuzzy)
+    sheet = np.array(Image.open(fuzzy / "sheet.png").convert("RGBA"))
+    sheet[40, 32, 3] = 128
+    Image.fromarray(sheet, "RGBA").save(fuzzy / "sheet.png")
+    alpha = qc_cinematic_character(fuzzy)
+    assert not alpha["ok"]
+    assert alpha["metrics"]["semi_transparent"] > 0
+
+    drifted = tmp_path / "drifted"
+    _write_cinematic_pack(drifted)
+    sheet = np.array(Image.open(drifted / "sheet.png").convert("RGBA"))
+    # walk.front is action index 1, direction 0 → row 3. Lift the sole by 3px.
+    sheet[3 * 96 + 90:3 * 96 + 93, 0:64, 3] = 0
+    Image.fromarray(sheet, "RGBA").save(drifted / "sheet.png")
+    report = qc_cinematic_character(drifted)
+    assert not report["ok"]
+    assert report["metrics"]["foot_drift_px"] > 1
+
+
+def test_quarantine_failed_asset_keeps_library_and_manifest(tmp_path):
+    library = tmp_path / "library" / "characters" / "hero"
+    library.mkdir(parents=True)
+    _write_json(library / "character.json", {"char_id": "hero"})
+    (library / "sheet.png").write_bytes(b"png-bytes")
+    root = tmp_path / "quarantine"
+    first = quarantine_failed_asset(library, {"ok": False, "issues": ["foot drift"], "metrics": {"foot_drift_px": 4}}, root)
+    assert first.is_dir()
+    assert (library / "character.json").is_file()
+    manifest = json.loads((first / "failure_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["issues"] == ["foot drift"]
+    assert manifest["ok"] is False
+    assert json.loads((first / "character.json").read_text(encoding="utf-8"))["char_id"] == "hero"
+
+    _write_json(library / "character.json", {"char_id": "hero", "changed": True})
+    second = quarantine_failed_asset(library, {"ok": False, "issues": ["later"], "metrics": {}}, root)
+    assert second != first
+    assert json.loads((first / "character.json").read_text(encoding="utf-8")) == {"char_id": "hero"}
+    assert json.loads((library / "character.json").read_text(encoding="utf-8"))["changed"] is True
+    assert (second / "failure_manifest.json").is_file()

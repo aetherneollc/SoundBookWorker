@@ -1,0 +1,88 @@
+{
+  "renderer": "godot_pixel",
+  "schema_version": 2,
+  "fps": 24,
+  "total_frames": 1,
+  "output_mode": "production",
+  "library": "library",
+  "cast": {
+    "hero": {
+      "char_id": "apoc_survivor"
+    }
+  },
+  "props": {
+    "suv": {
+      "prop_id": "offroad_suv_side"
+    }
+  },
+  "hi_bg_path": "D:/wordk/动态漫/SoundBookWorker/godot_pixel/output/stage7/realism_pass/casting/bg/outpost_bg_1920x1280.png",
+  "hi_bg_skip_occluders": true,
+  "hi_prop_dir": "D:/wordk/动态漫/SoundBookWorker/godot_pixel/output/stage7/realism_pass/casting/suv",
+  "hi_prop_overrides": {
+    "offroad_suv_side": "D:/wordk/动态漫/SoundBookWorker/godot_pixel/output/stage7/realism_pass/casting/suv/suv_hi_meta.json"
+  },
+  "hi_character_dir": "D:/wordk/动态漫/SoundBookWorker/godot_pixel/output/stage7/realism_pass/casting/actor",
+  "shots": [
+    {
+      "id": "S01",
+      "scene_id": "apoc_highway_outpost",
+      "start_frame": 0,
+      "end_frame": 1,
+      "scene_state": {},
+      "camera": {
+        "landscape": {
+          "x": 40,
+          "y": 140,
+          "zoom": 1
+        },
+        "portrait": {
+          "x": 150,
+          "y": 0,
+          "zoom": 1
+        }
+      },
+      "actors": [
+        {
+          "id": "hero",
+          "tracks": [
+            {
+              "start_frame": 0,
+              "end_frame": 1,
+              "action": "look_around",
+              "facing": 1,
+              "dir": "side",
+              "from": [
+                195,
+                298
+              ],
+              "to": [
+                195,
+                298
+              ]
+            }
+          ]
+        }
+      ],
+      "props": [
+        {
+          "id": "suv",
+          "at": [
+            210,
+            298
+          ],
+          "state": "default"
+        }
+      ],
+      "events": [
+        {
+          "frame": 0,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "head_turn",
+          "hi_frame": 2
+        }
+      ]
+    }
+  ],
+  "captions": []
+}

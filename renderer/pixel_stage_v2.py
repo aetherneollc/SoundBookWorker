@@ -23,7 +23,16 @@ MASTER = 320
 VIEW = {"landscape": (320, 180), "portrait": (180, 320)}
 ASPECT_SIZES = {"landscape": (1280, 720), "portrait": (1080, 1920)}
 REQUIRED_ACTIONS = ("idle", "walk", "reach", "use", "react", "sit")
-OPTIONAL_ACTIONS = ("talk", "phone", "drink", "wave", "sad", "run", "ride")
+OPTIONAL_ACTIONS = (
+    "talk", "phone", "drink", "wave", "sad", "run", "ride",
+    "aim", "aim_rifle", "shoot", "shoot_rifle", "slash", "hit", "die",
+)
+ENGINE_LOOPS = {
+    "jdm_coupe": "jdm_turbo_loop.wav",
+    "offroad_suv": "suv_v8_loop.wav",
+    "sport_moto": "moto_sport_loop.wav",
+    "cruiser_moto": "moto_cruiser_loop.wav",
+}
 LOCOMOTION_ACTIONS = ("walk", "run", "ride")
 LANE_DEFAULTS = {"far": 204, "mid": 222, "near": 240}
 DEFAULT_WALK_X = [16, 304]
@@ -59,7 +68,11 @@ def caption_cues(captions, total_frames):
         start = max(end, cue["from"])
         next_end = min(total_frames, cue["to"])
         if start < next_end and cue["text"].strip():
-            normalized.append({"start_frame": start, "end_frame": next_end, "text": cue["text"]})
+            entry = {"start_frame": start, "end_frame": next_end, "text": cue["text"]}
+            kind = cue.get("kind") or cue.get("caption_kind")
+            if kind:
+                entry["kind"] = kind
+            normalized.append(entry)
             end = next_end
     return normalized
 
@@ -982,9 +995,548 @@ def _timeline(doc, media_root, shots):
     return spans, end, audio, caption_cues(captions, end)
 
 
+def _solid_png(path, width, height, rgba=(15, 22, 38, 255)):
+    import struct
+    import zlib
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    raw = b"".join(b"\x00" + bytes(rgba) * width for _ in range(height))
+    blob = b"\x89PNG\r\n\x1a\n"
+    blob += chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+    blob += chunk(b"IDAT", zlib.compress(raw, 9))
+    blob += chunk(b"IEND", b"")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(blob)
+
+
+def _drive_spec(drive, library):
+    vehicle_id = str(drive.get("vehicle_id") or "").strip()
+    mode = str(drive.get("mode") or "car_fpv")
+    if mode not in ("car_fpv", "moto_fpv", "moto_chase"):
+        raise ValueError(f"drive.mode {mode!r} 无效")
+    road_env = str(drive.get("road_env") or "urban_night")
+    if road_env not in ("urban_night", "desert_day"):
+        raise ValueError(f"drive.road_env {road_env!r} 无效")
+    speed = drive.get("speed", 8.5)
+    if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not math.isfinite(speed) or not 0 < speed <= 30:
+        speed = 8.5
+    horizon = 62
+    meta_path = Path(library) / "vehicles" / vehicle_id / "vehicle.json"
+    if meta_path.is_file():
+        raw_h = _read_json(meta_path).get("horizon_y")
+        if type(raw_h) is int:
+            # Same window drive_fpv.gd uses inside the landscape viewport.
+            horizon = max(24, min(raw_h, 140))
+    return {
+        "horizon": horizon,
+        "speed": float(speed),
+        "cockpit": mode != "moto_chase",
+        "mode": mode,
+        "vehicle_id": vehicle_id,
+        "road_env": road_env,
+        "theme": "desert" if road_env == "desert_day" else "urban",
+    }
+
+
+def _ensure_drive_scene(spec, library, dest, scene_cache, warnings):
+    scene_id = f"drive_{spec['vehicle_id']}_{spec['mode']}_{spec['road_env']}"
+    scene = {
+        "schema_version": 1,
+        "scene_id": scene_id,
+        "size": [320, 320],
+        "layers": [{"file": "bg.png", "z": "back"}],
+        "occluders": [],
+        "states": {},
+        "ambient": [],
+        "drive_fpv": dict(spec),
+    }
+    scene_cache[scene_id] = scene
+    vehicle_dir = Path(library) / "vehicles" / spec["vehicle_id"]
+    if dest is not None:
+        folder = dest / "scenes" / scene_id
+        folder.mkdir(parents=True, exist_ok=True)
+        if not (folder / "bg.png").is_file():
+            _solid_png(folder / "bg.png", 320, 320)
+        (folder / "scene.json").write_text(json.dumps(scene, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        if vehicle_dir.is_dir():
+            _copy_dir(vehicle_dir, dest / "vehicles" / spec["vehicle_id"])
+        else:
+            _warn(f"缺少载具目录 vehicle:{spec['vehicle_id']}", warnings)
+    elif not vehicle_dir.is_dir():
+        _warn(f"缺少载具目录 vehicle:{spec['vehicle_id']}", warnings)
+    return scene_id
+
+
+def _copy_library_wav(library, dest, name, warnings, copied):
+    src = Path(library) / "sfx" / name
+    if not src.is_file():
+        _warn(f"缺少音效 {name}", warnings)
+        return False
+    if dest is None:
+        _warn(f"未写出 stage 目录，跳过音效 {name}", warnings)
+        return False
+    if name not in copied:
+        target = dest / "sfx" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, target)
+        copied.add(name)
+    return True
+
+
+def _drive_loops(spec, library, dest, start, end, warnings, copied):
+    tracks = []
+    wav = ENGINE_LOOPS.get(spec["vehicle_id"])
+    if not wav:
+        _warn(f"载具 {spec['vehicle_id']} 没有对应的引擎循环", warnings)
+    elif _copy_library_wav(library, dest, wav, warnings, copied):
+        tracks.append({
+            "file": f"pixel_library/sfx/{wav}",
+            "start_ms": round(start * 1000 / FPS),
+            "end_ms": round(end * 1000 / FPS),
+            "volume": 0.56,
+            "loop": True,
+        })
+    if spec.get("road_env") == "urban_night" and spec.get("mode") == "car_fpv":
+        if _copy_library_wav(library, dest, "wiper_loop.wav", warnings, copied):
+            tracks.append({
+                "file": "pixel_library/sfx/wiper_loop.wav",
+                "start_ms": round(start * 1000 / FPS),
+                "end_ms": round(end * 1000 / FPS),
+                "volume": 0.34,
+                "loop": True,
+            })
+    return tracks
+
+
+def _vista_camera(scene):
+    mw, mh = _master_size(scene)
+    cameras = {}
+    for aspect, (view_w, view_h) in VIEW.items():
+        cameras[aspect] = {
+            "zoom": 1,
+            "x": _clamp_int((mw - view_w) / 2, 0, max(0, mw - view_w)),
+            "y": _clamp_int((mh - view_h) / 2, 0, max(0, mh - view_h)),
+        }
+    return cameras
+
+
+def _clamp_actor_tracks(tracks_by_actor, warnings):
+    """Keep walkers from occupying the same lane. No-op until spatial_solver.py lands."""
+    solver = Path(__file__).resolve().parent.parent / "godot_pixel" / "spatial_solver.py"
+    if not solver.is_file():
+        return tracks_by_actor
+    root = str(solver.parent)
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    try:
+        from spatial_solver import clamp_tracks_against_obstacles
+    except ImportError as exc:
+        _warn(f"无法导入 spatial_solver.clamp_tracks_against_obstacles：{exc}", warnings)
+        return tracks_by_actor
+    clamped = clamp_tracks_against_obstacles(tracks_by_actor)
+    return clamped if isinstance(clamped, dict) else tracks_by_actor
+
+
+def _copy_weapon_variant(library, dest, char_id, weapon):
+    if dest is None or not weapon or not char_id:
+        return
+    src = Path(library) / "characters" / str(char_id) / "variants" / f"{weapon}.png"
+    if not src.is_file():
+        return
+    target = dest / "characters" / str(char_id) / "variants" / src.name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, target)
+
+
+def _compile_combat(beat, start, end, char_cache):
+    root = Path(__file__).resolve().parent.parent / "godot_pixel"
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    from combat_choreo import compile_combat_beat
+    return compile_combat_beat(beat, start, end, char_cache)
+
+
+def _attack_beat(raw_actors, origins, attacks, characters, props_registry, library, dest, start, end, shot_no):
+    beat_actors = []
+    by_id = {}
+    for actor, origin in zip(raw_actors, origins):
+        aid = actor.get("id")
+        character = characters[aid]
+        facing = actor.get("facing", 1)
+        if type(facing) is not int or facing not in (-1, 1):
+            facing = 1
+        entry = {
+            "id": aid,
+            "char_id": character.get("char_id") or aid,
+            "x": int(origin[0]),
+            "y": int(origin[1]),
+            "facing": facing,
+            "dir": actor.get("dir") if actor.get("dir") in ("front", "side", "back") else "side",
+            "action": actor.get("action") or "aim",
+        }
+        beat_actors.append(entry)
+        by_id[aid] = entry
+    beat_props = []
+    beat_attacks = []
+    armed = set()
+    for attack in attacks:
+        if not isinstance(attack, dict):
+            raise ValueError(f"镜头 {shot_no}：攻击格式无效")
+        attacker = str(attack.get("attacker") or "")
+        target = str(attack.get("target") or "")
+        if attacker not in by_id or target not in by_id:
+            raise ValueError(f"镜头 {shot_no}：攻击者或目标不在本镜")
+        if not beat_attacks:
+            ax = by_id[attacker]["x"]
+            tx = by_id[target]["x"]
+            by_id[attacker]["facing"] = 1 if tx >= ax else -1
+            by_id[target]["facing"] = -1 if tx >= ax else 1
+        at = attack.get("at", 0)
+        if isinstance(at, bool) or not isinstance(at, (int, float)) or not math.isfinite(float(at)):
+            at = 0
+        payload = {
+            "frame_offset": max(0, int(float(at) * (end - start))),
+            "attacker": attacker,
+            "target": target,
+            "kind": attack.get("kind") or "gun",
+            "kill": bool(attack.get("kill", False)),
+        }
+        outcome = str(attack.get("outcome") or "").strip()
+        if outcome in {"hit", "parry", "dodge", "miss"}:
+            payload["outcome"] = outcome
+        shots_n = attack.get("shots")
+        if type(shots_n) is int and shots_n >= 1:
+            payload["shots"] = shots_n
+        weapon = str(attack.get("weapon") or "").strip()
+        if weapon:
+            prop_dir = Path(library) / "props" / weapon
+            if (prop_dir / "prop.json").is_file() and (prop_dir / "sheet.png").is_file():
+                if dest is not None:
+                    _copy_dir(prop_dir, dest / "props" / weapon)
+                for holder in (attacker, target):
+                    slot = f"{weapon}_{holder}"
+                    if slot in armed:
+                        continue
+                    beat_props.append({"id": slot, "prop_id": weapon, "holder": holder, "state": "default"})
+                    props_registry.setdefault(slot, {"prop_id": weapon})
+                    armed.add(slot)
+                payload["weapon"] = f"{weapon}_{attacker}"
+            for holder in (attacker, target):
+                _copy_weapon_variant(library, dest, by_id[holder].get("char_id"), weapon)
+        beat_attacks.append(payload)
+    char_cache = {entry["char_id"]: characters[entry["id"]] for entry in beat_actors}
+    return _compile_combat(
+        {"actors": beat_actors, "props": beat_props, "attacks": beat_attacks},
+        start, end, char_cache,
+    )
+
+
+_CHAPTER_END_MARKERS = ("章完", "完结", "chapter end")
+
+
+def _output_mode(doc) -> str:
+    mode = str(doc.get("output_mode") or "production")
+    if mode not in {"production", "demo", "debug"}:
+        raise ValueError(f"output_mode must be production, demo, or debug, got {mode!r}")
+    return mode
+
+
+def _era_theme_id(doc):
+    for key in ("theme_id", "era", "era_id"):
+        if doc.get(key):
+            return str(doc[key])
+    pixel = doc.get("pixel")
+    if isinstance(pixel, dict):
+        for key in ("theme_id", "era", "era_id"):
+            if pixel.get(key):
+                return str(pixel[key])
+    return None
+
+
+def _shot_marks_chapter_end(compiled, intent, raw) -> bool:
+    if intent.get("chapter_end") or raw.get("chapter_end"):
+        return True
+    blobs = []
+    card = intent.get("card") if isinstance(intent.get("card"), dict) else None
+    if card:
+        blobs.append(f"{card.get('title', '')}\n{card.get('text', '')}")
+    for event in compiled.get("events") or []:
+        if isinstance(event, dict) and event.get("op") == "card":
+            blobs.append(f"{event.get('title', '')}\n{event.get('text', '')}")
+    for blob in blobs:
+        folded = str(blob).lower()
+        if any(marker in folded for marker in _CHAPTER_END_MARKERS):
+            return True
+    return False
+
+
+def _annotate_caption_kinds(captions, shots):
+    kinds = {}
+    for shot in shots or []:
+        intent = shot.get("pixel") if isinstance(shot.get("pixel"), dict) else {}
+        text = intent.get("caption") or shot.get("caption")
+        kind = intent.get("caption_kind") or shot.get("caption_kind")
+        if text and kind:
+            kinds[str(text).strip()] = str(kind)
+    annotated = []
+    for cue in captions:
+        item = dict(cue)
+        if "kind" not in item and item.get("caption_kind"):
+            item["kind"] = item["caption_kind"]
+        if "kind" not in item:
+            kind = kinds.get(str(item.get("text") or "").strip())
+            if kind:
+                item["kind"] = kind
+        annotated.append(item)
+    return annotated
+
+
+def _godot_pixel_root() -> Path:
+    return Path(__file__).resolve().parent.parent / "godot_pixel"
+
+
+def _filter_captions_for_mode(captions, mode):
+    root = str(_godot_pixel_root())
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from render_pixel_story import filter_captions
+    return filter_captions(captions, mode)
+
+
+def _apply_manifest_era_gate(doc, library, mode):
+    theme_id = _era_theme_id(doc)
+    if not theme_id:
+        return
+    root = str(_godot_pixel_root())
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from render_pixel_story import apply_era_gate
+    apply_era_gate(doc, theme_id, library, mode)
+
+
+_NARRATIVE_ROLES = {
+    "establish_space", "reveal_threat", "tension_probe", "action_exchange",
+    "reaction_closeup", "vehicle_transition", "route_progress", "aftermath_payoff", "credits",
+}
+_TRACK_ACTION_ALIAS = {
+    "vehicle_mount": "sit", "headlights_on": "idle", "arrive": "idle", "door_close": "idle",
+}
+_STAGE_EVENT_OPS = {
+    "prop_give", "prop_take", "prop_place", "prop_state", "vehicle_mount", "vehicle_dismount",
+    "scene_state", "effect", "card",
+}
+
+
+def _director_modules():
+    root = str(_godot_pixel_root())
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from spatial_solver import (
+        build_vehicle_enter_tracks,
+        build_vehicle_exit_tracks,
+        insert_action_transitions,
+    )
+    from world_state import WorldState, validate_transition
+    return {
+        "enter": build_vehicle_enter_tracks,
+        "exit": build_vehicle_exit_tracks,
+        "smooth": insert_action_transitions,
+        "WorldState": WorldState,
+        "validate": validate_transition,
+    }
+
+
+def _legalize_directive_tracks(tracks):
+    legal = []
+    for track in tracks or []:
+        item = dict(track)
+        action = str(item.get("action") or "idle")
+        if action in _TRACK_ACTION_ALIAS:
+            item["action"] = _TRACK_ACTION_ALIAS[action]
+        legal.append(item)
+    return legal
+
+
+def _commit_vehicle_directive(world, events, scene_id):
+    """Persist 5-step enter/exit onto the prop world after the shot's opening props are frozen.
+
+    The enter tracks emit vehicle_mount, but those events are not replayed through
+    _compile_events. Without this commit the car stays grounded, and the matching
+    vehicle_dismount on a later shot cannot validate.
+    """
+    for event in events or []:
+        if not isinstance(event, dict):
+            continue
+        prop = event.get("prop")
+        item = world.get(prop) if prop else None
+        if not item:
+            continue
+        op = event.get("op")
+        if op == "vehicle_mount":
+            item["holder"] = event.get("actor")
+            item["mounted"] = True
+            item["at"] = None
+            item["scene_id"] = None
+        elif op == "vehicle_dismount":
+            at = event.get("at")
+            item["holder"] = None
+            item["mounted"] = False
+            item["scene_id"] = scene_id
+            if isinstance(at, (list, tuple)) and len(at) >= 2:
+                item["at"] = [int(at[0]), int(at[1])]
+        elif op == "prop_state" and event.get("state"):
+            item["state"] = event.get("state")
+
+
+def _vehicle_directive(actor, intent):
+    actor_id = actor.get("id")
+    for kind, key in (("enter", "vehicle_enter"), ("exit", "vehicle_exit")):
+        raw = intent.get(key) if isinstance(intent, dict) else None
+        if isinstance(raw, dict) and raw.get("actor_id", actor_id) == actor_id:
+            return kind, raw
+        own = actor.get(key)
+        if own is True:
+            return kind, {}
+        if isinstance(own, dict):
+            return kind, own
+    return None
+
+
+def _directive_motion(actor, intent, origin, start, end, character):
+    found = _vehicle_directive(actor, intent)
+    if not found:
+        return None
+    kind, directive = found
+    tools = _director_modules()
+    actor_x = int(directive.get("actor_x", origin[0]))
+    vehicle_x = int(directive.get("vehicle_x", actor_x + 90))
+    door_x = int(directive.get("door_x", vehicle_x - 36))
+    ground_y = int(directive.get("ground_y", origin[1]))
+    slot = str(directive.get("vehicle_prop_id") or directive.get("prop_id") or directive.get("vehicle_id") or "vehicle")
+    bundle = tools[kind](actor_x, ground_y, vehicle_x, door_x, start, end, slot, actor.get("id"), character)
+    vehicle_id = str(directive.get("vehicle_id") or slot)
+    events = []
+    for event in bundle.get("events") or []:
+        item = dict(event)
+        item["actor"] = actor.get("id")
+        item["prop"] = slot
+        item["vehicle_id"] = vehicle_id
+        if kind == "enter" and item.get("kind") == "car_enter":
+            item["seat_id"] = directive.get("seat_id") or "driver_left"
+        if item.get("op") in _STAGE_EVENT_OPS and isinstance(item.get("frame"), int) and start <= item["frame"] < end:
+            events.append(item)
+    root = str(_godot_pixel_root())
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from story_grammar import _rebalance_loco_tracks
+    tracks = _rebalance_loco_tracks(_legalize_directive_tracks(bundle.get("tracks") or []), character)
+    return tracks, events
+
+
+def _closeup_camera(scene):
+    master_w, master_h = _master_size(scene)
+    cameras = {}
+    for aspect, (view_w, view_h) in VIEW.items():
+        win_w, win_h = view_w // 2, view_h // 2
+        cameras[aspect] = {
+            "zoom": 2,
+            "x": _clamp_int((master_w - win_w) / 2, 0, max(0, master_w - win_w)),
+            "y": _clamp_int((master_h - win_h) / 2, 0, max(0, master_h - win_h)),
+        }
+    return cameras
+
+
+def _copy_closeup_plate(plate, library, dest):
+    if not plate or dest is None:
+        return
+    src = Path(library) / "closeups" / str(plate)
+    if src.is_dir():
+        _copy_dir(src, Path(dest) / "closeups" / str(plate))
+
+
+def _compiled_world_spec(compiled, intent, mode):
+    drive = intent.get("drive") if isinstance(intent.get("drive"), dict) else {}
+    shot_type = intent.get("shot_type") or ""
+    if not shot_type and drive.get("mode") == "car_fpv":
+        shot_type = "fpv_drive"
+    elif not shot_type and drive.get("mode") in {"moto_fpv", "moto_chase"}:
+        shot_type = drive.get("mode")
+    elif not shot_type and str(compiled.get("scene_id") or "").startswith("iso_"):
+        shot_type = "iso_vista"
+    actors = []
+    for actor in compiled.get("actors") or []:
+        tracks = actor.get("tracks") or []
+        point = (tracks[0].get("from") if tracks else None) or [0, 0]
+        facing = tracks[0].get("facing", 1) if tracks else 1
+        actors.append({
+            "id": actor.get("id"),
+            "actor_id": actor.get("id"),
+            "location_id": compiled.get("scene_id"),
+            "x": int(point[0]),
+            "y": int(point[1]) if len(point) > 1 else 0,
+            "facing": int(facing) if int(facing) in (-1, 1) else 1,
+            "tracks": tracks,
+        })
+    delta = intent.get("world_state_delta") if isinstance(intent.get("world_state_delta"), dict) else {}
+    for raw in delta.get("actors") or []:
+        if not isinstance(raw, dict):
+            continue
+        match = next((item for item in actors if item["id"] == raw.get("id")), None)
+        if match is None and raw.get("id"):
+            match = {"id": raw.get("id"), "actor_id": raw.get("id"), "location_id": compiled.get("scene_id"), "tracks": []}
+            actors.append(match)
+        if match is None:
+            continue
+        for key in ("x", "y", "facing", "injury", "held_prop", "vehicle_id", "seat_id", "char_id"):
+            if key in raw:
+                match[key] = raw[key]
+    return {
+        "location_id": compiled.get("scene_id"),
+        "shot_type": shot_type,
+        "end_frame": compiled.get("end_frame"),
+        "output_mode": intent.get("output_mode") or mode,
+        "transition_reason": intent.get("transition_reason") or "",
+        "actors": actors,
+        "vehicles": list(delta.get("vehicles") or []),
+        "events": list(compiled.get("events") or []),
+        "vehicle_id": drive.get("vehicle_id") or intent.get("vehicle_id"),
+    }
+
+
+def _stamp_director(compiled_shots, raw_shots, mode):
+    tools = _director_modules()
+    world = tools["WorldState"]()
+    strict = False
+    for raw, compiled in zip(raw_shots, compiled_shots):
+        intent = raw.get("pixel") if isinstance(raw.get("pixel"), dict) else {}
+        strict = strict or bool(intent.get("strict_director") or raw.get("strict_director"))
+        role = intent.get("narrative_role")
+        if role in _NARRATIVE_ROLES:
+            compiled["narrative_role"] = role
+        if intent.get("closeup_plate"):
+            compiled["closeup_plate"] = str(intent["closeup_plate"])
+        if intent.get("transition_reason"):
+            compiled["transition_reason"] = str(intent["transition_reason"])
+        if intent.get("output_mode") in {"production", "demo", "debug"}:
+            compiled["output_mode"] = intent["output_mode"]
+        if isinstance(intent.get("world_state_delta"), dict):
+            compiled["world_state_delta"] = intent["world_state_delta"]
+        spec = _compiled_world_spec(compiled, intent, mode)
+        events = spec.get("events") or []
+        compiled["input_world_snapshot"] = world.to_dict()
+        issues = tools["validate"](world, spec, events)
+        if issues and strict:
+            raise ValueError(f"Continuity violations in {compiled.get('id')}:\n- " + "\n- ".join(issues))
+        world = world.advance_shot(spec, events)
+        compiled["exit_world_snapshot"] = world.to_dict()
+
+
 def compile_stage_v2(doc, media_root, library_dir=None, stage_path=None):
     if doc.get("renderer") != "godot_pixel":
         raise ValueError("only Godot Pixel manifests are supported")
+    mode = _output_mode(doc)
     aspect = doc.get("orientation")
     if aspect not in ASPECT_SIZES or (doc.get("width"), doc.get("height")) != ASPECT_SIZES[aspect] or doc.get("fps") != FPS:
         raise ValueError("invalid Godot Pixel orientation, size, or frame rate")
@@ -1027,6 +1579,8 @@ def compile_stage_v2(doc, media_root, library_dir=None, stage_path=None):
     last_pos = {}
     scene_states = {scene_id: _default_scene_state(scene) for scene_id, scene in scene_cache.items()}
     compiled_shots = []
+    copied_sfx = set()
+    extra_audio = []
 
     for index, shot in enumerate(shots):
         shot_no = index + 1
@@ -1034,9 +1588,63 @@ def compile_stage_v2(doc, media_root, library_dir=None, stage_path=None):
         if not isinstance(intent, dict) or not intent:
             raise ValueError(f"shot {shot_no} is missing pixel direction")
         scene_id = intent.get("scene_id")
-        scene = scene_cache.get(scene_id) or _load_scene(library, scene_id, scene_cache, shot_no=shot_no)
         start, end = spans[index]
+        drive = intent.get("drive") if isinstance(intent.get("drive"), dict) else None
+        if drive and str(drive.get("vehicle_id") or "").strip():
+            spec = _drive_spec(drive, library)
+            stage_scene = _ensure_drive_scene(spec, library, dest, scene_cache, warnings)
+            compiled_shots.append({
+                "id": f"S{shot_no:03}",
+                "start_frame": start,
+                "end_frame": end,
+                "scene_id": stage_scene,
+                "scene_state": {},
+                "camera": {
+                    "landscape": {"zoom": 1, "x": 0, "y": 120},
+                    "portrait": {"zoom": 1, "x": 70, "y": 0},
+                },
+                "actors": [],
+                "props": [],
+                "events": [],
+                "drive_fpv": spec,
+            })
+            extra_audio.extend(_drive_loops(spec, library, dest, start, end, warnings, copied_sfx))
+            last_scene = stage_scene
+            continue
+        scene = scene_cache.get(scene_id) or _load_scene(library, scene_id, scene_cache, shot_no=shot_no)
         raw_actors = intent.get("actors") or []
+        attacks = intent.get("attacks") if isinstance(intent.get("attacks"), list) and intent.get("attacks") else None
+        plate = str(intent.get("closeup_plate") or "").strip()
+        if plate:
+            _copy_closeup_plate(plate, library, dest)
+        if (not isinstance(raw_actors, list) or not raw_actors) and not attacks and plate:
+            present = set()
+            start_state = dict(scene_states.setdefault(scene_id, _default_scene_state(scene)))
+            events = _compile_events(
+                intent.get("events"), start, end, scene, scene_id, present, world,
+                scene_states, shot_no, prop_defs,
+            )
+            compiled_shots.append({
+                "id": f"S{shot_no:03}", "start_frame": start, "end_frame": end,
+                "scene_id": scene_id, "scene_state": start_state, "camera": _closeup_camera(scene),
+                "actors": [], "props": [], "events": events, "closeup_plate": plate,
+            })
+            last_scene = scene_id
+            continue
+        if (not isinstance(raw_actors, list) or not raw_actors) and not attacks and str(scene_id or "").startswith("iso_"):
+            present = set()
+            start_state = dict(scene_states.setdefault(scene_id, _default_scene_state(scene)))
+            events = _compile_events(
+                intent.get("events"), start, end, scene, scene_id, present, world,
+                scene_states, shot_no, prop_defs,
+            )
+            compiled_shots.append({
+                "id": f"S{shot_no:03}", "start_frame": start, "end_frame": end,
+                "scene_id": scene_id, "scene_state": start_state, "camera": _vista_camera(scene),
+                "actors": [], "props": [], "events": events,
+            })
+            last_scene = scene_id
+            continue
         if not isinstance(raw_actors, list) or not raw_actors:
             raise ValueError(f"镜头 {shot_no} 需要角色")
         ids = [actor.get("id") for actor in raw_actors]
@@ -1056,9 +1664,9 @@ def compile_stage_v2(doc, media_root, library_dir=None, stage_path=None):
                     raise ValueError(f"镜头 {shot_no}：角色 {actor_id} 缺少起始位置")
             elif last_scene == scene_id and actor_id in last_pos and _hypot(last_pos[actor_id], origin) > JUMP_PX:
                 _warn(f"镜头 {shot_no}：角色 {actor_id} 位置跳变超过 24 像素", warnings)
-            dest = resolve_pos(actor.get("to"), scene, "to") if actor.get("to") else list(origin)
+            goal = resolve_pos(actor.get("to"), scene, "to") if actor.get("to") else list(origin)
             origins.append(origin)
-            dests.append(dest)
+            dests.append(goal)
         _nudge_group(origins, _walk_x(scene))
         _nudge_group(dests, _walk_x(scene))
 
@@ -1066,15 +1674,85 @@ def compile_stage_v2(doc, media_root, library_dir=None, stage_path=None):
         actor_ends = {}
         compiled_actors = []
         actor_heights = {}
-        for actor, origin, dest in zip(raw_actors, origins, dests):
+        if attacks:
+            actors_out, combat_props, combat_events, sfx_out = _attack_beat(
+                raw_actors, origins, attacks, characters, props_out, library, dest, start, end, shot_no,
+            )
+            for actor, origin in zip(raw_actors, origins):
+                character = characters[actor["id"]]
+                actor_heights[actor["id"]] = (character.get("height_px") or 0) // _actor_scale(actor, shot_no)
+                actor_starts[actor["id"]] = list(origin)
+            for actor in actors_out:
+                tracks = actor.get("tracks") or []
+                final = list(tracks[-1]["to"]) if tracks else list(actor_starts.get(actor["id"], [0, 0]))
+                actor_ends[actor["id"]] = final
+                last_pos[actor["id"]] = list(final)
+                compiled_actors.append({"id": actor["id"], "tracks": tracks})
+            present = {actor["id"] for actor in raw_actors}
+            shot_props = list(combat_props)
+            seen_props = {item.get("id") for item in shot_props}
+            for item in _visible_props(world, scene_id, present):
+                if item.get("id") not in seen_props:
+                    shot_props.append(item)
+            props_at = {}
+            for item in shot_props:
+                if "at" in item:
+                    props_at[item["id"]] = item["at"]
+                elif item.get("holder") in actor_starts:
+                    props_at[item["id"]] = actor_starts[item["holder"]]
+            camera = _compile_camera(intent, actor_starts, actor_ends, props_at, scene, actor_heights)
+            start_state = dict(scene_states.setdefault(scene_id, _default_scene_state(scene)))
+            events = list(combat_events)
+            events.extend(_compile_events(
+                intent.get("events"), start, end, scene, scene_id, present, world,
+                scene_states, shot_no, prop_defs,
+            ))
+            events.sort(key=lambda item: item.get("frame", 0))
+            for item in sfx_out:
+                name = str(item.get("file") or "")
+                if name and _copy_library_wav(library, dest, name, warnings, copied_sfx):
+                    extra_audio.append({
+                        "file": f"pixel_library/sfx/{name}",
+                        "start_ms": round((start + int(item.get("offset", 0))) * 1000 / FPS),
+                        "volume": float(item.get("volume", 0.85)),
+                    })
+            compiled_shots.append({
+                "id": f"S{shot_no:03}", "start_frame": start, "end_frame": end,
+                "scene_id": scene_id, "scene_state": start_state, "camera": camera,
+                "actors": compiled_actors, "props": shot_props, "events": events,
+            })
+            last_scene = scene_id
+            continue
+
+        tracks_by_actor = {}
+        finals = {}
+        directive_events = []
+        for actor, origin, goal in zip(raw_actors, origins, dests):
             character = characters[actor["id"]]
             divisor = _actor_scale(actor, shot_no)
-            tracks, final = _compile_tracks(
-                actor, origin, dest, start, end, character, warnings, shot_no, divisor, scene,
-            )
+            directed = _directive_motion(actor, intent, origin, start, end, character)
+            if directed:
+                tracks, extra = directed
+                directive_events.extend(extra)
+                final = list(tracks[-1]["to"]) if tracks else list(origin)
+            else:
+                tracks, final = _compile_tracks(
+                    actor, origin, goal, start, end, character, warnings, shot_no, divisor, scene,
+                )
             actor_heights[actor["id"]] = (character.get("height_px") or 0) // divisor
-            compiled_actors.append({"id": actor["id"], "tracks": tracks})
+            tracks_by_actor[actor["id"]] = tracks
+            finals[actor["id"]] = final
             actor_starts[actor["id"]] = list(origin)
+        tracks_by_actor = _clamp_actor_tracks(tracks_by_actor, warnings)
+        if intent.get("narrative_role") or intent.get("smooth_actions"):
+            smoother = _director_modules()["smooth"]
+            for actor_id, tracks in list(tracks_by_actor.items()):
+                actions = _character_actions(characters[actor_id])
+                tracks_by_actor[actor_id] = smoother(tracks, set(actions) if isinstance(actions, dict) else set())
+        for actor, origin, goal in zip(raw_actors, origins, dests):
+            tracks = tracks_by_actor.get(actor["id"]) or []
+            final = list(tracks[-1]["to"]) if tracks else list(finals[actor["id"]])
+            compiled_actors.append({"id": actor["id"], "tracks": tracks})
             actor_ends[actor["id"]] = list(final)
             last_pos[actor["id"]] = list(final)
 
@@ -1092,6 +1770,9 @@ def compile_stage_v2(doc, media_root, library_dir=None, stage_path=None):
             intent.get("events"), start, end, scene, scene_id, present, world,
             scene_states, shot_no, prop_defs,
         )
+        events.extend(directive_events)
+        events.sort(key=lambda item: item.get("frame", 0))
+        _commit_vehicle_directive(world, directive_events, scene_id)
         compiled_shots.append({
             "id": f"S{shot_no:03}", "start_frame": start, "end_frame": end,
             "scene_id": scene_id, "scene_state": start_state, "camera": camera,
@@ -1102,10 +1783,23 @@ def compile_stage_v2(doc, media_root, library_dir=None, stage_path=None):
     foley = compile_foley(shots, spans, total_frames, FPS, media_root)
     if foley is not None:
         audio.append(foley)
+    audio.extend(extra_audio)
+    chapter_end_frame = None
+    for raw, compiled in zip(shots, compiled_shots):
+        intent = raw.get("pixel") if isinstance(raw.get("pixel"), dict) else {}
+        compiled["is_credits"] = bool(intent.get("is_credits") or raw.get("is_credits"))
+        compiled["chapter_end"] = _shot_marks_chapter_end(compiled, intent, raw)
+        if compiled["chapter_end"] and chapter_end_frame is None:
+            chapter_end_frame = compiled.get("end_frame")
+    _stamp_director(compiled_shots, shots, mode)
+    captions = _filter_captions_for_mode(_annotate_caption_kinds(captions, shots), mode)
+    _apply_manifest_era_gate(doc, library, mode)
     stage = {
         "renderer": "godot_pixel", "schema_version": 2, "fps": FPS,
         "total_frames": total_frames,
         "library": "pixel_library",
+        "output_mode": mode,
+        "chapter_end_frame": chapter_end_frame,
         "cast": cast_out, "props": props_out,
         "shots": compiled_shots,
         "audio_tracks": audio,

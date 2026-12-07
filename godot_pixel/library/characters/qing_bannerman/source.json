@@ -1,0 +1,23 @@
+{
+  "origin": "authored",
+  "provider": "godot_pixel",
+  "model": "gen_cinematic_characters",
+  "prompt": "broad Bordered Yellow Banner armored warrior, studded red brigandine with yellow trim, iron helmet, red neck guard, pointed finial, tall riding boots",
+  "seed": 7017,
+  "cost_usd": 0.0,
+  "license": "CC0-1.0",
+  "author": "soundbook_pipeline",
+  "source_url": "local://gen_cinematic_characters",
+  "input_hash": "7e0063daf7b56e82",
+  "created_at": "2026-12-07T00:00:00Z",
+  "era": "ming_1644",
+  "world": "ming",
+  "style_tier": "production_v2",
+  "head_body_ratio": 6.5,
+  "body_height_px": 78,
+  "head_height_px": 12,
+  "variants": {
+    "matchlock_gun": "variants/matchlock_gun.png",
+    "ming_saber": "variants/ming_saber.png"
+  }
+}

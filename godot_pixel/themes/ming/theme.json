@@ -1,0 +1,25 @@
+{
+  "theme_id": "ming",
+  "title": "南明旧事",
+  "palette": "ming",
+  "era": "ming_1644",
+  "world": "ming",
+  "allowed_eras": ["ming_1644", "universal"],
+  "scenes": ["ming_river_dock", "ming_city_wall_rain", "ming_street_night"],
+  "characters": ["ming_soldier", "qing_bannerman", "ming_raider"],
+  "props": ["ming_saber", "matchlock_gun", "ming_wooden_barricade", "ming_fire_brazier", "explosion_pack"],
+  "sfx": {
+    "bgm": "bgm_ming_siege.wav",
+    "ambience": "rain_loop.wav",
+    "slash": "sword_slash.wav",
+    "clash": "blade_clash.wav",
+    "shot": "gunshot_heavy.wav",
+    "hit": "hit_impact.wav",
+    "explosion": "explosion_big.wav"
+  },
+  "prompt_style": "pixel art, limited palette, atmospheric perspective, late Ming dynasty rainy night fortress, 16:9",
+  "credits": [
+    "Godot Pixel Story Engine (CC0-1.0)",
+    "Modular Ming & Arcade Pixel Assets (CC0-1.0)"
+  ]
+}

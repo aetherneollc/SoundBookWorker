@@ -1,0 +1,18 @@
+{
+  "char_id": "raincoat_biker",
+  "title": "雨衣机车手",
+  "theme": "urban",
+  "persona": {
+    "age": "adult",
+    "gender": "f",
+    "build": "slim"
+  },
+  "skin": "light",
+  "hair": "black",
+  "outfit": "moto_jacket",
+  "headgear": "none",
+  "primary": "yellow",
+  "secondary": "navy",
+  "trim": "white",
+  "weapon": "assault_rifle"
+}

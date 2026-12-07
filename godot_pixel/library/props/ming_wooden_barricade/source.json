@@ -1,0 +1,13 @@
+{
+  "origin": "procedural_pixel",
+  "provider": "gen_ming_props",
+  "model": "authored_pixel",
+  "prompt": "late Ming wooden cheval de frise, sharpened stakes, rope lashings, night pixel art",
+  "seed": 1644,
+  "cost_usd": 0.0,
+  "license": "CC0-1.0",
+  "author": "soundbook_pipeline",
+  "source_url": "godot_pixel/asset_pipeline/gen_ming_props.py",
+  "input_hash": "d09ad2d8120666a09a73a93467664218d5bbb26da082f2aaeb8b1c9e4f9a8782",
+  "created_at": "2026-12-07T00:00:00Z"
+}

@@ -8,11 +8,20 @@ import json
 import sys
 from pathlib import Path
 
+_ROOT = Path(__file__).resolve().parents[1]
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from asset_era_gate import infer_asset_tags  # noqa: E402
+
 CANVAS = {"master": [320, 320], "landscape": [320, 180], "portrait": [180, 320]}
 ACTIONS = {
     "required": ["idle", "walk", "reach", "use", "react", "sit"],
     "optional": ["talk", "phone", "drink", "wave", "sad", "run", "ride"],
 }
+# Present on newer combat sheets only. Old characters keep working without them.
+COMBAT_OPTIONAL = ["aim", "aim_rifle", "shoot", "shoot_rifle", "slash", "hit", "die"]
+VEHICLE_SKIP_UNLESS_JSON = {"traffic", "iso_units"}
 EFFECTS = ["snow", "rain", "petals", "steam", "flicker", "neon_blink", "window_glow"]
 CARDS = ["phone", "sms", "notice", "title"]
 DEFAULT_LANES = {"far": 204, "mid": 222, "near": 240}
@@ -39,7 +48,7 @@ def _scene_entry(data: dict) -> dict | None:
             elif isinstance(spec, list):
                 states_out[key] = list(spec)
     lanes = data.get("lanes") if isinstance(data.get("lanes"), dict) else dict(DEFAULT_LANES)
-    return {
+    entry = {
         "scene_id": scene_id,
         "title": data.get("title") or "",
         "template": data.get("template") or "",
@@ -54,6 +63,14 @@ def _scene_entry(data: dict) -> dict | None:
         "anchors": data.get("anchors") if isinstance(data.get("anchors"), dict) else {},
         "states": states_out,
     }
+    return _with_era(entry, "scene", str(scene_id), data)
+
+
+def _with_era(entry: dict | None, kind: str, asset_id: str, meta: dict) -> dict | None:
+    if entry is None:
+        return None
+    entry.update(infer_asset_tags(kind, asset_id, meta))
+    return entry
 
 
 def _character_entry(data: dict) -> dict | None:
@@ -61,12 +78,27 @@ def _character_entry(data: dict) -> dict | None:
     if not char_id:
         return None
     actions = data.get("actions") if isinstance(data.get("actions"), dict) else {}
-    return {
+    entry = {
         "char_id": char_id,
         "name": data.get("name") or "",
         "tags": list(data.get("tags") or []),
         "actions": list(actions.keys()),
     }
+    return _with_era(entry, "character", str(char_id), data)
+
+
+def _vehicle_entry(data: dict) -> dict | None:
+    vehicle_id = data.get("vehicle_id")
+    if not vehicle_id:
+        return None
+    entry = {"vehicle_id": vehicle_id, "mode": data.get("mode") or ""}
+    title = data.get("title")
+    if isinstance(title, str) and title.strip():
+        entry["title"] = title
+    tags = data.get("tags")
+    if isinstance(tags, list) and tags:
+        entry["tags"] = list(tags)
+    return _with_era(entry, "vehicle", str(vehicle_id), data)
 
 
 def _prop_entry(data: dict) -> dict | None:
@@ -74,23 +106,27 @@ def _prop_entry(data: dict) -> dict | None:
     if not prop_id:
         return None
     states = data.get("states") if isinstance(data.get("states"), dict) else {}
-    return {
+    entry = {
         "prop_id": prop_id,
         "title": data.get("title") or "",
         "tags": list(data.get("tags") or []),
         "states": list(states.keys()),
         "holdable": bool(data.get("holdable", False)),
     }
+    return _with_era(entry, "prop", str(prop_id), data)
 
 
-def _scan(folder: Path, filename: str, build) -> list:
+def _scan(folder: Path, filename: str, build, *, skip_without_json=()) -> list:
     if not folder.is_dir():
         return []
     items = []
     for child in sorted(folder.iterdir(), key=lambda path: path.name):
         if not child.is_dir():
             continue
-        data = _load(child / filename)
+        meta = child / filename
+        if child.name in skip_without_json and not meta.is_file():
+            continue
+        data = _load(meta)
         if not data:
             continue
         entry = build(data)
@@ -104,16 +140,27 @@ def build_catalog(library_dir) -> dict:
     scenes = _scan(root / "scenes", "scene.json", _scene_entry)
     characters = _scan(root / "characters", "character.json", _character_entry)
     props = _scan(root / "props", "prop.json", _prop_entry)
+    vehicles = _scan(
+        root / "vehicles", "vehicle.json", _vehicle_entry,
+        skip_without_json=VEHICLE_SKIP_UNLESS_JSON,
+    )
     scenes.sort(key=lambda item: item["scene_id"])
     characters.sort(key=lambda item: item["char_id"])
     props.sort(key=lambda item: item["prop_id"])
+    vehicles.sort(key=lambda item: item["vehicle_id"])
+    present_actions = {action for character in characters for action in character["actions"]}
+    optional = list(ACTIONS["optional"])
+    for name in COMBAT_OPTIONAL:
+        if name in present_actions and name not in optional:
+            optional.append(name)
     return {
         "schema_version": 1,
         "canvas": dict(CANVAS),
         "scenes": scenes,
         "characters": characters,
         "props": props,
-        "actions": {"required": list(ACTIONS["required"]), "optional": list(ACTIONS["optional"])},
+        "vehicles": vehicles,
+        "actions": {"required": list(ACTIONS["required"]), "optional": optional},
         "effects": list(EFFECTS),
         "cards": list(CARDS),
     }

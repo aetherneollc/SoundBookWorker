@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "scene_id": "ming_river_dock",
+  "title": "南明寒江古渡",
+  "template": "waterfront_road",
+  "palette": "ming",
+  "size": [
+    480,
+    320
+  ],
+  "lanes": {
+    "far": 276,
+    "mid": 286,
+    "near": 298
+  },
+  "walk_x": [
+    24,
+    456
+  ],
+  "layers": [
+    {
+      "file": "bg.png",
+      "z": "back"
+    }
+  ],
+  "parallax_layers": [
+    {
+      "file": "sky_far.png",
+      "factor": 0.15,
+      "y": 0
+    },
+    {
+      "file": "vista_far.png",
+      "factor": 0.35,
+      "y": 0
+    },
+    {
+      "file": "mid_main.png",
+      "factor": 0.72,
+      "y": 0
+    },
+    {
+      "file": "near_ground.png",
+      "factor": 1.0,
+      "y": 0
+    }
+  ],
+  "occluders": [
+    {
+      "id": "mooring_post",
+      "file": "occ_mooring_post.png",
+      "pos": [
+        168,
+        228
+      ],
+      "base_y": 308,
+      "size": [
+        20,
+        80
+      ]
+    }
+  ],
+  "states": {},
+  "ambient": [
+    {
+      "type": "effect",
+      "kind": "rain"
+    }
+  ],
+  "wet_ground": true,
+  "shelter_rects": [
+    [
+      24,
+      168,
+      210,
+      46
+    ]
+  ],
+  "point_lights": [
+    {
+      "id": "dock_lantern",
+      "x": 210,
+      "y": 176,
+      "radius": 92,
+      "color": "#fae0a4",
+      "intensity": 1.05
+    },
+    {
+      "id": "junk_lantern",
+      "x": 360,
+      "y": 188,
+      "radius": 64,
+      "color": "#ebbc76",
+      "intensity": 0.75
+    }
+  ],
+  "light": {
+    "shadow": "#0c101866",
+    "actor_tint": "#cad6e0",
+    "glow": "#fae0a4"
+  },
+  "era": "ming_1644",
+  "world": "ming",
+  "style_tier": "production_v2",
+  "allowed_roles": [
+    "scene"
+  ],
+  "iso_anchor": {
+    "map": "iso_ming_walled_city",
+    "iso_xy": [
+      120,
+      300
+    ],
+    "scene_xy": [
+      178,
+      276
+    ]
+  },
+  "landmarks": [
+    {
+      "id": "mooring_post",
+      "x": 178,
+      "y": 286,
+      "iso_map": "iso_ming_walled_city",
+      "iso_xy": [
+        95,
+        210
+      ]
+    },
+    {
+      "id": "west_bank_fire",
+      "x": 80,
+      "y": 250,
+      "iso_map": "iso_ming_walled_city",
+      "iso_xy": [
+        98,
+        208
+      ]
+    }
+  ]
+}

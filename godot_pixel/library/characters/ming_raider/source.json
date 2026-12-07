@@ -1,0 +1,17 @@
+{
+  "origin": "opensource_lpc",
+  "provider": "LiberatedPixelCup",
+  "model": "Universal-LPC-Spritesheet-Character-Generator",
+  "prompt": "body/bodies/male, legs/pants/male, feet/boots/basic/male, torso/clothes/longsleeve/longsleeve/male, legs/skirts/legion/male, torso/armour/plate/male, shoulders/pauldrons/male, head/heads/human/male",
+  "seed": 0,
+  "cost_usd": 0.0,
+  "license": "OGA-BY 3.0 / CC-BY-SA 3.0 / GPL 3.0",
+  "author": "LPC Contributors (see library/THIRD_PARTY_ASSETS.md); armor details + weapons procedural",
+  "source_url": "https://github.com/LiberatedPixelCup/Universal-LPC-Spritesheet-Character-Generator",
+  "input_hash": "c62ade3796a519d0",
+  "created_at": "2026-12-04T00:00:00Z",
+  "variants": {
+    "matchlock_gun": "variants/matchlock_gun.png",
+    "ming_saber": "variants/ming_saber.png"
+  }
+}

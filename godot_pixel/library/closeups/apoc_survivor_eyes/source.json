@@ -1,0 +1,13 @@
+{
+  "origin": "authored",
+  "provider": "godot_pixel",
+  "model": "realism_pass_painter",
+  "prompt": "16-bit复古横版像素游戏过场特写立绘，合金弹头与武士零精致硬边像素画风，16:9构图。一名废土末日男幸存者的面部与双肩特写：身穿军绿色连帽战术防风夹克，戴着一副厚重做旧的废土防尘护目风镜（反光琥珀橙镜片架在额头眉骨上方或半戴眼眶，清晰可见防尘风镜与坚定目光），左脸颊有一道浅红旧伤疤，暖橙荒原黄昏逆光与飘浮沙尘，硬边像素色块与清晰轮廓线。16-bit retro pixel art cutscene portrait of a rugged wasteland male survivor in an olive-green hooded jacket, wearing weathered amber-tinted desert dust goggles clearly visible on his forehead/eyes, cheek scar, fierce determined gaze, dusty sunset haze.",
+  "seed": 8243,
+  "cost_usd": 0.0,
+  "license": "generated_internal",
+  "author": "soundbook_pipeline",
+  "source_url": "godot_pixel/asset_pipeline/gen_character_closeups.py",
+  "input_hash": "0cfd6e1dc387d1595c32dc648e4ee49caea3ddc9b30a7fd935259fa282aee8cc",
+  "created_at": "2026-12-07T00:00:00Z"
+}

@@ -1,0 +1,18 @@
+{
+  "char_id": "ming_soldier",
+  "title": "明末边军",
+  "theme": "ming",
+  "persona": {
+    "age": "adult",
+    "gender": "m",
+    "build": "regular"
+  },
+  "skin": "tan",
+  "hair": "black",
+  "outfit": "ming_armor",
+  "headgear": "bamboo_helmet",
+  "primary": "red",
+  "secondary": "silver",
+  "trim": "gold",
+  "weapon": "ming_saber"
+}

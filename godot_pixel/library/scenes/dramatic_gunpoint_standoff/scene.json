@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "scene_id": "dramatic_gunpoint_standoff",
+  "title": "对峙 · 枪口之下",
+  "template": "open_street",
+  "palette": "apocalypse",
+  "size": [
+    320,
+    320
+  ],
+  "lanes": {
+    "far": 220,
+    "mid": 266,
+    "near": 298
+  },
+  "walk_x": [
+    24,
+    296
+  ],
+  "layers": [
+    {
+      "file": "bg.png",
+      "z": "back"
+    },
+    {
+      "file": "fg.png",
+      "z": "front"
+    }
+  ],
+  "occluders": [],
+  "states": {},
+  "ambient": [
+    {
+      "type": "effect",
+      "kind": "steam",
+      "rect": [
+        30,
+        190,
+        260,
+        90
+      ]
+    }
+  ],
+  "light": {
+    "shadow": "#00000066",
+    "actor_tint": "#ffffff",
+    "glow": "#f2b25c"
+  }
+}

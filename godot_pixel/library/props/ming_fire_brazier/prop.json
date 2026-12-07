@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "prop_id": "ming_fire_brazier",
+  "title": "明代城头铁火盆",
+  "role": "prop",
+  "era": "ming_1644",
+  "world": "ming",
+  "style_tier": "production_v2",
+  "allowed_roles": [
+    "light_source",
+    "destructible",
+    "prop"
+  ],
+  "deprecated": false,
+  "tags": [
+    "明代",
+    "火盆",
+    "城头"
+  ],
+  "cell": [
+    24,
+    30
+  ],
+  "foot": [
+    12,
+    29
+  ],
+  "shadow_w": 16,
+  "holdable": false,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 2,
+      "fps": 8,
+      "loop": true
+    },
+    "damaged": {
+      "row": 1,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "wrecked": {
+      "row": 2,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

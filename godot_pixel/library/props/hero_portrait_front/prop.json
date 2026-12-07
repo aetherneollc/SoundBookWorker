@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "prop_id": "hero_portrait_front",
+  "palette": "character",
+  "cell": [
+    56,
+    76
+  ],
+  "foot": [
+    28,
+    72
+  ],
+  "shadow_w": 0,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 4,
+      "fps": 6,
+      "loop": true
+    }
+  }
+}

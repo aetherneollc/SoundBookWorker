@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "scene_id": "ming_street_night",
+  "title": "明末江南雨巷",
+  "template": "street_storefront",
+  "palette": "ming",
+  "size": [
+    480,
+    320
+  ],
+  "lanes": {
+    "far": 268,
+    "mid": 282,
+    "near": 296
+  },
+  "walk_x": [
+    24,
+    456
+  ],
+  "layers": [
+    {
+      "file": "bg.png",
+      "z": "back"
+    }
+  ],
+  "parallax_layers": [
+    {
+      "file": "sky_far.png",
+      "factor": 0.15,
+      "y": 0
+    },
+    {
+      "file": "vista_far.png",
+      "factor": 0.35,
+      "y": 0
+    },
+    {
+      "file": "mid_main.png",
+      "factor": 0.72,
+      "y": 0
+    },
+    {
+      "file": "near_ground.png",
+      "factor": 1.0,
+      "y": 0
+    }
+  ],
+  "occluders": [
+    {
+      "id": "shop_awning_pillar",
+      "file": "occ_awning_pillar.png",
+      "pos": [
+        318,
+        156
+      ],
+      "base_y": 308,
+      "size": [
+        22,
+        152
+      ]
+    }
+  ],
+  "states": {},
+  "ambient": [
+    {
+      "type": "effect",
+      "kind": "rain"
+    }
+  ],
+  "wet_ground": true,
+  "shelter_rects": [
+    [
+      250,
+      148,
+      170,
+      56
+    ]
+  ],
+  "point_lights": [
+    {
+      "id": "shop_lantern",
+      "x": 286,
+      "y": 162,
+      "radius": 96,
+      "color": "#fae0a4",
+      "intensity": 1.1
+    },
+    {
+      "id": "brazier",
+      "x": 120,
+      "y": 236,
+      "radius": 72,
+      "color": "#f08768",
+      "intensity": 0.9
+    }
+  ],
+  "light": {
+    "shadow": "#0c101866",
+    "actor_tint": "#cad6e0",
+    "glow": "#fae0a4"
+  },
+  "era": "ming_1644",
+  "world": "ming",
+  "style_tier": "production_v2",
+  "allowed_roles": [
+    "scene"
+  ],
+  "iso_anchor": {
+    "map": "iso_ming_walled_city",
+    "iso_xy": [
+      425,
+      195
+    ],
+    "scene_xy": [
+      300,
+      220
+    ]
+  },
+  "landmarks": [
+    {
+      "id": "shop_awning",
+      "x": 320,
+      "y": 210,
+      "iso_map": "iso_ming_walled_city",
+      "iso_xy": [
+        425,
+        195
+      ]
+    },
+    {
+      "id": "east_court_fire",
+      "x": 420,
+      "y": 250,
+      "iso_map": "iso_ming_walled_city",
+      "iso_xy": [
+        552,
+        252
+      ]
+    }
+  ]
+}

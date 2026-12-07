@@ -1,0 +1,19 @@
+{
+  "origin": "authored",
+  "provider": "godot_pixel",
+  "model": "gen_cinematic_characters",
+  "prompt": "sleek pearl-silver and racing-crimson armored motorcycle rider, glossy full-face helmet with bright cyan visor, charcoal leather jacket with red speed stripes, riding boots and gloves",
+  "seed": 7020,
+  "cost_usd": 0.0,
+  "license": "CC0-1.0",
+  "author": "soundbook_pipeline",
+  "source_url": "local://gen_cinematic_characters",
+  "input_hash": "a1f6d2232ab5fbf2",
+  "created_at": "2026-12-07T00:00:00Z",
+  "era": "modern",
+  "world": "modern",
+  "style_tier": "production_v2",
+  "head_body_ratio": 6.333,
+  "body_height_px": 76,
+  "head_height_px": 12
+}

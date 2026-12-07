@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "prop_id": "matchlock_gun",
+  "role": "weapon",
+  "cell": [
+    36,
+    14
+  ],
+  "foot": [
+    10,
+    9
+  ],
+  "holdable": true,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

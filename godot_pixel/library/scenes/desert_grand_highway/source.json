@@ -1,0 +1,13 @@
+{
+  "origin": "ai_reference_pixelized",
+  "provider": "siliconflow",
+  "model": "Kwai-Kolors/Kolors",
+  "prompt": "Match the exact crisp 16-bit landscape depth of the first snow-mountain reference image, reimagined in an arid red-rock desert canyon valley. Scenic side-scrolling pixel art background: monumental red sandstone buttes and mesas stretching a",
+  "seed": 1644,
+  "cost_usd": 0.0,
+  "license": "generated",
+  "author": "ai_pipeline",
+  "source_url": "provider://siliconflow",
+  "input_hash": "99e194ccc8fc7208",
+  "created_at": "2026-12-04T00:00:00Z"
+}

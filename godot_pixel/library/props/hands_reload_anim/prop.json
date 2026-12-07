@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "prop_id": "hands_reload_anim",
+  "palette": "character",
+  "cell": [
+    112,
+    52
+  ],
+  "foot": [
+    56,
+    48
+  ],
+  "shadow_w": 0,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 6,
+      "fps": 8,
+      "loop": true
+    }
+  }
+}

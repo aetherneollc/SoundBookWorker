@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "prop_id": "offroad_suv_side",
+  "title": "越野SUV侧视",
+  "role": "vehicle",
+  "era": "post_apoc",
+  "world": "apocalypse",
+  "style_tier": "production_v2",
+  "allowed_roles": [
+    "vehicle",
+    "prop"
+  ],
+  "deprecated": false,
+  "tags": [
+    "suv",
+    "side",
+    "post_apoc"
+  ],
+  "holdable": false,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "door_open": {
+      "row": 1,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "occupied": {
+      "row": 2,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "headlights_on": {
+      "row": 3,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  },
+  "cell": [
+    216,
+    78
+  ],
+  "foot": [
+    106,
+    74
+  ],
+  "shadow_w": 175,
+  "seat_space": "cell",
+  "seat": {
+    "x": 135,
+    "y": 45
+  },
+  "door_anchor": {
+    "x": 131,
+    "y": 74
+  },
+  "door_anchor_role": "feet_beside_driver_door",
+  "stand_point": {
+    "x": 131,
+    "y": 74,
+    "role": "feet_beside_driver_door"
+  },
+  "door_handle": {
+    "x": 114,
+    "y": 32,
+    "role": "hand_on_handle"
+  },
+  "landmarks": {
+    "space": "cell",
+    "origin": "top_left",
+    "y_axis": "down",
+    "model_id": "wasteland_compact_suv",
+    "rear_contact": [
+      49,
+      74
+    ],
+    "front_contact": [
+      163,
+      74
+    ],
+    "roof": [
+      106,
+      2
+    ],
+    "door_hinge": [
+      153,
+      18
+    ],
+    "door_handle": [
+      114,
+      32
+    ],
+    "sill": [
+      131,
+      57
+    ],
+    "door_frame_top": [
+      131,
+      12
+    ],
+    "seat_surface": [
+      135,
+      45
+    ],
+    "driver_eye": [
+      135,
+      22
+    ],
+    "steering_center": [
+      153,
+      40
+    ],
+    "stand_point": [
+      131,
+      74
+    ]
+  },
+  "realism": {
+    "model_id": "wasteland_compact_suv",
+    "source": "虚构紧凑型SUV，尺寸落在任务给定区间内，前后悬与轴距在米和像素上同时闭合",
+    "person_id": "apoc_survivor",
+    "person_height_m": 1.75,
+    "person_height_px": 75,
+    "px_per_m": 42.857142857142854,
+    "length_m": 4.5,
+    "width_m": 1.8,
+    "height_m": 1.7,
+    "wheelbase_m": 2.65,
+    "tire_diameter_m": 0.724,
+    "front_overhang_m": 0.89,
+    "rear_overhang_m": 0.96,
+    "length_px": 193,
+    "height_px": 73,
+    "wheelbase_px": 114,
+    "tire_diameter_px": 31,
+    "tire_note": "225/65R17 外径 2*0.225*0.65+17*0.0254=0.7243 m，取 0.724 m"
+  }
+}

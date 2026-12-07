@@ -1,0 +1,13 @@
+{
+  "origin": "ai_pixelized_prop",
+  "provider": "gemini_and_siliconflow",
+  "model": "gemini-2.5-flash-image / Kolors",
+  "prompt": "ming_saber",
+  "seed": 1644,
+  "cost_usd": 0.0,
+  "license": "generated",
+  "author": "soundbook_pipeline",
+  "source_url": "provider://gemini",
+  "input_hash": "cb47497513637995",
+  "created_at": "2026-12-04T00:00:00Z"
+}

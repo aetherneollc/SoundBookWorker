@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "prop_id": "explosion_pack",
+  "role": "prop",
+  "cell": [
+    64,
+    64
+  ],
+  "foot": [
+    32,
+    62
+  ],
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 12,
+      "fps": 14,
+      "loop": false
+    }
+  }
+}

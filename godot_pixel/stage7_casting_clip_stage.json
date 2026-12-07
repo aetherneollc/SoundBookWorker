@@ -1,0 +1,587 @@
+{
+  "renderer": "godot_pixel",
+  "schema_version": 2,
+  "fps": 24,
+  "total_frames": 120,
+  "output_mode": "production",
+  "library": "library",
+  "cast": {
+    "hero": {
+      "char_id": "apoc_survivor"
+    }
+  },
+  "props": {
+    "suv": {
+      "prop_id": "offroad_suv_side"
+    }
+  },
+  "hi_bg_path": "D:/wordk/动态漫/SoundBookWorker/godot_pixel/output/stage7/realism_pass/casting/bg/outpost_bg_pixelized_1920x1280.png",
+  "hi_bg_skip_occluders": true,
+  "hi_prop_dir": "D:/wordk/动态漫/SoundBookWorker/godot_pixel/output/stage7/realism_pass/casting/suv",
+  "hi_prop_overrides": {
+    "offroad_suv_side": "D:/wordk/动态漫/SoundBookWorker/godot_pixel/output/stage7/realism_pass/casting/suv/suv_hi_meta.json"
+  },
+  "hi_character_dir": "D:/wordk/动态漫/SoundBookWorker/godot_pixel/output/stage7/realism_pass/casting/actor",
+  "shots": [
+    {
+      "id": "S01",
+      "scene_id": "apoc_highway_outpost",
+      "start_frame": 0,
+      "end_frame": 120,
+      "scene_state": {},
+      "camera": {
+        "landscape": {
+          "x": 38,
+          "y": 140,
+          "zoom": 1,
+          "pan_from": [
+            38,
+            140
+          ],
+          "pan_to": [
+            42,
+            140
+          ]
+        },
+        "portrait": {
+          "x": 150,
+          "y": 0,
+          "zoom": 1
+        }
+      },
+      "actors": [
+        {
+          "id": "hero",
+          "tracks": [
+            {
+              "start_frame": 0,
+              "end_frame": 30,
+              "action": "walk",
+              "facing": 1,
+              "dir": "side",
+              "from": [
+                100,
+                298
+              ],
+              "to": [
+                176,
+                298
+              ]
+            },
+            {
+              "start_frame": 30,
+              "end_frame": 42,
+              "action": "walk",
+              "facing": 1,
+              "dir": "side",
+              "from": [
+                176,
+                298
+              ],
+              "to": [
+                195,
+                298
+              ]
+            },
+            {
+              "start_frame": 42,
+              "end_frame": 60,
+              "action": "look_around",
+              "facing": 1,
+              "dir": "side",
+              "from": [
+                195,
+                298
+              ],
+              "to": [
+                195,
+                298
+              ]
+            },
+            {
+              "start_frame": 60,
+              "end_frame": 94,
+              "action": "door_open",
+              "facing": 1,
+              "dir": "side",
+              "from": [
+                195,
+                298
+              ],
+              "to": [
+                195,
+                298
+              ]
+            },
+            {
+              "start_frame": 94,
+              "end_frame": 120,
+              "action": "door_open",
+              "facing": 1,
+              "dir": "side",
+              "from": [
+                195,
+                298
+              ],
+              "to": [
+                189,
+                298
+              ]
+            }
+          ]
+        }
+      ],
+      "props": [
+        {
+          "id": "suv",
+          "at": [
+            210,
+            298
+          ],
+          "state": "default"
+        }
+      ],
+      "events": [
+        {
+          "frame": 60,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 0
+        },
+        {
+          "frame": 61,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 0
+        },
+        {
+          "frame": 62,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 0
+        },
+        {
+          "frame": 63,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 0
+        },
+        {
+          "frame": 64,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 0
+        },
+        {
+          "frame": 65,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 0
+        },
+        {
+          "frame": 66,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 0
+        },
+        {
+          "frame": 67,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 1
+        },
+        {
+          "frame": 68,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 1
+        },
+        {
+          "frame": 69,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 1
+        },
+        {
+          "frame": 70,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 1
+        },
+        {
+          "frame": 71,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 1
+        },
+        {
+          "frame": 72,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 1
+        },
+        {
+          "frame": 73,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 1
+        },
+        {
+          "frame": 74,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 2
+        },
+        {
+          "frame": 75,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 2
+        },
+        {
+          "frame": 76,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 2
+        },
+        {
+          "frame": 77,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 2
+        },
+        {
+          "frame": 78,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 2
+        },
+        {
+          "frame": 79,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 2
+        },
+        {
+          "frame": 80,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 2
+        },
+        {
+          "frame": 81,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 2
+        },
+        {
+          "frame": 82,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 3
+        },
+        {
+          "frame": 83,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 3
+        },
+        {
+          "frame": 84,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 3
+        },
+        {
+          "frame": 85,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 3
+        },
+        {
+          "frame": 86,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 3
+        },
+        {
+          "frame": 87,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 3
+        },
+        {
+          "frame": 88,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 3
+        },
+        {
+          "frame": 89,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 3
+        },
+        {
+          "frame": 90,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 3
+        },
+        {
+          "frame": 91,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 3
+        },
+        {
+          "frame": 92,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 3
+        },
+        {
+          "frame": 93,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 3
+        },
+        {
+          "frame": 94,
+          "op": "prop_state",
+          "prop": "suv",
+          "state": "occupied"
+        },
+        {
+          "frame": 94,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 95,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 96,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 97,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 98,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 99,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 100,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 101,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 102,
+          "op": "prop_state",
+          "prop": "suv",
+          "state": "headlights_on"
+        },
+        {
+          "frame": 102,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 103,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 104,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 105,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 106,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 107,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 108,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 109,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 110,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 111,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 112,
+          "op": "prop_state",
+          "prop": "suv",
+          "state": "door_open"
+        },
+        {
+          "frame": 112,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 113,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 114,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 115,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 116,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 117,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 118,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        },
+        {
+          "frame": 119,
+          "op": "hi_action",
+          "actor": "hero",
+          "hi_action": "door_open",
+          "hi_frame": 4
+        }
+      ]
+    }
+  ],
+  "captions": []
+}

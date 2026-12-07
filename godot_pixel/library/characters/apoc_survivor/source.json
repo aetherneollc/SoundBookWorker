@@ -1,0 +1,22 @@
+{
+  "origin": "authored",
+  "provider": "godot_pixel",
+  "model": "gen_cinematic_characters",
+  "prompt": "rugged wasteland drifter, olive-charcoal hooded jacket, sling pack, denim cargo trousers, heavy boots, scarred face and dark hair",
+  "seed": 7018,
+  "cost_usd": 0.0,
+  "license": "CC0-1.0",
+  "author": "soundbook_pipeline",
+  "source_url": "local://gen_cinematic_characters",
+  "input_hash": "f2f4264587386fd4",
+  "created_at": "2026-12-07T00:00:00Z",
+  "era": "post_apoc",
+  "world": "apocalypse",
+  "style_tier": "production_v2",
+  "head_body_ratio": 6.25,
+  "body_height_px": 75,
+  "head_height_px": 12,
+  "variants": {
+    "assault_rifle": "variants/assault_rifle.png"
+  }
+}

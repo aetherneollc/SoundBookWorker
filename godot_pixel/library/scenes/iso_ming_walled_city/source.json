@@ -1,0 +1,13 @@
+{
+  "origin": "ai_isometric_rts_map",
+  "provider": "siliconflow",
+  "model": "Kwai-Kolors/Kolors",
+  "prompt": "16-bit Command & Conquer Red Alert 2 style crisp isometric 45-degree bird's-eye pixel art strategy game map. High-altitude overhead view of a grand fortified late-Ming Dynasty square walled city: grey stone battlements, watchtowers on each ",
+  "seed": 9101,
+  "cost_usd": 0.0,
+  "license": "generated",
+  "author": "soundbook_pipeline",
+  "source_url": "provider://siliconflow",
+  "input_hash": "85824be374069192",
+  "created_at": "2026-12-05T00:00:00Z"
+}

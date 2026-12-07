@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "scene_id": "dramatic_firelight_hands",
+  "title": "暗夜炉火 · 整备特写",
+  "template": "room_interior",
+  "palette": "apocalypse",
+  "size": [
+    320,
+    320
+  ],
+  "lanes": {
+    "far": 220,
+    "mid": 266,
+    "near": 298
+  },
+  "walk_x": [
+    24,
+    296
+  ],
+  "layers": [
+    {
+      "file": "bg.png",
+      "z": "back"
+    }
+  ],
+  "occluders": [],
+  "states": {},
+  "ambient": [
+    {
+      "type": "effect",
+      "kind": "flicker",
+      "rect": [
+        78,
+        210,
+        164,
+        96
+      ],
+      "period": [
+        4,
+        14
+      ]
+    },
+    {
+      "type": "effect",
+      "kind": "steam",
+      "rect": [
+        134,
+        214,
+        48,
+        42
+      ]
+    }
+  ],
+  "light": {
+    "shadow": "#00000066",
+    "actor_tint": "#ffffff",
+    "glow": "#f2b25c"
+  }
+}

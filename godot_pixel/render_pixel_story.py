@@ -1,6 +1,7 @@
 """Render a versioned Godot pixel story to MP4, SRT, and a QC report."""
 
 import argparse
+import copy
 import hashlib
 import json
 import math
@@ -24,10 +25,54 @@ FOCUS = ACTORS | {"radio", "card_reader", "door_A", "recorder"}
 DIMENSIONS = {"landscape": (320, 180), "portrait": (180, 320)}
 V2_MASTER = 320
 V2_SCALE = {"landscape": 4, "portrait": 6}
-V2_EFFECTS = {"snow", "rain", "petals", "steam", "flicker", "neon_blink", "window_glow"}
+# pixel keeps the 320×180 composite and the historical nearest upscale.
+# realism / native_720p composite directly at the delivery size.
+RENDER_MODES = {"pixel", "realism", "native_720p"}
+CANVAS_ANCHORS = (
+    "actor_foot",
+    "vehicle_contact",
+    "road_horizon",
+    "mirror_origin",
+    "occluder_origin",
+    "shadow_center",
+    "subtitle_origin",
+    "crop_origin",
+)
+SUBTITLE_MARGIN_V = 15
+V2_EFFECTS = {
+    "snow", "rain", "petals", "steam", "flicker", "neon_blink", "window_glow",
+    "muzzle_flash", "shell_eject", "hit_sparks", "explosion", "slash_arc",
+    "speed_lines", "screen_shake", "hit_stop", "hit_flash",
+    "parry_sparks", "wall_ricochet", "armor_chips", "dust_haze", "embers",
+}
 V2_CARDS = {"phone", "sms", "notice", "title"}
-V2_OPTIONAL = {"talk", "phone", "drink", "wave", "sad", "run", "ride"}
+V2_OPTIONAL = {
+    "talk", "phone", "drink", "wave", "sad", "run", "ride",
+    "aim", "shoot", "aim_rifle", "shoot_rifle", "slash", "hit", "die", "crouch",
+    "alert_idle", "look_around", "turn_side", "walk_start", "walk_stop", "run_stop",
+    "crouch_cover", "gesture_point", "nod", "pickup_low", "door_open", "car_enter",
+    "car_exit", "draw_weapon", "reload", "probe_step", "parry", "dodge_back",
+    "slash_heavy", "stagger",
+}
 V2_ACTIONS = {"idle", "walk", "reach", "use", "react", "sit"} | V2_OPTIONAL
+OUTPUT_MODES = {"production", "demo", "debug"}
+RENDERER_VERSION = "godot_pixel_v2_pts_cfr_3"
+# 24 fps fits 1/24000 exactly (1000 ticks). Movie timescale 1000 cannot.
+VIDEO_TIMESCALE = "24000"
+SHOT_CACHE_INDEX = "cache_index.json"
+DEMO_CAPTION_KINDS = {"demo_note", "debug"}
+# Developer / demo telemetry that must never reach a production MP4 or SRT.
+TELEMETRY_MARKERS = (
+    "原车方向盘",
+    "±10°",
+    "三窗全透",
+    "速度数字在原车屏幕",
+    "正后方追尾",
+    "由外道",
+    "FPS",
+    "beat_",
+    "debug:",
+)
 
 
 def require(valid, message):
@@ -95,6 +140,8 @@ def validate_stage(stage: dict, root: Path) -> None:
     for track in stage.get("audio_tracks", []):
         asset_file(root, track.get("file"))
         require(type(track.get("start_ms")) is int and 0 <= track["start_ms"] < total * 1000 / FPS, "Audio cue outside stage")
+        if track.get("end_ms") is not None:
+            require(type(track["end_ms"]) is int and track["end_ms"] > track["start_ms"], "Invalid audio end_ms")
         level = track.get("volume", 1)
         require(type(level) in (int, float) and 0 <= level <= 2, "Invalid track volume")
         for property_name in ("fade_in", "fade_out"):
@@ -261,6 +308,20 @@ def _load_scene_v2(library: Path, scene_id: str) -> tuple[dict, Path]:
             require(type(cockpit.get("yaw_rate", 0.04)) in (int, float)
                     and 0 < cockpit.get("yaw_rate", 0.04) <= 0.3,
                     "vehicle_interior yaw_rate invalid")
+    if "drive_fpv" in data:
+        fpv = data["drive_fpv"]
+        size = data.get("size", [320, 320])
+        require(isinstance(fpv, dict) and isinstance(size, list) and len(size) == 2,
+                "drive_fpv needs a scene size and object")
+        require(_is_int(fpv.get("horizon", 84)) and 20 <= fpv.get("horizon", 84) < size[1] - 20,
+                "drive_fpv horizon outside scene")
+        require(type(fpv.get("speed", 6.0)) in (int, float) and 0.0 < fpv.get("speed", 6.0) <= 30.0,
+                "drive_fpv speed invalid")
+    for p_layer in data.get("parallax_layers") or []:
+        require(isinstance(p_layer, dict), "parallax layer must be an object")
+        _library_file(folder, p_layer.get("file"))
+        factor = p_layer.get("factor", 1.0)
+        require(type(factor) in (int, float) and 0.0 <= float(factor) <= 1.5, "parallax factor invalid")
     for occ in data.get("occluders") or []:
         require(isinstance(occ, dict), "occluder must be an object")
         _library_file(folder, occ.get("file"))
@@ -387,6 +448,12 @@ def _check_camera(camera, actor_ids: set, prop_ids, master: tuple[int, int]) -> 
         if "follow_from" in cam:
             require("follow" in cam, "camera follow_from needs a follow actor")
             _point(cam["follow_from"], "camera follow_from")
+        if "pan_to" in cam and cam.get("pan_to") is not None:
+            pt = _point(cam["pan_to"], "camera pan_to")
+            require(0 <= pt[0] <= master_w - win_w and 0 <= pt[1] <= master_h - win_h, f"{aspect} pan_to window is outside the master")
+        if "pan_from" in cam and cam.get("pan_from") is not None:
+            pf = _point(cam["pan_from"], "camera pan_from")
+            require(0 <= pf[0] <= master_w - win_w and 0 <= pf[1] <= master_h - win_h, f"{aspect} pan_from window is outside the master")
         if "prop_focus" in cam:
             require("follow" not in cam, "camera cannot follow an actor and a prop together")
             require(isinstance(cam["prop_focus"], str) and cam["prop_focus"] in prop_ids, "camera prop_focus must be a prop in the shot")
@@ -443,15 +510,28 @@ def _check_events(events, start: int, end: int, actor_ids: set, present: dict, p
             require(_is_int(event.get("frames")) and event["frames"] > 0, "effect frames must be positive")
             if event.get("rect") is not None:
                 _effect_rect(event["rect"])
+            if event.get("facing") is not None:
+                require(event["facing"] in (-1, 1), "effect facing must be -1 or 1")
+            if event.get("actor") is not None:
+                require(isinstance(event["actor"], str) and event["actor"] in actor_ids, "effect actor must be in shot")
+            if event.get("target_pt") is not None:
+                _point(event["target_pt"], "effect target_pt")
         elif op == "card":
             require(event.get("kind") in V2_CARDS, f"unknown card {event.get('kind')}")
             require(isinstance(event.get("title"), str) and isinstance(event.get("text"), str), "card needs title and text")
             require(_is_int(event.get("frames")) and event["frames"] > 0, "card frames must be positive")
+        elif op == "hi_action":
+            actor = event.get("actor", event.get("target"))
+            require(isinstance(actor, str) and actor in actor_ids, "hi_action actor must be in the shot")
+            name = event.get("hi_action", event.get("action"))
+            require(isinstance(name, str) and bool(name.strip()), "hi_action needs an action name")
+            if event.get("hi_frame") is not None:
+                require(_is_int(event.get("hi_frame")) and event["hi_frame"] >= 0, "hi_frame must be >= 0")
         else:
             require(False, f"Unknown event {op}")
 
 
-def validate_stage_v2(stage: dict, root: Path) -> None:
+def validate_stage_v2(stage: dict, root: Path, output_mode: str | None = None) -> None:
     require(isinstance(stage, dict) and stage.get("renderer") == "godot_pixel" and stage.get("schema_version") == 2, "Expected a godot_pixel v2 stage")
     total = stage.get("total_frames")
     require(stage.get("fps") == FPS and _is_int(total) and 0 < total <= 24 * 60 * 60, "Invalid stage duration or frame rate")
@@ -510,7 +590,7 @@ def validate_stage_v2(stage: dict, root: Path) -> None:
         present = {}
         raw_props = shot.get("props", [])
         require(isinstance(raw_props, list), "shot props must be a list")
-        if "vehicle_interior" in scene:
+        if "vehicle_interior" in scene or (isinstance(scene.get("drive_fpv"), dict) and scene["drive_fpv"].get("cockpit", True)):
             require(not actors and not raw_props, "cockpit shot cannot draw external actors or props")
         for item in raw_props:
             require(isinstance(item, dict), "shot prop must be an object")
@@ -528,9 +608,17 @@ def validate_stage_v2(stage: dict, root: Path) -> None:
             require(isinstance(state, str) and state in prop_states[prop_id], "unknown prop state")
             present[prop_id] = {"holder": holder, "at": at, "state": state, "mounted": bool(item.get("mount", False))}
         _check_camera(shot.get("camera"), actor_ids, present, _master_size(scene))
+        if shot.get("fpv_overlay"):
+            _load_prop_states(library, _named_id(shot.get("fpv_overlay"), "fpv_overlay"), shot["id"], "prop")
         _check_events(shot.get("events", []), start, end_frame, actor_ids, present, prop_states, scene, scene_dir)
         end = end_frame
     require(end == total, "Shots must cover the full episode")
+    if "output_mode" in stage:
+        require(stage.get("output_mode") in OUTPUT_MODES, "output_mode must be production, demo, or debug")
+    effective_mode = output_mode if output_mode is not None else stage.get("output_mode", "production")
+    require(effective_mode in OUTPUT_MODES, "output_mode must be production, demo, or debug")
+    if effective_mode == "production":
+        _require_chapter_end_tail(shots)
     last_caption = 0
     for cue in stage.get("captions", []):
         start, end = cue.get("start_frame"), cue.get("end_frame")
@@ -539,6 +627,8 @@ def validate_stage_v2(stage: dict, root: Path) -> None:
     for track in stage.get("audio_tracks", []):
         asset_file(root, track.get("file"))
         require(type(track.get("start_ms")) is int and 0 <= track["start_ms"] < total * 1000 / FPS, "Audio cue outside stage")
+        if track.get("end_ms") is not None:
+            require(type(track["end_ms"]) is int and track["end_ms"] > track["start_ms"], "Invalid audio end_ms")
         level = track.get("volume", 1)
         require(type(level) in (int, float) and 0 <= level <= 2, "Invalid track volume")
         for property_name in ("fade_in", "fade_out"):
@@ -553,15 +643,92 @@ def validate_stage_v2(stage: dict, root: Path) -> None:
                 require(hashlib.sha256(locked_asset.read_bytes()).hexdigest() == entry["sha256"], f"Asset checksum mismatch for {entry['path']}")
 
 
+def caption_kind(cue) -> str:
+    kind = cue.get("kind", cue.get("caption_kind", "narration"))
+    if kind in {"dialogue", "narration", "demo_note", "debug"}:
+        return kind
+    return "narration"
+
+
+def caption_is_developer_note(cue) -> bool:
+    """True when a cue is a demo/debug note or obvious pipeline telemetry."""
+    if caption_kind(cue) in DEMO_CAPTION_KINDS:
+        return True
+    text = str(cue.get("text") or "")
+    folded = text.lower()
+    return any(marker.lower() in folded for marker in TELEMETRY_MARKERS)
+
+
+def filter_captions(captions, output_mode="production"):
+    """Drop developer captions in production. Demo and debug keep them."""
+    rows = list(captions or [])
+    if output_mode != "production":
+        return rows
+    return [cue for cue in rows if not caption_is_developer_note(cue)]
+
+
+def _era_violation_messages(violations) -> list[str]:
+    if not violations:
+        return []
+    if isinstance(violations, dict):
+        items = violations.get("violations")
+        if items is None:
+            items = violations.get("issues")
+        if items is None:
+            if violations.get("ok") is True:
+                return []
+            return [json.dumps(violations, ensure_ascii=False)]
+        violations = items
+    if isinstance(violations, str):
+        return [violations] if violations.strip() else []
+    if isinstance(violations, (list, tuple)):
+        return [str(item) for item in violations if str(item).strip()]
+    return [str(violations)]
+
+
+def apply_era_gate(story_spec, theme_id, library, mode) -> None:
+    """Call asset_era_gate when that module exists. Production violations abort."""
+    if not theme_id:
+        return
+    try:
+        from asset_era_gate import validate_stage_assets
+    except ImportError:
+        return
+    violations = validate_stage_assets(story_spec, theme_id, library, mode=mode)
+    messages = _era_violation_messages(violations)
+    if mode == "production" and messages:
+        raise ValueError("Era asset violations:\n- " + "\n- ".join(messages))
+
+
+def _require_chapter_end_tail(shots) -> None:
+    """In production, only a credits shot may start at or after chapter_end."""
+    for shot in shots:
+        if not shot.get("chapter_end"):
+            continue
+        cutoff = shot.get("end_frame")
+        if not _is_int(cutoff):
+            continue
+        for later in shots:
+            if later.get("is_credits"):
+                continue
+            start = later.get("start_frame")
+            if _is_int(start) and start >= cutoff:
+                require(
+                    False,
+                    f"shot {later.get('id')} starts at or after chapter_end ({cutoff})",
+                )
+
+
 def timestamp(frame):
     ms = round(frame * 1000 / FPS)
     return f"{ms // 3_600_000:02}:{ms // 60_000 % 60:02}:{ms // 1000 % 60:02},{ms % 1000:03}"
 
 
-def make_subtitles(captions, target):
+def make_subtitles(captions, target, output_mode="production"):
+    visible = filter_captions(captions, output_mode)
     cues = [
         f"{i}\n{timestamp(cue['start_frame'])} --> {timestamp(cue['end_frame'])}\n{cue['text'].strip()}"
-        for i, cue in enumerate(captions, 1)
+        for i, cue in enumerate(visible, 1)
     ]
     target.write_text("\n\n".join(cues) + ("\n" if cues else ""), encoding="utf-8")
 
@@ -576,6 +743,8 @@ def audio_mix(stage, source_root, *, stream_delays=False):
             inputs += ["-stream_loop", "-1"]
         inputs += ["-i", str(asset_file(source_root, track["file"]))]
         length = duration - track["start_ms"] / 1000
+        if track.get("end_ms") is not None:
+            length = min(length, max(0.05, (int(track["end_ms"]) - int(track["start_ms"])) / 1000.0))
         chain = f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration={length:.6f},volume={track.get('volume', 1)}"
         if fade := track.get("fade_in"):
             chain += f",afade=t=in:d={float(fade):.6f}"
@@ -594,6 +763,960 @@ def audio_mix(stage, source_root, *, stream_delays=False):
         labels.append(f"[a{idx}]")
     filters.append("".join(labels) + f"amix=inputs={len(labels)}:duration=first:normalize=0,alimiter=limit=0.92:level=false:latency=true[mix]")
     return inputs, ";".join(filters)
+
+
+_CHASE_PLATES = (
+    "highway_forward_1280x720.png",
+    "highway_rear_mirror_640x240.png",
+    "moto_front_mirror_cutout.png",
+    "moto_rear3q_cutout.png",
+    "suv_rear3q_cutout.png",
+)
+
+
+def _clean_dir_map(raw) -> dict:
+    if not isinstance(raw, dict):
+        return {}
+    mapped = {}
+    for key, value in raw.items():
+        if isinstance(key, str) and isinstance(value, str) and key.strip() and value.strip():
+            mapped[key.strip()] = value.strip()
+    return mapped
+
+
+def resolve_render_profile(render_mode: str | None, aspect: str, style: dict | None = None) -> dict:
+    """Separate logical coordinates from the pixels that are actually drawn.
+
+    ``pixel`` is the regression path: Godot still composites at DIMENSIONS and
+    FFmpeg nearest-scales once by V2_SCALE. ``realism`` and ``native_720p``
+    composite at logical × draw_scale and do not scale a second time.
+    """
+    requested = render_mode or "pixel"
+    native = requested in {"realism", "native_720p"}
+    if requested not in RENDER_MODES:
+        raise ValueError("render_mode must be pixel, realism, or native_720p")
+    if aspect not in DIMENSIONS:
+        raise ValueError(f"unknown aspect {aspect}")
+    logical_w, logical_h = DIMENSIONS[aspect]
+    overrides = dict(style or {})
+    output_scale = V2_SCALE[aspect]
+    draw_scale = int(overrides.get("draw_scale", output_scale if native else 1))
+    if not native:
+        draw_scale = 1
+    if draw_scale < 1:
+        raise ValueError("draw_scale must be >= 1")
+    # Integer nearest sampling is what turns a low-res cell into visible blocks.
+    # Palette, hard outline, and black stroke stay off unless a probe asks for them,
+    # so the pixel regression is not posterized a second time on top of baked art.
+    integer_scale = bool(overrides.get("integer_scale", not native))
+    fixed_palette = bool(overrides.get("fixed_palette", False))
+    hard_outline = bool(overrides.get("hard_outline", False))
+    black_stroke = bool(overrides.get("black_stroke", False))
+    if native:
+        viewport = (logical_w * draw_scale, logical_h * draw_scale)
+        ffmpeg_scale = 1
+    else:
+        viewport = (logical_w, logical_h)
+        ffmpeg_scale = output_scale
+    output = (viewport[0] * ffmpeg_scale, viewport[1] * ffmpeg_scale)
+    return {
+        "render_mode": "realism" if native else "pixel",
+        "requested": requested,
+        "aspect": aspect,
+        "logical": [logical_w, logical_h],
+        "draw_scale": draw_scale,
+        "viewport": [viewport[0], viewport[1]],
+        "ffmpeg_scale": ffmpeg_scale,
+        "output": [output[0], output[1]],
+        "integer_scale": integer_scale,
+        "fixed_palette": fixed_palette,
+        "hard_outline": hard_outline,
+        "black_stroke": black_stroke,
+        "sample_filter": "nearest" if integer_scale else "lanczos",
+        "anchor_log": bool(overrides.get("anchor_log", False)),
+        "anchor_frame": int(overrides.get("anchor_frame", 0)),
+        "hi_character_dir": _native_hi_character_dir(overrides) if native else "",
+        "hand_hi_name": "wheel_hands_rot_sheet_hi.png",
+        "hi_bg_path": str(overrides.get("hi_bg_path") or "") if native else "",
+        "hi_bg_skip_occluders": bool(overrides.get("hi_bg_skip_occluders", False)) if native else False,
+        "hi_prop_dir": str(overrides.get("hi_prop_dir") or "") if native else "",
+        "hi_prop_overrides": _hi_prop_override_map(overrides.get("hi_prop_overrides")) if native else {},
+        "hi_character_map": _clean_dir_map(overrides.get("hi_character_map")) if native else {},
+    }
+
+
+def _native_hi_character_dir(overrides: dict) -> str:
+    default = str(ROOT / "output" / "stage7" / "realism_pass" / "characters")
+    if "hi_character_dir" in overrides and str(overrides.get("hi_character_dir") or "").strip():
+        return str(overrides["hi_character_dir"]).strip()
+    return default
+
+
+def _hi_prop_override_map(raw) -> dict:
+    if not isinstance(raw, dict):
+        return {}
+    mapped = {}
+    for key, value in raw.items():
+        if isinstance(key, str) and isinstance(value, str) and key.strip() and value.strip():
+            mapped[key.strip()] = value.strip()
+    return mapped
+
+
+def merge_realism_style(stage: dict | None, style: dict | None, render_mode: str) -> dict:
+    """Copy stage hi-res fields into the profile style when the CLI did not set them.
+
+    Shot-level ``hi_bg_path`` stays on the shot. The player resolves
+    shot, then stage, then this profile (CLI ``--hi-bg``).
+    """
+    merged = dict(style or {})
+    if render_mode not in {"realism", "native_720p"}:
+        return merged
+    stage = stage or {}
+    if not str(merged.get("hi_bg_path") or "").strip():
+        raw = stage.get("hi_bg_path")
+        if isinstance(raw, str) and raw.strip():
+            merged["hi_bg_path"] = raw.strip()
+    if "hi_bg_skip_occluders" not in merged and "hi_bg_skip_occluders" in stage:
+        merged["hi_bg_skip_occluders"] = bool(stage.get("hi_bg_skip_occluders"))
+    if not str(merged.get("hi_prop_dir") or "").strip():
+        raw = stage.get("hi_prop_dir")
+        if isinstance(raw, str) and raw.strip():
+            merged["hi_prop_dir"] = raw.strip()
+    if "hi_prop_overrides" not in merged and isinstance(stage.get("hi_prop_overrides"), dict):
+        merged["hi_prop_overrides"] = dict(stage["hi_prop_overrides"])
+    if not str(merged.get("hi_character_dir") or "").strip():
+        raw = stage.get("hi_character_dir")
+        if isinstance(raw, str) and raw.strip():
+            merged["hi_character_dir"] = raw.strip()
+    if "hi_character_map" not in merged:
+        mapped = _clean_dir_map(stage.get("hi_character_map"))
+        if mapped:
+            merged["hi_character_map"] = mapped
+    return merged
+
+
+def hi_sequence_index(local: int, fps: float, loop: bool, count: int) -> int:
+    """Match the player: tick = int(local * fps / 24), then loop or clamp."""
+    total = max(1, int(count))
+    tick = int(float(local) * float(fps) / 24.0)
+    if loop:
+        return tick % total
+    return min(max(0, tick), total - 1)
+
+
+def hi_door_nudge(action_name: str, flip_side: bool, *, manifest: bool) -> int:
+    """Seven logical pixels were a hand patch for uncut plates. Manifest frames stay put."""
+    if manifest:
+        return 0
+    if action_name == "door_open" and flip_side:
+        return 7
+    return 0
+
+
+def hi_bg_target_size(master_w: int, master_h: int, draw_scale: int) -> tuple[int, int]:
+    scale = int(draw_scale)
+    return (int(master_w) * scale, int(master_h) * scale)
+
+
+def effective_hi_background(stage: dict | None, shot: dict | None, profile: dict | None) -> tuple[str, bool]:
+    """shot hi_bg_path, then stage, then render_profile (CLI --hi-bg)."""
+    stage = stage or {}
+    shot = shot or {}
+    profile = profile or {}
+    path = str(profile.get("hi_bg_path") or "").strip()
+    skip = bool(profile.get("hi_bg_skip_occluders", False))
+    stage_path = stage.get("hi_bg_path")
+    if isinstance(stage_path, str) and stage_path.strip():
+        path = stage_path.strip()
+    if "hi_bg_skip_occluders" in stage:
+        skip = bool(stage.get("hi_bg_skip_occluders"))
+    shot_path = shot.get("hi_bg_path")
+    if isinstance(shot_path, str) and shot_path.strip():
+        path = shot_path.strip()
+    if "hi_bg_skip_occluders" in shot:
+        skip = bool(shot.get("hi_bg_skip_occluders"))
+    return path, skip
+
+
+def effective_hi_props(stage: dict | None, profile: dict | None) -> tuple[str, dict]:
+    stage = stage or {}
+    profile = profile or {}
+    prop_dir = str(profile.get("hi_prop_dir") or "").strip()
+    overrides = _hi_prop_override_map(profile.get("hi_prop_overrides"))
+    raw_dir = stage.get("hi_prop_dir")
+    if isinstance(raw_dir, str) and raw_dir.strip():
+        prop_dir = raw_dir.strip()
+    if isinstance(stage.get("hi_prop_overrides"), dict):
+        overrides.update(_hi_prop_override_map(stage.get("hi_prop_overrides")))
+    return prop_dir, overrides
+
+
+def resolve_hi_file(source_root: Path, raw: str) -> Path | None:
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    path = Path(text)
+    options = [path] if path.is_absolute() else [Path(source_root) / path, path]
+    for option in options:
+        if option.is_file():
+            return option
+    return options[0]
+
+
+def resolve_hi_dir(source_root: Path, raw: str) -> Path | None:
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    path = Path(text)
+    options = [path] if path.is_absolute() else [Path(source_root) / path, path]
+    for option in options:
+        if option.is_dir():
+            return option
+    return options[0]
+
+
+def describe_hi_background(stage, shot, profile, source_root, master_size, draw_scale) -> dict:
+    """Realism plate spec. A missing PNG does not hide the low-res occluders."""
+    raw, skip = effective_hi_background(stage, shot, profile)
+    resolved = resolve_hi_file(Path(source_root), raw) if raw else None
+    exists = bool(resolved is not None and resolved.is_file())
+    canvas = hi_bg_target_size(int(master_size[0]), int(master_size[1]), int(draw_scale))
+    size = _png_size(resolved) if exists else None
+    active = bool((profile or {}).get("render_mode") == "realism" and exists)
+    return {
+        "active": active,
+        "path": resolved.as_posix() if resolved is not None else "",
+        "skip_occluders": bool(active and skip),
+        "draw_occluders": not (active and skip),
+        "canvas": [canvas[0], canvas[1]],
+        "source_size": [size[0], size[1]] if size else [0, 0],
+        "needs_scale": bool(size and (size[0], size[1]) != canvas),
+        "filter": "lanczos",
+    }
+
+
+def fit_hi_background(source: Path, canvas: tuple[int, int]):
+    """Lanczos-fit a native background onto the draw canvas. Matching sizes stay 1:1."""
+    from PIL import Image as PILImage
+
+    image = PILImage.open(source).convert("RGBA")
+    dest = (max(1, int(canvas[0])), max(1, int(canvas[1])))
+    if image.size == dest:
+        return image
+    return image.resize(dest, PILImage.Resampling.LANCZOS)
+
+
+def find_hi_prop_meta(prop_id: str, prop_dir: str, overrides: dict, source_root: Path) -> Path | None:
+    raw = ""
+    if isinstance(overrides, dict):
+        raw = str(overrides.get(prop_id) or "").strip()
+    if raw:
+        named = resolve_hi_file(source_root, raw)
+        if named is not None and named.is_file():
+            return named
+    folder = resolve_hi_dir(source_root, prop_dir) if prop_dir else None
+    if folder is None:
+        return None
+    direct = folder / f"{prop_id}_hi_meta.json"
+    if direct.is_file():
+        return direct
+    if not folder.is_dir():
+        return None
+    for path in sorted(folder.glob("*_hi_meta.json")):
+        data = _read_json_dict(path)
+        if str(data.get("prop_id") or "") == prop_id:
+            return path
+    return None
+
+
+def _path_beside(base_file: Path, relative: str, source_root: Path) -> Path:
+    text = str(relative or "").strip()
+    path = Path(text)
+    if path.is_absolute():
+        return path
+    beside = base_file.parent / path
+    if beside.is_file():
+        return beside
+    rooted = Path(source_root) / path
+    if rooted.is_file():
+        return rooted
+    return beside
+
+
+def resolve_hi_prop_state(prop_id: str, state: str, prop_dir: str, overrides: dict, source_root: Path) -> dict | None:
+    meta_path = find_hi_prop_meta(prop_id, prop_dir, overrides, Path(source_root))
+    if meta_path is None:
+        return None
+    meta = _read_json_dict(meta_path)
+    states = meta.get("states") if isinstance(meta.get("states"), dict) else {}
+    file_name = states.get(state)
+    used = state
+    if not isinstance(file_name, str) or not file_name.strip():
+        file_name = states.get("default")
+        used = "default"
+    if not isinstance(file_name, str) or not file_name.strip():
+        return None
+    image = _path_beside(meta_path, file_name.strip(), Path(source_root))
+    foot = meta.get("foot") if isinstance(meta.get("foot"), (list, tuple)) else [0, 0]
+    foot_xy = [int(foot[0]), int(foot[1])] if len(foot) >= 2 else [0, 0]
+    return {
+        "prop_id": str(meta.get("prop_id") or prop_id),
+        "state": used,
+        "meta": meta_path.as_posix(),
+        "file": image.as_posix(),
+        "foot": foot_xy,
+        "exists": image.is_file(),
+    }
+
+
+def place_hi_prop(world_xy, foot, image_size, draw_scale: int, flip: bool = False) -> dict:
+    """Pin a native prop to the logical contact: canvas = world * draw_scale - foot."""
+    width = int(image_size[0])
+    anchor_x = int(foot[0])
+    anchor_y = int(foot[1])
+    if flip:
+        anchor_x = width - 1 - anchor_x
+    scale = int(draw_scale)
+    return {
+        "x": int(world_xy[0]) * scale - anchor_x,
+        "y": int(world_xy[1]) * scale - anchor_y,
+        "foot": [anchor_x, anchor_y],
+        "canvas_ready": True,
+        "shadow": "logical",
+    }
+
+
+def hi_event_action(events, frame: int, actor_id: str) -> dict | None:
+    """Latest hi_action streak. hi_frame applies only on the event's own frame."""
+    chosen = ""
+    start = 0
+    explicit = None
+    found = False
+    for event in events or []:
+        if not isinstance(event, dict):
+            continue
+        ev_frame = event.get("frame")
+        if not isinstance(ev_frame, int):
+            continue
+        if ev_frame > int(frame):
+            break
+        who = event.get("actor") or event.get("target") or ""
+        if who and actor_id and str(who) != str(actor_id):
+            continue
+        name = ""
+        if isinstance(event.get("hi_action"), str) and event["hi_action"].strip():
+            name = event["hi_action"].strip()
+        elif event.get("op") == "hi_action":
+            raw = event.get("action") or event.get("hi_action") or ""
+            name = str(raw).strip()
+        if not name:
+            continue
+        if name != chosen:
+            chosen = name
+            start = ev_frame
+        found = True
+        if ev_frame == int(frame) and isinstance(event.get("hi_frame"), int) and event["hi_frame"] >= 0:
+            explicit = int(event["hi_frame"])
+    if not found:
+        return None
+    return {"name": chosen, "start": start, "local": max(0, int(frame) - start), "index": explicit}
+
+
+def _frame_entry(entry) -> tuple[str, list | None]:
+    if isinstance(entry, str):
+        return entry.strip(), None
+    if isinstance(entry, dict):
+        foot = entry.get("foot")
+        parsed = None
+        if isinstance(foot, (list, tuple)) and len(foot) >= 2:
+            parsed = [int(foot[0]), int(foot[1])]
+        return str(entry.get("file") or "").strip(), parsed
+    return "", None
+
+
+def select_actor_frame(
+    manifest: dict,
+    *,
+    action: str,
+    direction: str,
+    local: int,
+    events=None,
+    frame: int = 0,
+    actor_id: str = "",
+    pose_name: str = "",
+) -> dict | None:
+    """Pick one manifest frame. Actions win over single-direction stills."""
+    actions = manifest.get("actions") if isinstance(manifest.get("actions"), dict) else {}
+    dirs = manifest.get("dirs") if isinstance(manifest.get("dirs"), dict) else {}
+    event = hi_event_action(events, frame, actor_id)
+    action_name = ""
+    use_local = int(local)
+    explicit = None
+    if event and event["name"] in actions:
+        action_name = event["name"]
+        use_local = int(event["local"])
+        explicit = event["index"]
+    elif action in actions:
+        action_name = str(action)
+    elif action in {"look_around", "head_turn"} and "head_turn" in actions:
+        action_name = "head_turn"
+    elif pose_name and pose_name in actions:
+        action_name = str(pose_name)
+    if action_name:
+        spec = actions.get(action_name)
+        frames = spec.get("frames") if isinstance(spec, dict) else None
+        if not isinstance(frames, list) or not frames:
+            return None
+        fps = float(spec.get("fps", 1) or 1) if isinstance(spec, dict) else 1.0
+        loop = bool(spec.get("loop", False)) if isinstance(spec, dict) else False
+        if explicit is None:
+            index = hi_sequence_index(use_local, fps, loop, len(frames))
+        else:
+            index = min(max(0, int(explicit)), len(frames) - 1)
+        file_name, foot = _frame_entry(frames[index])
+        if not file_name:
+            return None
+        return {
+            "source": "action",
+            "action": action_name,
+            "index": index,
+            "file": file_name,
+            "foot": foot,
+            "fps": fps,
+            "loop": loop,
+        }
+    dir_key = ""
+    if pose_name and pose_name in dirs:
+        dir_key = str(pose_name)
+    elif direction in dirs:
+        dir_key = str(direction)
+    elif "side" in dirs:
+        dir_key = "side"
+    if not dir_key:
+        return None
+    file_name, foot = _frame_entry(dirs[dir_key])
+    if not file_name:
+        return None
+    return {
+        "source": "dir",
+        "action": dir_key,
+        "index": 0,
+        "file": file_name,
+        "foot": foot,
+        "fps": 1,
+        "loop": False,
+    }
+
+
+def place_manifest_sprite(
+    *,
+    world_xy,
+    foot,
+    image_size,
+    draw_scale: int,
+    flip: bool,
+    body_h: int,
+    target_height_px: int | None = None,
+) -> dict:
+    """1:1 when the frame is already target or canvas height. Otherwise one Lanczos fit.
+
+    The returned foot is the anchor after scale and flip. Door-open does not add 7px.
+    """
+    src_w = int(image_size[0])
+    src_h = int(image_size[1])
+    anchor_x = int(foot[0])
+    anchor_y = int(foot[1])
+    canvas_h = max(1, int(body_h)) * int(draw_scale)
+    target = int(target_height_px or 0)
+    dest_h = target if target > 0 else canvas_h
+    normalized = src_h == dest_h or src_h == canvas_h
+    out_w = src_w
+    out_h = src_h
+    if not normalized and src_h > 0 and dest_h > 0:
+        out_h = dest_h
+        out_w = max(1, int(float(src_w) * float(dest_h) / float(src_h)))
+        anchor_x = int(float(anchor_x) * float(dest_h) / float(src_h))
+        anchor_y = int(float(anchor_y) * float(dest_h) / float(src_h))
+    if flip:
+        anchor_x = out_w - 1 - anchor_x
+    scale = int(draw_scale)
+    return {
+        "x": int(world_xy[0]) * scale - anchor_x,
+        "y": int(world_xy[1]) * scale - anchor_y,
+        "w": out_w,
+        "h": out_h,
+        "foot": [anchor_x, anchor_y],
+        "scaled": not normalized,
+        "nudge": 0,
+        "filter": "lanczos" if not normalized else "none",
+    }
+
+
+def place_hi_actor_frame(
+    manifest: dict,
+    manifest_path: Path,
+    *,
+    action: str,
+    direction: str,
+    local: int,
+    world_xy,
+    draw_scale: int,
+    flip: bool,
+    body_h: int,
+    events=None,
+    frame: int = 0,
+    actor_id: str = "",
+    pose_name: str = "",
+) -> dict | None:
+    chosen = select_actor_frame(
+        manifest,
+        action=action,
+        direction=direction,
+        local=local,
+        events=events,
+        frame=frame,
+        actor_id=actor_id,
+        pose_name=pose_name,
+    )
+    if not chosen:
+        return None
+    image = _path_beside(Path(manifest_path), chosen["file"], Path(manifest_path).parent)
+    size = _png_size(image) if image.is_file() else None
+    if not size:
+        return None
+    foot = chosen["foot"] if chosen["foot"] is not None else [size[0] // 2, size[1] - 1]
+    target = manifest.get("target_height_px")
+    placed = place_manifest_sprite(
+        world_xy=world_xy,
+        foot=foot,
+        image_size=size,
+        draw_scale=draw_scale,
+        flip=flip,
+        body_h=body_h,
+        target_height_px=int(target) if isinstance(target, (int, float)) and not isinstance(target, bool) else None,
+    )
+    placed["file"] = image.as_posix()
+    placed["index"] = chosen["index"]
+    placed["action"] = chosen["action"]
+    placed["source"] = chosen["source"]
+    placed["nudge"] = hi_door_nudge(chosen["action"], flip, manifest=True)
+    return placed
+
+
+def _manifest_relative_files(manifest: dict) -> list[str]:
+    files = []
+    actions = manifest.get("actions") if isinstance(manifest.get("actions"), dict) else {}
+    for spec in actions.values():
+        if not isinstance(spec, dict):
+            continue
+        for entry in spec.get("frames") or []:
+            file_name, _foot = _frame_entry(entry)
+            if file_name:
+                files.append(file_name)
+    dirs = manifest.get("dirs") if isinstance(manifest.get("dirs"), dict) else {}
+    for entry in dirs.values():
+        file_name, _foot = _frame_entry(entry)
+        if file_name:
+            files.append(file_name)
+    return files
+
+
+def _file_signature(path: Path) -> dict:
+    try:
+        resolved = path.resolve()
+    except OSError:
+        resolved = path
+    try:
+        stat = resolved.stat()
+    except OSError:
+        return {"path": resolved.as_posix(), "missing": True}
+    if not resolved.is_file():
+        return {"path": resolved.as_posix(), "missing": True}
+    return {"path": resolved.as_posix(), "mtime_ns": int(stat.st_mtime_ns), "size": int(stat.st_size)}
+
+
+def find_actor_frames(char_id: str, hi_dir: Path) -> Path | None:
+    if not hi_dir.is_dir():
+        return None
+    named = hi_dir / f"{char_id}_frames.json"
+    if named.is_file():
+        return named
+    generic = hi_dir / "actor_frames.json"
+    if not generic.is_file():
+        return None
+    data = _read_json_dict(generic)
+    owner = str(data.get("char_id") or "")
+    if owner in {"", char_id}:
+        return generic
+    return None
+
+
+def _shot_character_ids(stage: dict, shot: dict) -> list[str]:
+    cast = stage.get("cast") if isinstance(stage.get("cast"), dict) else {}
+    found = []
+    seen = set()
+    for actor in shot.get("actors") or []:
+        if not isinstance(actor, dict):
+            continue
+        member = cast.get(actor.get("id")) if isinstance(cast.get(actor.get("id")), dict) else {}
+        char_id = actor.get("char_id") or member.get("char_id")
+        if isinstance(char_id, str) and char_id and char_id not in seen:
+            seen.add(char_id)
+            found.append(char_id)
+    return found
+
+
+def _shot_prop_asset_ids(stage: dict, shot: dict, source_root: Path) -> list[str]:
+    library_rel = stage.get("library") if isinstance(stage.get("library"), str) and stage.get("library") else "library"
+    library = Path(source_root) / library_rel
+    stage_props = stage.get("props") if isinstance(stage.get("props"), dict) else {}
+    slots = set()
+    for item in shot.get("props") or []:
+        if isinstance(item, dict) and isinstance(item.get("id"), str):
+            slots.add(item["id"])
+    for event in shot.get("events") or []:
+        if isinstance(event, dict) and isinstance(event.get("prop"), str):
+            slots.add(event["prop"])
+    found = []
+    seen = set()
+
+    def add(asset_id: str) -> None:
+        if asset_id and asset_id not in seen:
+            seen.add(asset_id)
+            found.append(asset_id)
+
+    for slot in sorted(slots):
+        member = stage_props.get(slot)
+        if isinstance(member, dict) and isinstance(member.get("prop_id"), str):
+            add(member["prop_id"])
+    scene_id = shot.get("scene_id")
+    scene = {}
+    if isinstance(scene_id, str) and scene_id:
+        scene = _read_json_dict(library / "scenes" / scene_id / "scene.json")
+    for item in scene.get("ambient") or []:
+        if isinstance(item, dict) and item.get("type") == "prop" and isinstance(item.get("prop_id"), str):
+            add(item["prop_id"])
+    overlay = shot.get("fpv_overlay") or scene.get("actor_fpv")
+    if isinstance(overlay, str) and overlay.strip():
+        add(overlay.strip())
+    return found
+
+
+def effective_hi_character_map(stage: dict | None, profile: dict | None) -> dict:
+    """Per-character hi-res folders. A profile map wins; otherwise the stage map."""
+    profile = profile or {}
+    stage = stage or {}
+    profile_map = _clean_dir_map(profile.get("hi_character_map"))
+    if profile_map:
+        return profile_map
+    return _clean_dir_map(stage.get("hi_character_map"))
+
+
+def hi_character_dir_for(char_id: str, stage: dict | None, profile: dict | None, source_root: Path) -> Path | None:
+    """Mapped folder for this character, else the single hi_character_dir fallback."""
+    mapping = effective_hi_character_map(stage, profile)
+    raw = mapping.get(char_id, "")
+    if not raw:
+        raw = str((profile or {}).get("hi_character_dir") or "").strip()
+    if not raw:
+        raw = str((stage or {}).get("hi_character_dir") or "").strip()
+    if not raw:
+        return None
+    return resolve_hi_dir(Path(source_root), raw)
+
+
+def _stage_library(stage: dict, source_root: Path) -> Path:
+    raw = stage.get("library") if isinstance(stage.get("library"), str) and stage.get("library") else "library"
+    path = Path(raw)
+    if path.is_absolute():
+        return path
+    return (Path(source_root) / path).resolve()
+
+
+def merged_drive_fpv(stage: dict, shot: dict, source_root: Path) -> dict:
+    """Scene drive_fpv with the shot override applied. Empty when this shot is not a drive plate."""
+    scene_id = shot.get("scene_id")
+    scene: dict = {}
+    if isinstance(scene_id, str) and scene_id:
+        scene = _read_json_dict(_stage_library(stage, source_root) / "scenes" / scene_id / "scene.json")
+    fpv: dict = {}
+    if isinstance(scene.get("drive_fpv"), dict):
+        fpv.update(scene["drive_fpv"])
+    if isinstance(shot.get("drive_fpv"), dict):
+        fpv.update(shot["drive_fpv"])
+    return fpv
+
+
+def shot_is_hi_chase(shot: dict, fpv: dict | None = None) -> bool:
+    """Exterior chase plate: moto_chase, hi_chase, chase_exterior, or suv_chase."""
+    fpv = fpv or {}
+    if str(shot.get("kind") or "") == "moto_chase":
+        return True
+    if bool(shot.get("hi_chase", False)):
+        return True
+    if bool(fpv.get("chase_exterior", False)) or bool(fpv.get("hi_chase", False)):
+        return True
+    return str(fpv.get("mode") or "") in {"moto_chase", "suv_chase"}
+
+
+def shot_uses_hi_cockpit(shot: dict, fpv: dict | None = None) -> bool:
+    """First-person cabin. An exterior chase shot does not also composite the cockpit."""
+    fpv = fpv or {}
+    if shot_is_hi_chase(shot, fpv) or not fpv:
+        return False
+    mode = str(fpv.get("mode") or "car_fpv")
+    return mode == "car_fpv" and bool(fpv.get("cockpit", True))
+
+
+def realism_chase_dir(stage: dict | None, shot: dict | None, source_root: Path) -> Path:
+    """Shot hi_chase_dir, then stage, then the Phase 2 chase folder beside this project."""
+    for source in (shot or {}, stage or {}):
+        raw = source.get("hi_chase_dir") if isinstance(source, dict) else None
+        if isinstance(raw, str) and raw.strip():
+            found = resolve_hi_dir(Path(source_root), raw.strip())
+            if found is not None and found.is_dir():
+                return found
+            path = Path(raw.strip())
+            return path if path.is_absolute() else Path(source_root) / raw.strip()
+    return ROOT / "output" / "stage7" / "realism_pass" / "phase2" / "chase"
+
+
+def realism_drive_signature_paths(stage: dict, shot: dict, source_root: Path) -> list[Path]:
+    """Cockpit plates and phase2/chase textures this realism shot can sample."""
+    fpv = merged_drive_fpv(stage, shot, source_root)
+    chase = shot_is_hi_chase(shot, fpv)
+    cockpit = shot_uses_hi_cockpit(shot, fpv)
+    if not chase and not cockpit:
+        return []
+    paths: list[Path] = []
+    chase_dir = realism_chase_dir(stage, shot, source_root)
+    for name in _CHASE_PLATES:
+        paths.append(chase_dir / name)
+    for source in (fpv, shot, stage):
+        raw = source.get("hi_road_bg") if isinstance(source, dict) else None
+        if isinstance(raw, str) and raw.strip():
+            resolved = resolve_hi_file(Path(source_root), raw.strip())
+            paths.append(resolved if resolved is not None else Path(raw.strip()))
+            break
+    if cockpit:
+        vehicle_id = str(fpv.get("vehicle_id") or "").strip()
+        if vehicle_id:
+            vehicle = _stage_library(stage, source_root) / "vehicles" / vehicle_id
+            paths.append(vehicle / "cockpit_hi.png")
+            paths.append(vehicle / "wheel_hands_rot_sheet_hi.png")
+        paths.append(ROOT / "output" / "stage7" / "realism_pass" / "phase2" / "cockpit" / "cockpit_hi_meta.json")
+    return paths
+
+
+def hi_pipeline_manifest(stage: dict, shot: dict, source_root: Path, profile: dict | None) -> dict:
+    """Paths plus mtime/size signatures for every hi-res file this realism shot can draw."""
+    profile = profile or {}
+    source_root = Path(source_root)
+    raw_bg, skip = effective_hi_background(stage, shot, profile)
+    bg_file = resolve_hi_file(source_root, raw_bg) if raw_bg else None
+    prop_dir, overrides = effective_hi_props(stage, profile)
+    signatures = []
+    seen = set()
+
+    def add_sig(path: Path | None) -> None:
+        if path is None:
+            return
+        sig = _file_signature(path)
+        if sig["path"] in seen:
+            return
+        seen.add(sig["path"])
+        signatures.append(sig)
+
+    if raw_bg:
+        add_sig(bg_file)
+    for prop_id in _shot_prop_asset_ids(stage, shot, source_root):
+        meta_path = find_hi_prop_meta(prop_id, prop_dir, overrides, source_root)
+        if meta_path is None:
+            continue
+        add_sig(meta_path)
+        meta = _read_json_dict(meta_path)
+        states = meta.get("states") if isinstance(meta.get("states"), dict) else {}
+        for file_name in states.values():
+            if isinstance(file_name, str) and file_name.strip():
+                add_sig(_path_beside(meta_path, file_name.strip(), source_root))
+    char_map = effective_hi_character_map(stage, profile)
+    default_dir = hi_character_dir_for("", stage, profile, source_root)
+    for char_id in _shot_character_ids(stage, shot):
+        hi_dir = hi_character_dir_for(char_id, stage, profile, source_root)
+        if hi_dir is None or not hi_dir.is_dir():
+            continue
+        manifest_path = find_actor_frames(char_id, hi_dir)
+        if manifest_path is not None:
+            add_sig(manifest_path)
+            manifest = _read_json_dict(manifest_path)
+            for file_name in _manifest_relative_files(manifest):
+                add_sig(_path_beside(manifest_path, file_name, source_root))
+            continue
+        for plate in sorted(hi_dir.glob(f"{char_id}_*.png")):
+            if plate.is_file():
+                add_sig(plate)
+    for extra in realism_drive_signature_paths(stage, shot, source_root):
+        add_sig(extra)
+    signatures.sort(key=lambda item: item["path"])
+    return {
+        "background": {"path": raw_bg, "skip_occluders": bool(skip)},
+        "prop_dir": prop_dir,
+        "prop_overrides": overrides,
+        "character_dir": default_dir.as_posix() if default_dir is not None else "",
+        "character_map": char_map,
+        "signatures": signatures,
+    }
+
+
+def seat_rise_px(foot_y: int, seat_y: int, render_mode: str) -> int:
+    """Pixel mode still treats seat.y as pixels above the ground.
+
+    Realism uses the cell-space seat: height above the tyre contact is foot.y - seat.y.
+    """
+    if render_mode == "realism":
+        rise = int(foot_y) - int(seat_y)
+        return rise if rise > 0 else int(seat_y)
+    return int(seat_y)
+
+
+def canvas_body_px(height_px: int, draw_scale: int) -> int:
+    """One scale from logical body height onto the canvas. Do not apply px_per_m again."""
+    return int(height_px) * int(draw_scale)
+
+
+def realism_closeup_choice(library: Path, closeup_id: str) -> dict:
+    folder = Path(library) / "closeups" / closeup_id
+    hi = folder / "sheet_hi.png"
+    low = folder / "sheet.png"
+    if hi.is_file():
+        size = _png_size(hi) or (0, 0)
+        return {"uses_hi": True, "path": hi.as_posix(), "size": [size[0], size[1]]}
+    size = _png_size(low) if low.is_file() else None
+    return {"uses_hi": False, "path": low.as_posix(), "size": list(size or (0, 0))}
+
+
+def realism_body_choice(char_id: str, direction: str, hi_dir: Path) -> dict:
+    """Prefer a directional plate, then a single full-body hi image. Both must beat 64×96."""
+    hi_dir = Path(hi_dir)
+    named = hi_dir / f"{char_id}_{direction}.png"
+    body = hi_dir / f"{char_id}_body_hi.png"
+    path = named if named.is_file() else body if body.is_file() else None
+    if path is None:
+        return {"uses_hi": False, "path": named.as_posix(), "size": [0, 0]}
+    size = _png_size(path) or (0, 0)
+    uses_hi = size[0] > 64 and size[1] > 96
+    return {"uses_hi": uses_hi, "path": path.as_posix(), "size": [size[0], size[1]]}
+
+
+def realism_hand_choice(vehicle_dir: Path, frame_count: int = 5) -> dict:
+    """A five-frame strip can be wider than 320 and still be the downsampled hand.
+
+    Only a per-frame width above 320 counts as the image from before ``_downsample_premul``.
+    """
+    vehicle_dir = Path(vehicle_dir)
+    hi = vehicle_dir / "wheel_hands_rot_sheet_hi.png"
+    low = vehicle_dir / "wheel_hands_rot_sheet.png"
+    low_size = _png_size(low) if low.is_file() else None
+    low_frame = [low_size[0] // frame_count, low_size[1]] if low_size else [0, 0]
+    if not hi.is_file():
+        return {
+            "uses_hi": False,
+            "path": low.as_posix() if low.is_file() else "",
+            "size": list(low_size or (0, 0)),
+            "frame": low_frame,
+            "missing": hi.as_posix(),
+        }
+    size = _png_size(hi) or (0, 0)
+    frame_w = size[0] // max(1, frame_count)
+    uses_hi = frame_w > 320
+    return {
+        "uses_hi": uses_hi,
+        "path": hi.as_posix(),
+        "size": [size[0], size[1]],
+        "frame": [frame_w, size[1]],
+        "missing": "" if uses_hi else hi.as_posix(),
+    }
+
+
+def world_to_canvas(point, draw_scale: int) -> tuple[int, int]:
+    """One multiply from a logical pixel to the draw surface. Callers must not scale again."""
+    scale = int(draw_scale)
+    if scale < 1:
+        raise ValueError("draw_scale must be >= 1")
+    return (int(point[0]) * scale, int(point[1]) * scale)
+
+
+def map_anchors(points: dict, draw_scale: int) -> dict:
+    missing = [name for name in CANVAS_ANCHORS if name not in points]
+    if missing:
+        raise ValueError("missing anchors: " + ", ".join(missing))
+    return {name: world_to_canvas(points[name], draw_scale) for name in CANVAS_ANCHORS}
+
+
+def anchors_applied_once(logical: dict, canvas: dict, draw_scale: int) -> bool:
+    once = map_anchors(logical, draw_scale)
+    if canvas != once:
+        return False
+    if int(draw_scale) == 1:
+        return True
+    twice = map_anchors(once, draw_scale)
+    return all(twice[name] != once[name] for name in CANVAS_ANCHORS)
+
+
+def subtitle_margin_px(profile: dict) -> tuple[int, int]:
+    """Burned captions live in encoded pixels. MarginV is not multiplied by draw_scale."""
+    return (0, int(profile["output"][1]) - SUBTITLE_MARGIN_V)
+
+
+def _profile_for_digest(profile: dict) -> dict:
+    keys = (
+        "render_mode", "draw_scale", "logical", "viewport", "ffmpeg_scale", "output",
+        "integer_scale", "fixed_palette", "hard_outline", "black_stroke", "sample_filter",
+    )
+    digested = {key: profile[key] for key in keys}
+    # Pixel hashes stay on the historical key set. Realism also fingerprints hi-res inputs.
+    if profile.get("render_mode") == "realism":
+        digested.update({
+            "hi_character_dir": str(profile.get("hi_character_dir") or ""),
+            "hi_bg_path": str(profile.get("hi_bg_path") or ""),
+            "hi_bg_skip_occluders": bool(profile.get("hi_bg_skip_occluders", False)),
+            "hi_prop_dir": str(profile.get("hi_prop_dir") or ""),
+            "hi_prop_overrides": _hi_prop_override_map(profile.get("hi_prop_overrides")),
+        })
+        char_map = _clean_dir_map(profile.get("hi_character_map"))
+        if char_map:
+            digested["hi_character_map"] = char_map
+    return digested
+
+
+def _png_size(path: Path) -> tuple[int, int] | None:
+    try:
+        with path.open("rb") as handle:
+            header = handle.read(24)
+    except OSError:
+        return None
+    if len(header) < 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
+        return None
+    width = int.from_bytes(header[16:20], "big")
+    height = int.from_bytes(header[20:24], "big")
+    if width <= 0 or height <= 0:
+        return None
+    return width, height
+
+
+def _video_filters(profile: dict, burn_captions: bool, aspect: str) -> str:
+    parts = []
+    if int(profile["ffmpeg_scale"]) != 1:
+        flags = "neighbor" if profile["integer_scale"] else "lanczos"
+        out_w, out_h = profile["output"]
+        parts.append(f"scale={out_w}:{out_h}:flags={flags}")
+    if burn_captions:
+        font = "Microsoft YaHei" if os.name == "nt" else "Noto Sans CJK SC"
+        size = 17 if aspect == "landscape" else 11
+        parts.append(
+            f"subtitles=episode.zh.srt:force_style='FontName={font},FontSize={size},Outline=1.3,MarginV={SUBTITLE_MARGIN_V}'"
+        )
+    return ",".join(parts)
 
 
 def make_project(root, width, height):
@@ -616,10 +1739,15 @@ textures/canvas_textures/default_texture_filter=0
 ''', encoding="utf-8")
 
 
-def make_project_v2(root: Path, width: int, height: int) -> None:
+def make_project_v2(root: Path, width: int, height: int, profile: dict | None = None) -> None:
     v2 = ROOT / "v2"
-    for filename in ("story_player_v2.gd", "story_player_v2.tscn", "road_art.gd"):
-        shutil.copyfile(v2 / filename, root / filename)
+    for filename in ("story_player_v2.gd", "story_player_v2.tscn", "road_art.gd", "juice_fx.gd", "drive_fpv.gd", "iso_battlefield.gd"):
+        src = v2 / filename
+        if src.is_file():
+            shutil.copyfile(src, root / filename)
+    use_nearest = True if not profile else bool(profile.get("integer_scale", True)) or int(profile.get("draw_scale", 1)) == 1
+    texture_filter = 0 if use_nearest else 1
+    snap = "true" if use_nearest else "false"
     (root / "project.godot").write_text(f'''config_version=5
 [application]
 config/name="Pixel Story V2"
@@ -634,14 +1762,19 @@ window/stretch/mode="viewport"
 window/dpi/allow_hidpi=false
 [rendering]
 renderer/rendering_method="gl_compatibility"
-textures/canvas_textures/default_texture_filter=0
-2d/snap/snap_2d_transforms_to_pixel=true
-2d/snap/snap_2d_vertices_to_pixel=true
+textures/canvas_textures/default_texture_filter={texture_filter}
+2d/snap/snap_2d_transforms_to_pixel={snap}
+2d/snap/snap_2d_vertices_to_pixel={snap}
 [gui]
 theme/default_font_antialiasing=0
 theme/default_font_hinting=0
 theme/default_font_subpixel_positioning=0
 ''', encoding="utf-8")
+    if profile:
+        (root / "render_profile.json").write_text(
+            json.dumps(profile, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
 
 
 def inspect_video(ffmpeg, video, stage, width, height, contact_sheet):
@@ -676,90 +1809,648 @@ def inspect_video(ffmpeg, video, stage, width, height, contact_sheet):
 V2_CHUNK_SECONDS = 45
 
 
-def encode_v2_chunks(stage_file, work, aspect, total_frames, godot, ffmpeg, video_filter, burn_captions):
+def shot_frame_spans(start: int, end: int, chunk_frames: int | None = None) -> list[tuple[int, int]]:
+    """Frame windows for one shot. Split only when the shot itself runs past 45s."""
+    limit = FPS * V2_CHUNK_SECONDS if chunk_frames is None else int(chunk_frames)
+    require(limit > 0, "chunk size must be positive")
+    spans = []
+    cursor = int(start)
+    stop = int(end)
+    while cursor < stop:
+        count = min(limit, stop - cursor)
+        spans.append((cursor, count))
+        cursor += count
+    return spans
+
+
+_SRT_CLOCK = re.compile(r"(\d+):(\d+):(\d+),(\d+)")
+
+
+def _srt_clock_ms(token: str) -> int | None:
+    match = _SRT_CLOCK.search(token)
+    if not match:
+        return None
+    hours, minutes, seconds, millis = (int(match.group(index)) for index in range(1, 5))
+    return ((hours * 60 + minutes) * 60 + seconds) * 1000 + millis
+
+
+def _format_srt_clock(millis: int) -> str:
+    millis = max(0, int(millis))
+    hours, remain = divmod(millis, 3_600_000)
+    minutes, remain = divmod(remain, 60_000)
+    seconds, remain = divmod(remain, 1000)
+    return f"{hours:02}:{minutes:02}:{seconds:02},{remain:03}"
+
+
+def _shift_srt(text: str, start_frame: int) -> str:
+    """Move absolute episode cues onto a segment that starts at frame 0."""
+    offset = round(int(start_frame) * 1000 / FPS)
+    blocks = []
+    for raw in re.split(r"\n\s*\n", text.strip()):
+        lines = raw.splitlines()
+        if len(lines) < 2 or "-->" not in lines[1]:
+            continue
+        start_token, end_token = (part.strip() for part in lines[1].split("-->", 1))
+        start_ms = _srt_clock_ms(start_token)
+        end_ms = _srt_clock_ms(end_token)
+        if start_ms is None or end_ms is None:
+            continue
+        start_ms -= offset
+        end_ms -= offset
+        if end_ms <= 0:
+            continue
+        body = "\n".join(lines[2:]).strip()
+        blocks.append((max(0, start_ms), end_ms, body))
+    cues = []
+    for index, (start_ms, end_ms, body) in enumerate(blocks, 1):
+        cues.append(f"{index}\n{_format_srt_clock(start_ms)} --> {_format_srt_clock(end_ms)}\n{body}")
+    return ("\n\n".join(cues) + "\n") if cues else ""
+
+
+def _segment_video_filter(work: Path, video_filter: str, start: int, burn_captions: bool) -> str:
+    """Keep burned captions on the episode clock without rewriting frame PTS.
+
+    setpts=PTS-STARTPTS leaves the last sample duration at 0. The concat demuxer
+    then starts the next file one frame early, and that gap stacks at every cut.
+    """
+    if not start or not burn_captions or "subtitles=episode.zh.srt" not in video_filter:
+        return video_filter
+    source = work / "episode.zh.srt"
+    if not source.is_file():
+        return video_filter
+    shifted = _shift_srt(source.read_text(encoding="utf-8"), start)
+    if not shifted.strip():
+        marker = ",subtitles="
+        index = video_filter.find(marker)
+        return video_filter[:index] if index >= 0 else video_filter
+    local_name = f"span_{int(start)}.srt"
+    (work / local_name).write_text(shifted, encoding="utf-8")
+    return video_filter.replace("episode.zh.srt", local_name, 1)
+
+
+def _cfr_video_args(frame_count: int) -> list[str]:
+    """Constant 24 fps, exact 1/24000 timestamps, High@L4.1 yuv420p.
+
+    CRF 0 is lossless, but x264 then selects High 4:4:4 Predictive, which
+    Windows Media Foundation and Chromium/Electron cannot decode.
+    AQ, psy, and deblock are off so CRF 18 keeps the nearest-neighbor pixel grid.
+    """
+    return [
+        "-fps_mode", "cfr",
+        "-r", str(FPS),
+        "-frames:v", str(frame_count),
+        "-c:v", "libx264",
+        "-profile:v", "high",
+        "-level", "4.1",
+        "-crf", "18",
+        "-bf", "0",
+        "-pix_fmt", "yuv420p",
+        "-colorspace", "bt709",
+        "-color_primaries", "bt709",
+        "-color_trc", "bt709",
+        "-color_range", "tv",
+        # libx264 writes primaries/transfer into the VUI only through x264-params.
+        # Without this, ffmpeg -i reports bt709/unknown/unknown instead of bt709.
+        "-x264-params", "colorprim=bt709:transfer=bt709:colormatrix=bt709:aq-mode=0:psy=0:no-deblock=1",
+        "-video_track_timescale", VIDEO_TIMESCALE,
+        "-movie_timescale", VIDEO_TIMESCALE,
+        "-use_editlist", "0",
+        "-an",
+    ]
+
+
+def _encode_span(stage_file, work, aspect, start, count, godot, ffmpeg, video_filter, burn_captions, output_mode, segment_name):
     stage_arg = stage_file.resolve().as_posix()
     command = [godot, "--path", str(work), "--audio-driver", "Dummy", "--write-movie", str(work / "frame.png"),
                "--fixed-fps", str(FPS)]
     if os.name == "nt":
         command += ["--rendering-driver", "opengl3_angle"]
+    rendered = subprocess.run(
+        [*command, "--quit-after", str(count), "--", aspect, stage_arg, str(start), output_mode],
+        check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        encoding="utf-8", errors="replace",
+    )
+    print(rendered.stdout, end="")
+    if "SCRIPT ERROR" in rendered.stdout:
+        raise RuntimeError(f"Godot reported a script error in frames {start}–{start + count - 1}")
+    frames = sorted(work.glob("frame[0-9]*.png"))
+    require(len(frames) == count, f"Expected {count} frames starting at {start}, got {len(frames)}")
+    filters = _segment_video_filter(work, video_filter, start, burn_captions)
+    encode_command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-framerate", str(FPS), "-start_number",
+                      frames[0].stem[5:], "-i", str(work / "frame%08d.png")]
+    if filters:
+        encode_command += ["-vf", filters]
+    encode_command += [*_cfr_video_args(count), segment_name]
+    subprocess.run(encode_command, cwd=work, check=True)
+    for path in frames:
+        path.unlink()
+    return segment_name
+
+
+def _concat_segments(ffmpeg, work: Path, names: list[str], dest_name: str) -> None:
+    listing = work / f"{dest_name}.txt"
+    listing.write_text("".join(f"file {name}\n" for name in names), encoding="ascii")
+    subprocess.run([
+        ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+        "-f", "concat", "-safe", "1", "-i", listing.name,
+        "-c", "copy",
+        "-movie_timescale", VIDEO_TIMESCALE,
+        "-use_editlist", "0",
+        dest_name,
+    ], cwd=work, check=True)
+
+
+def encode_v2_chunks(stage_file, work, aspect, total_frames, godot, ffmpeg, video_filter, burn_captions, output_mode="production"):
     chunks = []
     for start in range(0, total_frames, FPS * V2_CHUNK_SECONDS):
         count = min(FPS * V2_CHUNK_SECONDS, total_frames - start)
-        rendered = subprocess.run(
-            [*command, "--quit-after", str(count), "--", aspect, stage_arg, str(start)],
-            check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-            encoding="utf-8", errors="replace",
-        )
-        print(rendered.stdout, end="")
-        if "SCRIPT ERROR" in rendered.stdout:
-            raise RuntimeError(f"Godot reported a script error in frames {start}–{start + count - 1}")
-        frames = sorted(work.glob("frame[0-9]*.png"))
-        require(len(frames) == count, f"Expected {count} frames starting at {start}, got {len(frames)}")
-        filters = video_filter
-        if start and burn_captions:
-            # Give the subtitle filter the original episode clock across each cut in the render batch.
-            filters = f"setpts=PTS+{start}/({FPS}*TB),{filters},setpts=PTS-STARTPTS"
         name = f"segment-{len(chunks):04d}.mp4"
-        subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-framerate", str(FPS), "-start_number",
-                        frames[0].stem[5:], "-i", str(work / "frame%08d.png"), "-vf", filters,
-                        "-frames:v", str(count), "-c:v", "libx264", "-crf", "0", "-pix_fmt", "yuv420p",
-                        "-an", name], cwd=work, check=True)
+        _encode_span(stage_file, work, aspect, start, count, godot, ffmpeg, video_filter, burn_captions, output_mode, name)
         chunks.append(name)
-        for path in frames:
-            path.unlink()
     return chunks
 
 
-def render_v2(stage: dict, stage_file: Path, source_root: Path, output: Path, aspect: str, godot: str, ffmpeg: str, qc: Path | None):
-    width, height = DIMENSIONS[aspect]
-    scale = V2_SCALE[aspect]
+def _canonical_json(data) -> str:
+    return json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _safe_shot_token(shot_id) -> str:
+    token = re.sub(r"[^A-Za-z0-9._-]+", "_", str(shot_id or "")).strip("._")
+    return token or "shot"
+
+
+def _atomic_copy(src: Path, dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    temporary = dest.with_name(dest.name + ".partial")
+    shutil.copyfile(src, temporary)
+    os.replace(temporary, dest)
+
+
+def _load_shot_cache_index(cache_dir: Path) -> dict:
+    path = cache_dir / SHOT_CACHE_INDEX
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_shot_cache_index(cache_dir: Path, index: dict) -> None:
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    path = cache_dir / SHOT_CACHE_INDEX
+    temporary = path.with_name(path.name + ".partial")
+    temporary.write_text(json.dumps(index, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def _initial_world(stage: dict):
+    from world_state import WorldState
+
+    for key in ("world_state", "initial_world", "world"):
+        raw = stage.get(key)
+        if isinstance(raw, dict) and any(name in raw for name in ("actors", "vehicles", "props", "env", "frame")):
+            return WorldState.from_dict(raw)
+    return WorldState()
+
+
+def _world_shot_spec(stage: dict, shot: dict) -> dict:
+    spec = copy.deepcopy(shot)
+    if not spec.get("location_id") and isinstance(spec.get("scene_id"), str):
+        spec["location_id"] = spec["scene_id"]
+    cast = stage.get("cast") if isinstance(stage.get("cast"), dict) else {}
+    actors = []
+    for actor in spec.get("actors") or []:
+        if not isinstance(actor, dict):
+            continue
+        row = copy.deepcopy(actor)
+        member = cast.get(row.get("id"))
+        if isinstance(member, dict) and member.get("char_id") and not row.get("char_id"):
+            row["char_id"] = member["char_id"]
+        actors.append(row)
+    spec["actors"] = actors
+    stage_props = stage.get("props") if isinstance(stage.get("props"), dict) else {}
+    props = []
+    for item in spec.get("props") or []:
+        if not isinstance(item, dict):
+            continue
+        row = copy.deepcopy(item)
+        member = stage_props.get(row.get("id"))
+        if isinstance(member, dict) and member.get("prop_id") and not row.get("prop_id"):
+            row["prop_id"] = member["prop_id"]
+        if row.get("holder") and not row.get("owner_actor"):
+            row["owner_actor"] = row["holder"]
+        props.append(row)
+    spec["props"] = props
+    return spec
+
+
+def _local_shot_captions(stage: dict, shot: dict, output_mode: str) -> list:
+    start, end = shot.get("start_frame"), shot.get("end_frame")
+    if not isinstance(start, int) or not isinstance(end, int):
+        return []
+    rows = []
+    for cue in filter_captions(stage.get("captions") or [], output_mode):
+        if not isinstance(cue, dict):
+            continue
+        cue_start, cue_end = cue.get("start_frame"), cue.get("end_frame")
+        if isinstance(cue_start, int) and isinstance(cue_end, int) and cue_start < end and cue_end > start:
+            rows.append(cue)
+    return rows
+
+
+def _hash_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _read_json_dict(path: Path) -> dict:
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _queue_asset_folder(folders: list[Path], seen: set[str], folder: Path) -> None:
+    key = folder.as_posix()
+    if key in seen:
+        return
+    seen.add(key)
+    folders.append(folder)
+
+
+def _closeup_asset_id(shot: dict) -> str:
+    plate = shot.get("closeup_plate")
+    if isinstance(plate, str) and plate.strip():
+        return plate.strip()
+    if isinstance(plate, dict):
+        for key in ("id", "closeup_id", "plate"):
+            value = plate.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return ""
+
+
+def _asset_file_hashes(stage: dict, shot: dict, source_root: Path) -> list[dict]:
+    """Hash every art file this shot actually draws.
+
+    Character folders include sheet.png and variants/*.png. A drive shot also
+    hashes that vehicle's cockpit, wheel, and hands sheets (including
+    wheel_hands_rot_sheet.png when present) plus shared traffic sprites.
+    """
+    library_rel = stage.get("library") if isinstance(stage.get("library"), str) and stage.get("library") else "library"
+    library = (source_root / library_rel).resolve()
+    folders: list[Path] = []
+    seen_folders: set[str] = set()
+    scene_id = shot.get("scene_id")
+    scene_meta: dict = {}
+    if isinstance(scene_id, str) and scene_id:
+        scene_dir = library / "scenes" / scene_id
+        _queue_asset_folder(folders, seen_folders, scene_dir)
+        scene_meta = _read_json_dict(scene_dir / "scene.json")
+    cast = stage.get("cast") if isinstance(stage.get("cast"), dict) else {}
+    stage_props = stage.get("props") if isinstance(stage.get("props"), dict) else {}
+    seen_chars = set()
+    for actor in shot.get("actors") or []:
+        if not isinstance(actor, dict):
+            continue
+        member = cast.get(actor.get("id")) if isinstance(cast.get(actor.get("id")), dict) else {}
+        char_id = actor.get("char_id") or member.get("char_id")
+        if isinstance(char_id, str) and char_id and char_id not in seen_chars:
+            seen_chars.add(char_id)
+            _queue_asset_folder(folders, seen_folders, library / "characters" / char_id)
+    prop_slots = set()
+    for item in shot.get("props") or []:
+        if isinstance(item, dict) and isinstance(item.get("id"), str):
+            prop_slots.add(item["id"])
+    for event in shot.get("events") or []:
+        if not isinstance(event, dict):
+            continue
+        if isinstance(event.get("prop"), str):
+            prop_slots.add(event["prop"])
+        if event.get("kind") == "explosion" or event.get("op") == "explosion":
+            _queue_asset_folder(folders, seen_folders, library / "props" / "explosion_pack")
+    for slot in sorted(prop_slots):
+        member = stage_props.get(slot)
+        asset_id = member.get("prop_id") if isinstance(member, dict) else None
+        if isinstance(asset_id, str) and asset_id:
+            _queue_asset_folder(folders, seen_folders, library / "props" / asset_id)
+    for item in scene_meta.get("ambient") or []:
+        if isinstance(item, dict) and item.get("type") == "prop" and isinstance(item.get("prop_id"), str):
+            _queue_asset_folder(folders, seen_folders, library / "props" / item["prop_id"])
+    overlay = shot.get("fpv_overlay") or scene_meta.get("actor_fpv")
+    if isinstance(overlay, str) and overlay.strip():
+        _queue_asset_folder(folders, seen_folders, library / "props" / overlay.strip())
+    closeup_id = _closeup_asset_id(shot)
+    if closeup_id:
+        _queue_asset_folder(folders, seen_folders, library / "closeups" / closeup_id)
+    # The player loads a vehicle only when the scene itself is a drive plate.
+    # A shot may override vehicle_id; hands art then belongs to that vehicle only.
+    if isinstance(scene_meta.get("drive_fpv"), dict):
+        fpv = dict(scene_meta["drive_fpv"])
+        if isinstance(shot.get("drive_fpv"), dict):
+            fpv.update(shot["drive_fpv"])
+        vehicle_id = fpv.get("vehicle_id")
+        if isinstance(vehicle_id, str) and vehicle_id.strip():
+            _queue_asset_folder(folders, seen_folders, library / "vehicles" / vehicle_id.strip())
+        _queue_asset_folder(folders, seen_folders, library / "vehicles" / "traffic")
+    if isinstance(scene_meta.get("iso_battlefield"), dict):
+        _queue_asset_folder(folders, seen_folders, library / "vehicles" / "iso_units")
+    files = []
+    seen = set()
+    for folder in folders:
+        if not folder.is_dir():
+            continue
+        for path in sorted(item for item in folder.rglob("*") if item.is_file()):
+            resolved = path.resolve()
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            files.append(resolved)
+    font = library / "fonts" / "default.ttf"
+    if font.is_file():
+        resolved = font.resolve()
+        if resolved not in seen:
+            files.append(resolved)
+    hashes = []
+    for path in files:
+        try:
+            relative = path.resolve().relative_to(library).as_posix()
+        except ValueError:
+            relative = path.name
+        size = _png_size(path)
+        hashes.append({
+            "path": relative,
+            "sha256": _hash_file(path),
+            "width": size[0] if size else 0,
+            "height": size[1] if size else 0,
+        })
+    hashes.sort(key=lambda item: item["path"])
+    return hashes
+
+
+def _texture_resolutions(asset_hashes: list) -> list[dict]:
+    rows = []
+    for item in asset_hashes:
+        if not isinstance(item, dict):
+            continue
+        rows.append({
+            "path": item.get("path"),
+            "width": int(item.get("width") or 0),
+            "height": int(item.get("height") or 0),
+        })
+    return rows
+
+
+def shot_cache_digest(shot: dict, input_snapshot: dict, asset_hashes: list, aspect: str, output_mode: str, captions: list, render_profile: dict | None = None, stage: dict | None = None, source_root: Path | None = None) -> str:
+    """Deterministic sha256 of everything that can change this shot's pixels."""
+    profile = render_profile or resolve_render_profile("pixel", aspect)
+    payload = {
+        "normalized_shot_json": shot,
+        "input_world_snapshot": input_snapshot,
+        "asset_file_hashes": asset_hashes,
+        "texture_resolutions": _texture_resolutions(asset_hashes),
+        "render_profile": _profile_for_digest(profile),
+        "renderer_version": RENDERER_VERSION,
+        "aspect": aspect,
+        "output_mode": output_mode,
+        "local_shot_captions": captions,
+    }
+    if profile.get("render_mode") == "realism" and stage is not None and source_root is not None:
+        payload["hi_pipeline"] = hi_pipeline_manifest(stage, shot, Path(source_root), profile)
+    return hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
+
+
+def plan_shot_cache(stage: dict, source_root: Path, aspect: str, output_mode: str, render_profile: dict | None = None) -> list[dict]:
+    """Hash each shot from its input world. A changed exit snapshot retargets every shot downstream."""
+    source_root = Path(source_root)
+    profile = render_profile or resolve_render_profile("pixel", aspect)
+    state = _initial_world(stage)
+    plans = []
+    for shot in stage.get("shots") or []:
+        if not isinstance(shot, dict):
+            continue
+        spec = _world_shot_spec(stage, shot)
+        entering = state.to_dict()
+        state = state.advance_shot(spec, list(spec.get("events") or []))
+        exiting = state.to_dict()
+        captions = _local_shot_captions(stage, shot, output_mode)
+        assets = _asset_file_hashes(stage, shot, source_root)
+        textures = _texture_resolutions(assets)
+        digest = shot_cache_digest(
+            shot, entering, assets, aspect, output_mode, captions, profile,
+            stage=stage, source_root=source_root,
+        )
+        shot_id = str(shot.get("id") or "")
+        start = int(shot.get("start_frame") or 0)
+        end = int(shot.get("end_frame") or start)
+        plans.append({
+            "shot_id": shot_id,
+            "hash": digest,
+            "hash16": digest[:16],
+            "file": f"{_safe_shot_token(shot_id)}_{digest[:16]}.mp4",
+            "start_frame": start,
+            "end_frame": end,
+            "input_world_snapshot": entering,
+            "exit_world_snapshot": exiting,
+            "spans": shot_frame_spans(start, end),
+            "render_profile": _profile_for_digest(profile),
+            "texture_resolutions": textures,
+        })
+    return plans
+
+
+def _encode_planned_shot(plan: dict, stage_file, work, aspect, godot, ffmpeg, video_filter, burn_captions, output_mode, segment_name: str) -> None:
+    spans = list(plan.get("spans") or [])
+    require(bool(spans), f"Shot {plan.get('shot_id')} has no frames")
+    if len(spans) == 1:
+        start, count = spans[0]
+        _encode_span(stage_file, work, aspect, start, count, godot, ffmpeg, video_filter, burn_captions, output_mode, segment_name)
+        return
+    parts = []
+    for part_index, (start, count) in enumerate(spans):
+        name = f"part-{_safe_shot_token(plan.get('shot_id'))}-{part_index:02d}.mp4"
+        _encode_span(stage_file, work, aspect, start, count, godot, ffmpeg, video_filter, burn_captions, output_mode, name)
+        parts.append(name)
+    _concat_segments(ffmpeg, work, parts, segment_name)
+
+
+def _cached_shot_ready(path: Path) -> bool:
+    try:
+        return path.is_file() and path.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def _invalidate_cached_shots(cache_dir: Path, shot_ids) -> None:
+    cache_dir = Path(cache_dir)
+    if not cache_dir.is_dir():
+        return
+    failed = {str(shot_id) for shot_id in shot_ids or [] if str(shot_id)}
+    if not failed:
+        return
+    index = _load_shot_cache_index(cache_dir)
+    for shot_id in failed:
+        entry = index.pop(shot_id, None)
+        if isinstance(entry, dict) and entry.get("file"):
+            target = cache_dir / str(entry["file"])
+            if target.is_file():
+                target.unlink()
+        for path in cache_dir.glob(f"{_safe_shot_token(shot_id)}_*.mp4"):
+            if path.is_file():
+                path.unlink()
+    _write_shot_cache_index(cache_dir, index)
+
+
+def _encode_with_shot_cache(stage, stage_file, source_root, work, aspect, godot, ffmpeg, video_filter, burn_captions, output_mode, shot_cache_dir: Path, render_profile: dict | None = None):
+    shot_cache_dir = Path(shot_cache_dir)
+    shot_cache_dir.mkdir(parents=True, exist_ok=True)
+    plans = plan_shot_cache(stage, source_root, aspect, output_mode, render_profile)
+    index = _load_shot_cache_index(shot_cache_dir)
+    chunks = []
+    reused = []
+    rerendered = []
+    for ordinal, plan in enumerate(plans):
+        segment_name = f"segment-{ordinal:04d}.mp4"
+        cached = shot_cache_dir / plan["file"]
+        if _cached_shot_ready(cached):
+            shutil.copyfile(cached, work / segment_name)
+            reused.append(plan["shot_id"])
+        else:
+            _encode_planned_shot(
+                plan, stage_file, work, aspect, godot, ffmpeg, video_filter, burn_captions, output_mode, segment_name,
+            )
+            _atomic_copy(work / segment_name, cached)
+            rerendered.append(plan["shot_id"])
+        index[plan["shot_id"]] = {
+            "hash": plan["hash"],
+            "start_frame": plan["start_frame"],
+            "end_frame": plan["end_frame"],
+            "exit_world_snapshot": plan["exit_world_snapshot"],
+            "file": plan["file"],
+            "render_mode": (plan.get("render_profile") or {}).get("render_mode", "pixel"),
+            "render_profile": plan.get("render_profile") or {},
+            "texture_resolutions": plan.get("texture_resolutions") or [],
+        }
+        _write_shot_cache_index(shot_cache_dir, index)
+        chunks.append(segment_name)
+    current = {plan["shot_id"] for plan in plans}
+    for stale in [key for key in list(index) if key not in current]:
+        index.pop(stale, None)
+    _write_shot_cache_index(shot_cache_dir, index)
+    return chunks, reused, rerendered
+
+
+def render_v2(stage: dict, stage_file: Path, source_root: Path, output: Path, aspect: str, godot: str, ffmpeg: str, qc: Path | None, output_mode: str | None = None, shot_cache_dir: Path | None = None, render_profile: dict | None = None):
+    mode = output_mode or stage.get("output_mode") or "production"
+    require(mode in OUTPUT_MODES, "output_mode must be production, demo, or debug")
+    profile = render_profile or resolve_render_profile("pixel", aspect)
+    width, height = profile["output"]
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     started = perf_counter()
     with tempfile.TemporaryDirectory(prefix="pixel-story-v2-") as directory:
         work = Path(directory)
-        make_project_v2(work, width, height)
+        view_w, view_h = profile["viewport"]
+        make_project_v2(work, view_w, view_h, profile)
         (work / "runtime.txt").write_text(stage_file.resolve().as_posix(), encoding="utf-8")
         frame_count = stage["total_frames"]
         subtitles = work / "episode.zh.srt"
-        make_subtitles(stage.get("captions", []), subtitles)
-        filters = f"scale={width * scale}:{height * scale}:flags=neighbor"
+        visible_captions = filter_captions(stage.get("captions", []), mode)
+        make_subtitles(visible_captions, subtitles, mode)
         burn_captions = subtitles.stat().st_size > 0
-        if burn_captions:
-            font = "Microsoft YaHei" if os.name == "nt" else "Noto Sans CJK SC"
-            size = 17 if aspect == "landscape" else 11
-            filters += f",subtitles=episode.zh.srt:force_style='FontName={font},FontSize={size},Outline=1.3,MarginV=15'"
+        filters = _video_filters(profile, burn_captions, aspect)
         inputs, mix = audio_mix(stage, source_root, stream_delays=True)
         movie = work / "output.mp4"
-        chunks = encode_v2_chunks(stage_file, work, aspect, frame_count, godot, ffmpeg, filters, burn_captions)
+        reused: list[str] = []
+        rerendered: list[str] = []
+        if shot_cache_dir is None:
+            chunks = encode_v2_chunks(stage_file, work, aspect, frame_count, godot, ffmpeg, filters, burn_captions, mode)
+        else:
+            chunks, reused, rerendered = _encode_with_shot_cache(
+                stage, stage_file, source_root, work, aspect, godot, ffmpeg, filters, burn_captions, mode, shot_cache_dir,
+                render_profile=profile,
+            )
         (work / "segments.txt").write_text("".join(f"file {name}\n" for name in chunks), encoding="ascii")
         (work / "mix.txt").write_text(mix, encoding="ascii")
+        # Keep the audio edit list. use_editlist 0 stretches the first video frame by the
+        # AAC priming delay (1024 samples at 48 kHz, about 21 ms) and the picture clock drifts.
         subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "1",
                         "-i", "segments.txt", *inputs, "-filter_complex_script", "mix.txt",
                         "-map", "0:v:0", "-map", "[mix]", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k",
+                        "-movie_timescale", VIDEO_TIMESCALE,
+                        "-muxdelay", "0", "-muxpreload", "0",
                         "-movflags", "+faststart", str(movie)], cwd=work, check=True)
         contacts = work / "keyframes.jpg"
-        sampled_frames = inspect_video(ffmpeg, movie, stage, width * scale, height * scale, contacts)
+        sampled_frames = inspect_video(ffmpeg, movie, stage, width, height, contacts)
         shutil.copyfile(movie, output)
         shutil.copyfile(subtitles, output.with_suffix(".zh.srt"))
         shutil.copyfile(contacts, output.with_suffix(".keyframes.jpg"))
+        report = {"renderer": "godot_pixel", "schema_version": 2, "width": width, "height": height,
+                  "fps": FPS, "frames": frame_count, "seconds": frame_count / FPS, "decode_ok": True,
+                  "captions": len(visible_captions), "render_seconds": round(perf_counter() - started, 2),
+                  "zoom_filter": "nearest" if profile["render_mode"] == "pixel" and profile["integer_scale"] else profile["sample_filter"],
+                  "aspect": aspect, "scale": profile["ffmpeg_scale"], "contact_sheet_frames": sampled_frames,
+                  "render_chunks": len(chunks), "output_mode": mode,
+                  "render_mode": profile["render_mode"], "draw_scale": profile["draw_scale"],
+                  "logical": profile["logical"], "viewport": profile["viewport"],
+                  "integer_scale": profile["integer_scale"], "fixed_palette": profile["fixed_palette"],
+                  "hard_outline": profile["hard_outline"], "black_stroke": profile["black_stroke"],
+                  "sample_filter": profile["sample_filter"],
+                  "cache_hits": len(reused), "cache_misses": len(rerendered),
+                  "rerendered_shots": rerendered, "reused_shots": reused}
         if qc:
-            qc = qc.resolve()
+            qc = Path(qc).resolve()
             qc.parent.mkdir(parents=True, exist_ok=True)
-            report = {"renderer": "godot_pixel", "schema_version": 2, "width": width * scale, "height": height * scale,
-                      "fps": FPS, "frames": frame_count, "seconds": frame_count / FPS, "decode_ok": True,
-                      "captions": len(stage.get("captions", [])), "render_seconds": round(perf_counter() - started, 2),
-                      "zoom_filter": "nearest", "aspect": aspect, "scale": scale, "contact_sheet_frames": sampled_frames,
-                      "render_chunks": len(chunks)}
             qc.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        return report
 
 
-def render(stage_file: Path, output: Path, aspect: str, godot: str, ffmpeg: str, qc: Path | None):
+def rerender_failed_shots(
+    stage: dict,
+    stage_file: Path,
+    source_root: Path,
+    output: Path,
+    aspect: str,
+    godot: str,
+    ffmpeg: str,
+    shot_cache_dir: Path,
+    failed_shot_ids,
+    qc: Path | None = None,
+    output_mode: str | None = None,
+) -> dict:
+    """Drop cached MP4s for failed shots and render again.
+
+    Shots whose hash is unchanged stay on disk and are reused with no Godot call.
+    A failed shot that also changes the exit world snapshot changes the input
+    snapshot of every downstream shot, so those shots hash-miss and re-render too.
+    """
+    _invalidate_cached_shots(Path(shot_cache_dir), failed_shot_ids)
+    return render_v2(
+        stage, stage_file, source_root, output, aspect, godot, ffmpeg, qc,
+        output_mode=output_mode, shot_cache_dir=Path(shot_cache_dir),
+    )
+
+
+def render(stage_file: Path, output: Path, aspect: str, godot: str, ffmpeg: str, qc: Path | None, output_mode: str | None = None, shot_cache_dir: Path | None = None, render_mode: str = "pixel", style: dict | None = None):
     source_root = stage_file.resolve().parent
     stage = json.loads(stage_file.read_text(encoding="utf-8-sig"))
     if stage.get("schema_version") == 2:
-        validate_stage_v2(stage, source_root)
-        render_v2(stage, stage_file, source_root, output, aspect, godot, ffmpeg, qc)
+        mode = output_mode or stage.get("output_mode") or "production"
+        require(mode in OUTPUT_MODES, "output_mode must be production, demo, or debug")
+        validate_stage_v2(stage, source_root, output_mode=mode)
+        profile = resolve_render_profile(render_mode, aspect, merge_realism_style(stage, style, render_mode))
+        render_v2(
+            stage, stage_file, source_root, output, aspect, godot, ffmpeg, qc,
+            output_mode=mode, shot_cache_dir=shot_cache_dir, render_profile=profile,
+        )
         return
     validate_stage(stage, source_root)
     width, height = DIMENSIONS[aspect]
@@ -793,7 +2484,11 @@ def render(stage_file: Path, output: Path, aspect: str, godot: str, ffmpeg: str,
         subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-framerate", str(FPS), "-start_number",
                         frames[0].stem[5:], "-i", str(work / "frame%08d.png"), *inputs, "-filter_complex", mix,
                         "-map", "0:v:0", "-map", "[mix]", "-vf", filters, "-frames:v", str(len(frames)),
-                        "-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+                        "-c:v", "libx264", "-profile:v", "high", "-level", "4.1", "-crf", "17",
+                        "-pix_fmt", "yuv420p",
+                        "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+                        "-x264-params", "colorprim=bt709:transfer=bt709:colormatrix=bt709:aq-mode=0:psy=0:no-deblock=1",
+                        "-c:a", "aac", "-b:a", "128k",
                         "-movflags", "+faststart", str(movie)], cwd=work, check=True)
         contacts = work / "keyframes.jpg"
         sampled_frames = inspect_video(ffmpeg, movie, stage, width * 4, height * 4, contacts)
@@ -818,8 +2513,41 @@ def main():
     parser.add_argument("--godot")
     parser.add_argument("--ffmpeg")
     parser.add_argument("--qc", type=Path)
+    parser.add_argument("--mode", choices=tuple(sorted(OUTPUT_MODES)), default=None,
+                        help="production, demo, or debug. Default: stage.json output_mode, else production.")
+    parser.add_argument("--shot-cache", type=Path, default=None,
+                        help="Directory of per-shot MP4s keyed by content hash. Unchanged shots are reused.")
+    parser.add_argument("--render-mode", choices=tuple(sorted(RENDER_MODES)), default="pixel",
+                        help="pixel keeps 320x180 plus nearest upscale. realism and native_720p composite at delivery size.")
+    parser.add_argument("--draw-scale", type=int, default=None,
+                        help="Realism only. Landscape default 4 (1280x720). Lower values are internal comparisons, not the pixel path.")
+    parser.add_argument("--integer-scale", dest="integer_scale", action="store_true", default=None)
+    parser.add_argument("--no-integer-scale", dest="integer_scale", action="store_false")
+    parser.add_argument("--fixed-palette", dest="fixed_palette", action="store_true", default=None)
+    parser.add_argument("--no-fixed-palette", dest="fixed_palette", action="store_false")
+    parser.add_argument("--hard-outline", dest="hard_outline", action="store_true", default=None)
+    parser.add_argument("--no-hard-outline", dest="hard_outline", action="store_false")
+    parser.add_argument("--black-stroke", dest="black_stroke", action="store_true", default=None)
+    parser.add_argument("--no-black-stroke", dest="black_stroke", action="store_false")
+    parser.add_argument("--anchor-log", action="store_true", help="Print world-to-canvas anchors from the player.")
+    parser.add_argument("--hi-bg", dest="hi_bg", default=None,
+                        help="Realism native background PNG. Written into render_profile.json. A shot or stage hi_bg_path overrides it.")
     args = parser.parse_args()
-    render(args.stage, args.output, args.aspect, args.godot or find_godot(), args.ffmpeg or find_ffmpeg(), args.qc)
+    style = {}
+    if args.draw_scale is not None:
+        style["draw_scale"] = args.draw_scale
+    for name in ("integer_scale", "fixed_palette", "hard_outline", "black_stroke"):
+        value = getattr(args, name)
+        if value is not None:
+            style[name] = value
+    if args.anchor_log:
+        style["anchor_log"] = True
+    if args.hi_bg:
+        style["hi_bg_path"] = str(args.hi_bg)
+    render(
+        args.stage, args.output, args.aspect, args.godot or find_godot(), args.ffmpeg or find_ffmpeg(), args.qc,
+        output_mode=args.mode, shot_cache_dir=args.shot_cache, render_mode=args.render_mode, style=style,
+    )
 
 
 if __name__ == "__main__":

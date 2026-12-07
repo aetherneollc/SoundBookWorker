@@ -1,0 +1,26 @@
+{
+  "theme_id": "apocalypse",
+  "title": "末日生存",
+  "palette": "apocalypse",
+  "era": "post_apoc",
+  "world": "apocalypse",
+  "allowed_eras": ["post_apoc", "modern", "universal"],
+  "scenes": ["apoc_highway_outpost", "apoc_ruined_street", "urban_konbini_night"],
+  "characters": ["apoc_survivor", "apoc_raider", "raincoat_biker", "moto_rider"],
+  "props": ["assault_rifle", "explosive_barrel", "sport_moto", "explosion_pack"],
+  "sfx": {
+    "bgm": "bgm_wasteland_pulse.wav",
+    "ambience": "wind_ambience.wav",
+    "shot": "rifle_burst.wav",
+    "hit": "hit_impact.wav",
+    "explosion": "explosion_big.wav",
+    "engine": "engine_roar.wav",
+    "screech": "tire_screech.wav",
+    "rain": "rain_loop.wav"
+  },
+  "prompt_style": "pixel art, limited palette, atmospheric perspective, post-apocalyptic ruined highway dusk, 16:9",
+  "credits": [
+    "Godot Pixel Story Engine (CC0-1.0)",
+    "Modular Apocalypse & Arcade Pixel Assets (CC0-1.0)"
+  ]
+}

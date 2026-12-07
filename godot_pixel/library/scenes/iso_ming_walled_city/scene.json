@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "scene_id": "iso_ming_walled_city",
+  "title": "俯瞰 · 南明筑城全景",
+  "template": "waterfront_road",
+  "palette": "ming",
+  "size": [
+    640,
+    360
+  ],
+  "lanes": {
+    "far": 120,
+    "mid": 200,
+    "near": 290
+  },
+  "walk_x": [
+    24,
+    616
+  ],
+  "layers": [
+    {
+      "file": "bg.png",
+      "z": "back"
+    }
+  ],
+  "occluders": [],
+  "states": {},
+  "ambient": [],
+  "iso_battlefield": {
+    "theme": "ming",
+    "convoys": [],
+    "salvos": [
+      {
+        "from": [
+          220,
+          145
+        ],
+        "to": [
+          95,
+          210
+        ]
+      },
+      {
+        "from": [
+          425,
+          195
+        ],
+        "to": [
+          555,
+          255
+        ]
+      }
+    ],
+    "fires": [
+      [
+        98,
+        208
+      ],
+      [
+        552,
+        252
+      ],
+      [
+        312,
+        130
+      ]
+    ],
+    "routes": []
+  },
+  "light": {
+    "shadow": "#0c101866",
+    "actor_tint": "#cad6e0",
+    "glow": "#fae0a4"
+  }
+}

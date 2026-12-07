@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import math
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr
@@ -633,6 +634,141 @@ class V2CompilerTests(unittest.TestCase):
              mock.patch("renderer.pixel_stage_v2.build_character", fake_build_character):
             stage = build_pixel_stage(doc, self.root, self.library, self.stage_path)
         self.assertEqual(stage["schema_version"], 2)
+
+    def test_drive_shot_copies_vehicle_and_loops_engine_to_shot_end(self):
+        vehicle = self.library / "vehicles" / "jdm_coupe"
+        vehicle.mkdir(parents=True)
+        (vehicle / "vehicle.json").write_text(json.dumps({
+            "vehicle_id": "jdm_coupe", "mode": "car_fpv", "horizon_y": 72,
+        }), encoding="utf-8")
+        (vehicle / "cockpit.png").write_bytes(b"png")
+        sfx = self.library / "sfx"
+        sfx.mkdir()
+        (sfx / "jdm_turbo_loop.wav").write_bytes(b"RIFF")
+        (sfx / "wiper_loop.wav").write_bytes(b"RIFF")
+        doc = _base_doc()
+        doc["pixel_props"] = []
+        doc["shots"] = [_shot(actors=[], events=[], focus="drive", drive={
+            "vehicle_id": "jdm_coupe", "mode": "car_fpv", "road_env": "urban_night", "speed": 8.5,
+        })]
+        stage, _stderr = self.compile(doc)
+        shot = stage["shots"][0]
+        self.assertEqual(shot["actors"], [])
+        self.assertEqual(shot["props"], [])
+        self.assertEqual(shot["drive_fpv"]["vehicle_id"], "jdm_coupe")
+        self.assertEqual(shot["drive_fpv"]["mode"], "car_fpv")
+        self.assertEqual(shot["drive_fpv"]["road_env"], "urban_night")
+        self.assertEqual(shot["camera"]["landscape"], {"zoom": 1, "x": 0, "y": 120})
+        self.assertEqual(shot["camera"]["portrait"]["zoom"], 1)
+        library = self.stage_path.parent / "pixel_library"
+        self.assertTrue((library / "vehicles" / "jdm_coupe" / "cockpit.png").is_file())
+        scene = json.loads((library / "scenes" / shot["scene_id"] / "scene.json").read_text(encoding="utf-8"))
+        self.assertEqual(scene["drive_fpv"]["vehicle_id"], "jdm_coupe")
+        engine = next(track for track in stage["audio_tracks"] if track["file"].endswith("jdm_turbo_loop.wav"))
+        wiper = next(track for track in stage["audio_tracks"] if track["file"].endswith("wiper_loop.wav"))
+        self.assertEqual(engine["end_ms"], round(shot["end_frame"] * 1000 / 24))
+        self.assertEqual(wiper["end_ms"], engine["end_ms"])
+        self.assertTrue(engine["loop"] and wiper["loop"])
+        self.assertTrue((library / "sfx" / "jdm_turbo_loop.wav").is_file())
+
+        moto = self.library / "vehicles" / "sport_moto"
+        moto.mkdir()
+        (moto / "vehicle.json").write_text(json.dumps({
+            "vehicle_id": "sport_moto", "mode": "moto_fpv", "horizon_y": 68,
+        }), encoding="utf-8")
+        doc["shots"] = [_shot(actors=[], events=[], drive={"vehicle_id": "sport_moto", "mode": "moto_fpv"})]
+        stage, stderr = self.compile(doc)
+        self.assertIn("moto_sport_loop.wav", stderr)
+        self.assertEqual(stage["shots"][0]["drive_fpv"]["mode"], "moto_fpv")
+        self.assertFalse(any(track["file"].endswith("moto_sport_loop.wav") for track in stage["audio_tracks"]))
+
+    def test_attacks_call_combat_choreo_and_copy_weapon_variants(self):
+        variant = self.library / "characters" / "office_boss" / "variants" / "cardboard_box.png"
+        variant.parent.mkdir(parents=True)
+        variant.write_bytes(b"png")
+        doc = _base_doc()
+        doc["shots"] = [_shot(
+            focus="lin",
+            actors=[
+                {"id": "lin", "facing": 1, "action": "idle", "from": {"x": 40, "lane": "near"}},
+                {"id": "boss", "facing": -1, "action": "idle", "from": {"x": 240, "lane": "near"}},
+            ],
+            attacks=[{"at": 0.1, "kind": "gun", "attacker": "lin", "target": "boss", "weapon": "cardboard_box", "shots": 1}],
+        )]
+        stage, _stderr = self.compile(doc)
+        shot = stage["shots"][0]
+        kinds = [event.get("kind") for event in shot["events"] if event.get("op") == "effect"]
+        self.assertIn("muzzle_flash", kinds)
+        self.assertIn("hit_sparks", kinds)
+        self.assertTrue(any(item.get("holder") == "lin" for item in shot["props"]))
+        self.assertTrue(any(item.get("holder") == "boss" for item in shot["props"]))
+        copied = self.stage_path.parent / "pixel_library" / "characters" / "office_boss" / "variants" / "cardboard_box.png"
+        self.assertTrue(copied.is_file())
+        self.assertEqual(stage["props"]["cardboard_box_lin"]["prop_id"], "cardboard_box")
+
+    def test_iso_establish_compiles_without_actors(self):
+        _write_scene(self.library, "iso_vista", {
+            "size": [640, 360],
+            "lanes": {"far": 120, "mid": 200, "near": 290},
+            "walk_x": [24, 616],
+        })
+        doc = _base_doc()
+        doc["shots"] = [_shot(scene_id="iso_vista", actors=[], events=[], focus="vista")]
+        stage, _stderr = self.compile(doc)
+        shot = stage["shots"][0]
+        self.assertEqual(shot["actors"], [])
+        self.assertEqual(shot["scene_id"], "iso_vista")
+        self.assertEqual(shot["camera"]["landscape"]["zoom"], 1)
+        self.assertEqual(shot["camera"]["portrait"]["zoom"], 1)
+
+    def test_spatial_solver_live_import_when_the_module_exists(self):
+        solver = Path(__file__).resolve().parents[1] / "godot_pixel" / "spatial_solver.py"
+        if not solver.is_file():
+            import pytest
+            pytest.skip("spatial_solver.py is absent; live import test skipped")
+        root = str(solver.parent)
+        if root not in sys.path:
+            sys.path.insert(0, root)
+        from spatial_solver import clamp_tracks_against_obstacles
+        tracks = {
+            "a": [{
+                "start_frame": 0, "end_frame": 12, "action": "walk", "dir": "side", "facing": 1,
+                "from": [20, 240], "to": [80, 240],
+            }],
+            "b": [{
+                "start_frame": 0, "end_frame": 12, "action": "walk", "dir": "side", "facing": -1,
+                "from": [28, 240], "to": [88, 240],
+            }],
+        }
+        clamped = clamp_tracks_against_obstacles(tracks)
+        self.assertIn("a", clamped)
+        self.assertIn("b", clamped)
+
+    def test_strict_offline_qc_uses_decode_ok_without_a_vision_model(self):
+        root = Path(__file__).resolve().parents[1] / "godot_pixel"
+        if str(root) not in sys.path:
+            sys.path.insert(0, str(root))
+        from qc.auto_qc import strict_offline_qc
+        stage_dir = self.stage_path.parent
+        stage = {
+            "renderer": "godot_pixel", "schema_version": 2, "fps": 24, "total_frames": 24,
+            "library": "pixel_library", "cast": {}, "props": {},
+            "shots": [{
+                "id": "S001", "start_frame": 0, "end_frame": 24, "scene_id": "konbini_night",
+                "actors": [], "props": [], "events": [],
+            }],
+        }
+        (stage_dir / "pixel_stage.json").write_text(json.dumps(stage), encoding="utf-8")
+        (stage_dir / "pixel_library").mkdir(exist_ok=True)
+        missing = strict_offline_qc(stage_dir, stage_dir / "qc.json")
+        self.assertTrue(missing["ok"], missing)
+        (stage_dir / "qc.json").write_text(json.dumps({"renderer": "godot_pixel", "frames": 24}), encoding="utf-8")
+        without_decode = strict_offline_qc(stage_dir, stage_dir / "qc.json")
+        self.assertTrue(without_decode["ok"], without_decode)
+        (stage_dir / "qc.json").write_text(json.dumps({"decode_ok": False}), encoding="utf-8")
+        failed = strict_offline_qc(stage_dir, stage_dir / "qc.json")
+        self.assertFalse(failed["ok"])
+        self.assertIn("decode_ok is false", failed["issues"])
 
 
 if __name__ == "__main__":

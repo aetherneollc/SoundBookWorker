@@ -1,22 +1,29 @@
 # 第三方素材登记
 
-本文件记录 `godot_pixel/library` 里来自项目外部的字体和图片。登记内容包括来源、作者和许可证。`library/props/` 下的道具由 `asset_pipeline/gen_props.py` 原创绘制，不是第三方素材。
-
 ## 字体
+- Fusion Pixel 12px Proportional zh_hans（OFL-1.1，https://openfontlicense.org），作者 TakWolf（https://github.com/TakWolf/fusion-pixel-font），文件 `fonts/default.ttf`
 
-- 名称：Fusion Pixel 12px Proportional zh_hans（缝合像素字体，12 像素，比例宽度，简体中文）
-- 文件：`fonts/default.ttf`
-- 作者：TakWolf（https://takwolf.com）
-- 上游项目：https://github.com/TakWolf/fusion-pixel-font
-- 获取地址：https://registry.npmmirror.com/@fontsource/fusion-pixel-12px-proportional-sc/-/fusion-pixel-12px-proportional-sc-5.3.0.tgz
-- 发行包：`@fontsource/fusion-pixel-12px-proportional-sc@5.3.0`（Fontsource 再分发；包内字体版本号 v2024.05.12）
-- 包内文件：`package/files/fusion-pixel-12px-proportional-sc-latin-400-normal.woff2`
-- 许可证：SIL Open Font License 1.1（OFL-1.1）
-- 许可证链接：https://openfontlicense.org
-- 保留字体名：Fusion Pixel
-- 许可证全文：`fonts/LICENSE.txt`（发行包内原文，未改写）
-- 说明：直连 `api.github.com` 不稳定，因此从 npmmirror 上的 Fontsource 包取得字体。包内文件名含 latin，但名称表写明 Fusion Pixel 12px Proportional zh_hans，cmap 含 17573 个汉字，字符串「深夜便利店·请于今日办理离职 0123456789」可以逐字绘制。已用 fontTools 去掉 WOFF2 压缩，没有改字形、字距或名称表。容器仍是 OpenType CFF（文件头 `OTTO`），按契约要求的路径保存为 `fonts/default.ttf`。Pillow 的 `ImageFont.truetype` 可直接读取。
+## 开源像素角色图层（Universal LPC Spritesheet Generator）
+- 仓库：https://github.com/LiberatedPixelCup/Universal-LPC-Spritesheet-Character-Generator
+- 商业许可：OGA-BY 3.0 / CC-BY-SA 3.0 / CC0 / GPL（仅使用 CREDITS.csv 中提供上述商业友好许可的图层）
+- 二次加工：明/清甲胄细节（甲钉、镶边、护心镜、铁臂手、钵胄/骁骑胄、盔枪、红缨、顿项/护耳）与武器（雁翎刀、鸟铳、突击步枪）均为本项目程序化逐帧绘制，叠加在下列 LPC 图层之上；衍生作品按 CC-BY-SA 3.0 / OGA-BY 3.0 署名
 
-## 其他第三方图片
-
-无。
+- `body/bodies/female` | 许可：OGA-BY 3.0,CC-BY-SA 3.0,GPL 3.0  | 作者：Benjamin K. Smith (BenCreating),bluecarrot16,TheraHedwig,Evert,MuffinElZangano,Durrani,Pierre Vigier (pvigier),ElizaWy,Matthew Krohn (makrohn),Johannes Sjölund (wulax),Stephen Challener (Redshrike) 
+- `body/bodies/male` | 许可：OGA-BY 3.0,CC-BY-SA 3.0,GPL 3.0  | 作者：bluecarrot16,JaidynReiman,Benjamin K. Smith (BenCreating),Evert,Eliza Wyatt (ElizaWy),TheraHedwig,MuffinElZangano,Durrani,Johannes Sjölund (wulax),Stephen Challener (Redshrike) 
+- `facial/glasses/shades/adult` | 许可：CC-BY-SA 3.0,GPL 3.0  | 作者：JaidynReiman,Thane Brimhall (pennomi),laetissima 
+- `facial/masks/plain/adult` | 许可：OGA-BY 3.0,CC-BY-SA 3.0,GPL 2.0,GPL 3.0  | 作者：Nila122 
+- `feet/boots/basic/male` | 许可：OGA-BY 3.0,CC-BY-SA 3.0,GPL 2.0,GPL 3.0  | 作者：JaidynReiman,bluecarrot16,Nila122 
+- `feet/boots/basic/thin` | 许可：OGA-BY 3.0,CC-BY-SA 3.0,GPL 2.0,GPL 3.0  | 作者：JaidynReiman,bluecarrot16,Nila122 
+- `hair/bob/adult` | 许可：CC0  | 作者：ElizaWy,bluecarrot16 
+- `hair/parted/adult` | 许可：CC-BY-SA 3.0,GPL 3.0  | 作者：JaidynReiman,Joe White,Manuel Riecke (MrBeast) 
+- `hat/cloth/hood/adult` | 许可：OGA-BY 3.0,CC-BY-SA 3.0,GPL 3.0  | 作者：Johannes Sjölund (wulax),JaidynReiman 
+- `head/heads/human/female` | 许可：OGA-BY 3.0,CC-BY-SA 3.0,GPL 3.0  | 作者：bluecarrot16,Benjamin K. Smith (BenCreating),Stephen Challener (Redshrike) 
+- `head/heads/human/male` | 许可：OGA-BY 3.0,CC-BY-SA 3.0,GPL 3.0  | 作者：bluecarrot16,Benjamin K. Smith (BenCreating),Stephen Challener (Redshrike) 
+- `legs/pants/male` | 许可：OGA-BY 3.0,GPL 3.0,CC-BY-SA 3.0  | 作者：bluecarrot16,JaidynReiman,ElizaWy,Matthew Krohn (makrohn),Johannes Sjölund (wulax),Stephen Challener (Redshrike) 
+- `legs/pants/thin` | 许可：OGA-BY 3.0,GPL 3.0,CC-BY-SA 3.0  | 作者：bluecarrot16,JaidynReiman,ElizaWy,Joe White,Matthew Krohn (makrohn),Johannes Sjölund (wulax),Stephen Challener (Redshrike) 
+- `legs/skirts/legion/male` | 许可：OGA-BY 3.0,CC-BY-SA 3.0,GPL 2.0,GPL 3.0  | 作者：bluecarrot16,Nila122,JaidynReiman 
+- `shoulders/pauldrons/male` | 许可：OGA-BY 3.0,CC-BY-SA 3.0,GPL 3.0  | 作者：Matthew Krohn (makrohn),Johannes Sjölund (wulax),bluecarrot16,JaidynReiman 
+- `torso/armour/leather/male` | 许可：OGA-BY 3.0,CC-BY-SA 3.0,GPL 3.0  | 作者：Johannes Sjölund (wulax),bluecarrot16,JaidynReiman 
+- `torso/armour/plate/male` | 许可：OGA-BY 3.0,CC-BY-SA 3.0,GPL 3.0  | 作者：Napsio (Vitruvian Studio),JaidynReiman,bluecarrot16,Michael Whitlock (bigbeargames),Johannes Sjölund (wulax) 
+- `torso/clothes/longsleeve/longsleeve/female` | 许可：OGA-BY 3.0,CC-BY-SA 3.0,GPL 3.0  | 作者：bluecarrot16,ElizaWy,JaidynReiman,Stephen Challener (Redshrike) 
+- `torso/clothes/longsleeve/longsleeve/male` | 许可：OGA-BY 3.0,CC-BY-SA 3.0,GPL 3.0  | 作者：JaidynReiman,Johannes Sjölund (wulax) 

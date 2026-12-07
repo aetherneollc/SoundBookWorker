@@ -1,0 +1,342 @@
+extends RefCounted
+## Deterministic Metal-Slug-inspired arcade juice FX painter.
+## Uses sprite-sheet explosions (no geometric circles), 14px bullet tracers,
+## pixel-star muzzle bursts, bouncing brass shells, and frame-locked hit reactions.
+
+static func _mix(n: int) -> int:
+	var x := n & 2147483647
+	x = (x ^ (x * 16777619)) & 2147483647
+	x = (x ^ (x >> 13)) & 2147483647
+	x = (x ^ (x * 2166136261)) & 2147483647
+	return x
+
+
+static func _plot(im: Image, x: int, y: int, color: Color) -> void:
+	if x < 0 or y < 0 or x >= im.get_width() or y >= im.get_height():
+		return
+	im.set_pixel(x, y, color)
+
+
+static func _line(im: Image, x0: int, y0: int, x1: int, y1: int, color: Color) -> void:
+	var steps := maxi(absi(x1 - x0), absi(y1 - y0))
+	for i in range(steps + 1):
+		var t := float(i) / float(maxi(1, steps))
+		_plot(im, roundi(lerpf(float(x0), float(x1), t)), roundi(lerpf(float(y0), float(y1), t)), color)
+
+
+static func _rect(im: Image, x: int, y: int, w: int, h: int, color: Color) -> void:
+	var box := Rect2i(x, y, w, h).intersection(Rect2i(0, 0, im.get_width(), im.get_height()))
+	if box.has_area():
+		im.fill_rect(box, color)
+
+
+static func effective_frame(shot: Dictionary, frame: int) -> int:
+	var frozen := frame
+	for ev in shot.get("events", []):
+		if str(ev.get("op", "")) != "effect" or str(ev.get("kind", "")) != "hit_stop":
+			continue
+		var start := int(ev.get("frame", 0))
+		var length := maxi(1, int(ev.get("frames", 2)))
+		if frame >= start and frame < start + length:
+			frozen = start
+			break
+	return frozen
+
+
+static func is_actor_flashing(shot: Dictionary, actor_id: String, frame: int) -> bool:
+	## 1-frame strobe flash (ON, OFF, ON) so character silhouette & hit pose stay sharp.
+	for ev in shot.get("events", []):
+		if str(ev.get("op", "")) != "effect" or str(ev.get("kind", "")) != "hit_flash":
+			continue
+		if str(ev.get("actor", "")) != actor_id:
+			continue
+		var start := int(ev.get("frame", 0))
+		var length := maxi(1, int(ev.get("frames", 2)))
+		if frame >= start and frame < start + length:
+			return ((frame - start) % 2) == 0
+	return false
+
+
+static func compute_shake(shot: Dictionary, frame: int) -> Vector2i:
+	var ox := 0
+	var oy := 0
+	for ev in shot.get("events", []):
+		if str(ev.get("op", "")) != "effect":
+			continue
+		var kind := str(ev.get("kind", ""))
+		if kind != "screen_shake" and kind != "explosion":
+			continue
+		var start := int(ev.get("frame", 0))
+		var length := maxi(1, int(ev.get("frames", 8)))
+		var shake_len := mini(length, 12) if kind == "explosion" else length
+		if frame < start or frame >= start + shake_len:
+			continue
+		var local := frame - start
+		var amp := 5 if kind == "explosion" else 3
+		var decay := 1.0 - float(local) / float(maxi(1, shake_len))
+		var mag := maxi(1, roundi(float(amp) * decay))
+		var h := _mix(frame * 131 + start * 17)
+		ox += ((h % 3) - 1) * mag
+		oy += (((h >> 3) % 3) - 1) * maxi(1, mag / 2)
+	return Vector2i(ox, oy)
+
+
+static func paint_effect(im: Image, kind: String, rect: Rect2i, local: int, length: int, ev: Dictionary, cam: Dictionary, explosion_sheet: Image = null) -> void:
+	var dir := int(ev.get("facing", 1))
+	if dir == 0:
+		dir = 1
+	match kind:
+		"muzzle_flash":
+			_muzzle_flash(im, rect, local, dir, ev)
+		"shell_eject":
+			_shell_eject(im, rect, local, dir)
+		"hit_sparks":
+			_hit_sparks(im, rect, local, dir)
+		"parry_sparks":
+			_parry_sparks(im, rect, local, dir)
+		"wall_ricochet":
+			_wall_ricochet(im, rect, local, dir)
+		"armor_chips":
+			_armor_chips(im, rect, local, dir)
+		"explosion":
+			_explosion(im, rect, local, length, explosion_sheet)
+		"slash_arc":
+			_slash_arc(im, rect, local, dir)
+		"speed_lines":
+			_speed_lines(im, cam, local, dir)
+
+
+static func _bullet_tracer(im: Image, x0: int, y0: int, x1: int, y1: int, u0: float, u1: float, head_c: Color, tail_c: Color) -> void:
+	# Short streak on [u0, u1], capped at 14px (2px white-hot head + 12px warm tail).
+	var hx := lerpf(float(x0), float(x1), u1)
+	var hy := lerpf(float(y0), float(y1), u1)
+	var tx := lerpf(float(x0), float(x1), u0)
+	var ty := lerpf(float(y0), float(y1), u0)
+	var dx := hx - tx
+	var dy := hy - ty
+	var length := sqrt(dx * dx + dy * dy)
+	if length > 14.0:
+		var scale := 14.0 / length
+		tx = hx - dx * scale
+		ty = hy - dy * scale
+		dx *= scale
+		dy *= scale
+		length = 14.0
+	if length < 0.5:
+		_plot(im, roundi(hx), roundi(hy), head_c)
+		return
+	_line(im, roundi(tx), roundi(ty), roundi(hx), roundi(hy), tail_c)
+	var ux := dx / length
+	var uy := dy / length
+	_plot(im, roundi(hx), roundi(hy), head_c)
+	_plot(im, roundi(hx - ux), roundi(hy - uy), head_c)
+
+
+static func _muzzle_flash(im: Image, rect: Rect2i, local: int, dir: int, ev: Dictionary) -> void:
+	var mx := rect.position.x + int(rect.size.x / 2)
+	var my := rect.position.y + int(rect.size.y / 2)
+	var core := Color8(255, 252, 220, 255)
+	var gold := Color8(255, 214, 64, 255)
+	var orange := Color8(255, 120, 32, 255)
+	var tail := Color8(255, 176, 48, 255)
+
+	# Directional pixel star: 3x3 core, tapered spike, ±35° prongs, a few sparks.
+	var spike := 10 if local <= 0 else (8 if local == 1 else 6)
+	var along := 4 if local <= 0 else 3
+	var rise := 3 if local <= 0 else 2
+	for i in range(1, spike + 1):
+		var px := mx + dir * i
+		_plot(im, px, my, gold)
+		if i <= int(spike / 2):
+			_plot(im, px, my - 1, gold)
+	_line(im, mx + dir, my, mx + dir * along, my - rise, orange)
+	_line(im, mx + dir, my, mx + dir * along, my + rise, orange)
+	_plot(im, mx + dir * (spike + 2), my - 2, core)
+	_plot(im, mx + dir * (spike + 1), my + 3, orange)
+	if local <= 1:
+		_plot(im, mx + dir * (along + 3), my + 1, gold)
+	_rect(im, mx - 1, my - 1, 3, 3, core)
+
+	var tx := mx + dir * 96
+	var ty := my
+	var tp = ev.get("target_pt", null)
+	if tp is Array and tp.size() >= 2:
+		tx = int(tp[0])
+		ty = int(tp[1])
+	var progress := float(clampi(local, 0, 2))
+	var u0 := progress / 3.0
+	var u1 := minf(1.0, u0 + 0.28)
+	_bullet_tracer(im, mx, my, tx, ty, u0, u1, core, tail)
+
+
+static func _shell_eject(im: Image, rect: Rect2i, local: int, dir: int) -> void:
+	var sx := rect.position.x + rect.size.x / 2
+	var sy := rect.position.y + rect.size.y / 2
+	var ground_y := rect.position.y + rect.size.y
+	var brass := Color8(242, 198, 74, 255)
+	var glint := Color8(255, 244, 190, 255)
+	var dark := Color8(18, 17, 22, 255)
+	for i in range(2):
+		var t := float(maxi(0, local - i * 2))
+		var x := sx - dir * roundi(t * 2.2 + float(i * 4))
+		var arc := -roundi(t * 2.8 - 0.35 * t * t)
+		var y := sy + arc
+		if y > ground_y:
+			y = ground_y - mini(4, maxi(0, (y - ground_y) / 2))
+		_plot(im, x, y - 1, dark)
+		_plot(im, x, y, glint if (local + i) % 2 == 0 else brass)
+		_plot(im, x + 1, y, brass)
+
+
+static func _hit_sparks(im: Image, rect: Rect2i, local: int, dir: int) -> void:
+	var cx := rect.position.x + rect.size.x / 2
+	var cy := rect.position.y + rect.size.y / 2
+	var white := Color8(255, 248, 210, 255)
+	var orange := Color8(243, 143, 48, 255)
+	var red := Color8(189, 62, 34, 255)
+	if local <= 1:
+		_line(im, cx - 5, cy - 5, cx + 5, cy + 5, white)
+		_line(im, cx - 5, cy + 5, cx + 5, cy - 5, white)
+		_rect(im, cx - 2, cy - 2, 5, 5, white)
+	for i in range(12):
+		var h := _mix(i * 97 + 31)
+		var vx := float((h % 7) - 3) + float(dir) * 2.4
+		var vy := float(((h >> 4) % 7) - 4)
+		var t := float(local + 1)
+		var px := cx + roundi(vx * t * 1.5)
+		var py := cy + roundi(vy * t * 1.3 + 0.28 * t * t)
+		var c := white if local < 2 else (orange if i % 2 == 0 else red)
+		_rect(im, px, py, 2, 2, c)
+
+
+static func _parry_sparks(im: Image, rect: Rect2i, local: int, dir: int) -> void:
+	var cx := rect.position.x + rect.size.x / 2
+	var cy := rect.position.y + rect.size.y / 2
+	var white := Color8(255, 248, 210, 255)
+	var gold := Color8(242, 210, 74, 255)
+	var core := Color8(255, 252, 220, 255)
+	var arm := 8 if local <= 0 else (6 if local < 3 else 4)
+	_line(im, cx - arm, cy, cx + arm, cy, white)
+	_line(im, cx, cy - arm, cx, cy + arm, white)
+	_line(im, cx - arm + 2, cy - arm + 2, cx + arm - 2, cy + arm - 2, gold)
+	_line(im, cx - arm + 2, cy + arm - 2, cx + arm - 2, cy - arm + 2, gold)
+	_rect(im, cx - 1, cy - 1, 3, 3, core)
+	for i in range(10):
+		var h := _mix(i * 83 + local * 17 + 9)
+		var vx := float((h % 9) - 4)
+		var vy := float(((h >> 4) % 9) - 4)
+		if absi(roundi(vx)) + absi(roundi(vy)) < 2:
+			vx += float(dir) * 2.0
+		var t := float(local + 1)
+		var px := cx + roundi(vx * t * 1.7)
+		var py := cy + roundi(vy * t * 1.7)
+		var c := white if i % 2 == 0 else gold
+		_plot(im, px, py, c)
+		if local < 3:
+			_plot(im, px + dir, py, core)
+
+
+static func _wall_ricochet(im: Image, rect: Rect2i, local: int, dir: int) -> void:
+	var cx := rect.position.x + rect.size.x / 2
+	var cy := rect.position.y + rect.size.y / 2
+	var white := Color8(255, 248, 210, 255)
+	var orange := Color8(242, 140, 48, 255)
+	var gold := Color8(242, 210, 74, 255)
+	for i in range(7):
+		var h := _mix(i * 59 + 11)
+		var length := 4 + (h % 4)
+		var rise := 2 + ((h >> 3) % 4)
+		var x0 := cx + (h % 3) - 1
+		var y0 := cy + ((h >> 2) % 3) - 1
+		var x1 := x0 - dir * (length + local)
+		var y1 := y0 - rise - local
+		_line(im, x0, y0, x1, y1, orange if i % 2 else gold)
+		_plot(im, x1, y1, white)
+		if local < 2:
+			_plot(im, x1 - dir, y1 - 1, white)
+	if local <= 1:
+		_rect(im, cx - 1, cy - 1, 2, 2, white)
+
+
+static func _armor_chips(im: Image, rect: Rect2i, local: int, dir: int) -> void:
+	var cx := rect.position.x + rect.size.x / 2
+	var cy := rect.position.y + rect.size.y / 2
+	var metal := Color8(208, 213, 222, 255)
+	var dust := Color8(200, 170, 120, 255)
+	var dark := Color8(58, 53, 68, 255)
+	var spark := Color8(242, 210, 74, 255)
+	for i in range(9):
+		var h := _mix(i * 131 + 7)
+		var vx := float((h % 9) - 4) + float(dir) * 1.4
+		var vy := -float(2 + ((h >> 4) % 4))
+		var t := float(local + 1)
+		var px := cx + roundi(vx * t * 1.6)
+		var py := cy + roundi(vy * t + 0.42 * t * t)
+		var chip := metal if i % 3 == 0 else (dust if i % 3 == 1 else dark)
+		if local == 0 and i % 4 == 0:
+			chip = spark
+		_rect(im, px, py, 2 if i % 2 == 0 else 1, 1, chip)
+		_plot(im, px, py - 1, metal if local < 2 else dust)
+
+
+static func _explosion(im: Image, rect: Rect2i, local: int, length: int, sheet: Image) -> void:
+	var cx := rect.position.x + rect.size.x / 2
+	var cy := rect.position.y + rect.size.y / 2
+	if sheet != null and not sheet.is_empty():
+		var frame_count := maxi(1, sheet.get_width() / 64)
+		var idx := clampi(roundi(float(local) * float(frame_count) / float(maxi(1, length))), 0, frame_count - 1)
+		var cell := sheet.get_region(Rect2i(idx * 64, 0, 64, mini(64, sheet.get_height())))
+		im.blend_rect(cell, Rect2i(0, 0, cell.get_width(), cell.get_height()), Vector2i(cx - 32, cy - 32))
+	else:
+		# Detailed pixel fire/smoke puff fallback (no smooth circles!)
+		var white := Color8(255, 244, 184, 255)
+		var orange := Color8(224, 96, 40, 255)
+		var smoke := Color8(69, 71, 82, 255)
+		var r := 6 + local * 2 if local < 5 else maxi(4, 18 - local)
+		for i in range(16):
+			var h := _mix(i * 79 + local * 13)
+			var dx := (h % (r * 2 + 1)) - r
+			var dy := ((h >> 4) % (r * 2 + 1)) - r
+			_rect(im, cx + dx, cy + dy, 4, 4, white if local < 3 else (orange if local < 8 else smoke))
+
+	# Flying pixel debris chunks + scorch mark
+	var scorch_y := rect.position.y + rect.size.y - 2
+	_rect(im, cx - 14, scorch_y, 28, 3, Color8(20, 22, 28, 255))
+	for d in range(8):
+		var hd := _mix(d * 137 + 5)
+		var vx := float((hd % 9) - 4) * 1.4
+		var vy := -float(4 + ((hd >> 4) % 5))
+		var t := float(local + 1) * 0.55
+		var dx := cx + roundi(vx * t * 2.2)
+		var dy := mini(scorch_y, cy + roundi(vy * t * 2.0 + 1.8 * t * t))
+		_rect(im, dx, dy, 2, 2, Color8(251, 201, 82, 255) if local < 6 else Color8(89, 92, 104, 255))
+
+
+static func _slash_arc(im: Image, rect: Rect2i, local: int, dir: int) -> void:
+	var cx := rect.position.x + rect.size.x / 2
+	var cy := rect.position.y + rect.size.y / 2
+	var r := maxi(12, mini(rect.size.x, rect.size.y) / 2)
+	var white := Color8(238, 242, 245, 255)
+	var gold := Color8(250, 224, 164, 255)
+	var span := 1.45 - float(local) * 0.14
+	for i in range(22):
+		var a := -span + (2.0 * span) * (float(i) / 21.0)
+		var px := cx + dir * roundi(cos(a) * float(r))
+		var py := cy + roundi(sin(a) * float(r))
+		_rect(im, px, py, 2, 2, white if local < 2 else gold)
+		_plot(im, px - dir * 2, py, gold)
+
+
+static func _speed_lines(im: Image, cam: Dictionary, local: int, dir: int) -> void:
+	var cx := int(cam.get("x", 0))
+	var cy := int(cam.get("y", 0))
+	var cw := int(cam.get("w", 320))
+	var ch := int(cam.get("h", 180))
+	var c1 := Color8(238, 242, 245, 255)
+	var c2 := Color8(142, 163, 179, 255)
+	for i in range(12):
+		var h := _mix(i * 401 + local * 29)
+		var y := cy + 6 + (h % maxi(8, ch - 12))
+		var len_px := 18 + (h >> 5) % 28
+		var x0 := cx + ((h >> 9) % maxi(10, cw - len_px))
+		_line(im, x0, y, x0 + dir * len_px, y, c1 if i % 3 == 0 else c2)

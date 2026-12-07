@@ -1,0 +1,155 @@
+{
+  "schema_version": 1,
+  "scene_id": "apoc_ruined_street",
+  "title": "末日废墟长街",
+  "template": "open_street",
+  "palette": "apocalypse",
+  "size": [
+    480,
+    320
+  ],
+  "lanes": {
+    "far": 268,
+    "mid": 282,
+    "near": 296
+  },
+  "walk_x": [
+    24,
+    456
+  ],
+  "layers": [
+    {
+      "file": "bg.png",
+      "z": "back"
+    }
+  ],
+  "parallax_layers": [
+    {
+      "file": "sky_far.png",
+      "factor": 0.15,
+      "y": 0
+    },
+    {
+      "file": "vista_far.png",
+      "factor": 0.35,
+      "y": 0
+    },
+    {
+      "file": "mid_main.png",
+      "factor": 0.72,
+      "y": 0
+    },
+    {
+      "file": "near_ground.png",
+      "factor": 1.0,
+      "y": 0
+    }
+  ],
+  "occluders": [
+    {
+      "id": "concrete_cover_column",
+      "file": "occ_cover_column.png",
+      "pos": [
+        332,
+        140
+      ],
+      "base_y": 308,
+      "size": [
+        44,
+        168
+      ]
+    }
+  ],
+  "states": {},
+  "ambient": [
+    {
+      "type": "effect",
+      "kind": "steam",
+      "rect": [
+        140,
+        224,
+        36,
+        26
+      ]
+    },
+    {
+      "type": "effect",
+      "kind": "dust_haze"
+    },
+    {
+      "type": "effect",
+      "kind": "embers"
+    }
+  ],
+  "wet_ground": false,
+  "shelter_rects": [
+    [
+      300,
+      118,
+      150,
+      52
+    ]
+  ],
+  "point_lights": [
+    {
+      "id": "wreck_fire",
+      "x": 156,
+      "y": 214,
+      "radius": 88,
+      "color": "#f38f30",
+      "intensity": 1.05
+    },
+    {
+      "id": "ember_barrel",
+      "x": 390,
+      "y": 228,
+      "radius": 64,
+      "color": "#e06028",
+      "intensity": 0.8
+    }
+  ],
+  "light": {
+    "shadow": "#0c0a0e66",
+    "actor_tint": "#d8c8b8",
+    "glow": "#fbc952"
+  },
+  "era": "post_apoc",
+  "world": "apocalypse",
+  "style_tier": "production_v2",
+  "allowed_roles": [
+    "scene"
+  ],
+  "iso_anchor": {
+    "map": "iso_wasteland_stronghold",
+    "iso_xy": [
+      355,
+      220
+    ],
+    "scene_xy": [
+      354,
+      282
+    ]
+  },
+  "landmarks": [
+    {
+      "id": "concrete_cover",
+      "x": 354,
+      "y": 296,
+      "iso_map": "iso_wasteland_stronghold",
+      "iso_xy": [
+        355,
+        260
+      ]
+    },
+    {
+      "id": "burned_block",
+      "x": 156,
+      "y": 268,
+      "iso_map": "iso_wasteland_stronghold",
+      "iso_xy": [
+        211,
+        320
+      ]
+    }
+  ]
+}

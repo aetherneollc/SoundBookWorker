@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "scene_id": "urban_konbini_night",
+  "title": "雨夜街角便利店",
+  "template": "street_storefront",
+  "palette": "night",
+  "size": [
+    480,
+    320
+  ],
+  "lanes": {
+    "far": 274,
+    "mid": 286,
+    "near": 298
+  },
+  "walk_x": [
+    24,
+    456
+  ],
+  "layers": [
+    {
+      "file": "bg.png",
+      "z": "back"
+    }
+  ],
+  "occluders": [],
+  "states": {},
+  "ambient": [
+    {
+      "type": "effect",
+      "kind": "window_glow",
+      "rect": [
+        66,
+        152,
+        188,
+        72
+      ]
+    }
+  ],
+  "light": {
+    "shadow": "#0a091766",
+    "actor_tint": "#c6c8ee",
+    "glow": "#ffdc7a"
+  }
+}

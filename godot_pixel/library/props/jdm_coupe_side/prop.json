@@ -1,0 +1,146 @@
+{
+  "schema_version": 1,
+  "prop_id": "jdm_coupe_side",
+  "title": "JDM轿跑侧视",
+  "role": "vehicle",
+  "era": "modern",
+  "world": "modern",
+  "style_tier": "production_v2",
+  "allowed_roles": [
+    "vehicle",
+    "prop"
+  ],
+  "deprecated": false,
+  "tags": [
+    "jdm",
+    "coupe",
+    "side",
+    "modern"
+  ],
+  "holdable": false,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "door_open": {
+      "row": 1,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "occupied": {
+      "row": 2,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "headlights_on": {
+      "row": 3,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  },
+  "cell": [
+    214,
+    60
+  ],
+  "foot": [
+    105,
+    56
+  ],
+  "shadow_w": 173,
+  "seat_space": "cell",
+  "seat": {
+    "x": 135,
+    "y": 38
+  },
+  "door_anchor": {
+    "x": 131,
+    "y": 56
+  },
+  "door_anchor_role": "feet_beside_driver_door",
+  "stand_point": {
+    "x": 131,
+    "y": 56,
+    "role": "feet_beside_driver_door"
+  },
+  "door_handle": {
+    "x": 116,
+    "y": 23,
+    "role": "hand_on_handle"
+  },
+  "landmarks": {
+    "space": "cell",
+    "origin": "top_left",
+    "y_axis": "down",
+    "model_id": "nissan_silvia_s15",
+    "rear_contact": [
+      51,
+      56
+    ],
+    "front_contact": [
+      159,
+      56
+    ],
+    "roof": [
+      105,
+      2
+    ],
+    "door_hinge": [
+      151,
+      16
+    ],
+    "door_handle": [
+      116,
+      23
+    ],
+    "sill": [
+      131,
+      43
+    ],
+    "door_frame_top": [
+      131,
+      10
+    ],
+    "seat_surface": [
+      135,
+      38
+    ],
+    "driver_eye": [
+      135,
+      11
+    ],
+    "steering_center": [
+      152,
+      25
+    ],
+    "stand_point": [
+      131,
+      56
+    ]
+  },
+  "realism": {
+    "model_id": "nissan_silvia_s15",
+    "source": "Nissan Silvia S15 1999 宣传尺寸；胎径按 205/55R16",
+    "person_id": "apoc_survivor",
+    "person_height_m": 1.75,
+    "person_height_px": 75,
+    "px_per_m": 42.857142857142854,
+    "length_m": 4.445,
+    "width_m": 1.695,
+    "height_m": 1.285,
+    "wheelbase_m": 2.525,
+    "tire_diameter_m": 0.6319,
+    "front_overhang_m": 0.905,
+    "rear_overhang_m": 1.015,
+    "length_px": 191,
+    "height_px": 55,
+    "wheelbase_px": 108,
+    "tire_diameter_px": 27,
+    "tire_note": "205/55R16 外径 0.2255+0.4064=0.6319 m"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "origin": "parallax_layered",
+  "provider": "godot_pixel",
+  "model": "gen_parallax_scene",
+  "prompt": "\u660e\u672b\u6c5f\u5357\u96e8\u5df7 ming",
+  "seed": 1644,
+  "cost_usd": 0.0,
+  "license": "CC0-1.0",
+  "author": "soundbook_pipeline",
+  "source_url": "local://gen_parallax_scene",
+  "input_hash": "775c445b2dde1e47",
+  "created_at": "2026-12-04T00:00:00Z"
+}

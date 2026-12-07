@@ -1,0 +1,23 @@
+{
+  "origin": "authored",
+  "provider": "godot_pixel",
+  "model": "gen_cinematic_characters",
+  "prompt": "lean late-Ming garrison soldier, silver brigandine lamellar, red sash and waist skirt, conical iron helmet with a short red tuft, dark boots, 6-head adult",
+  "seed": 7016,
+  "cost_usd": 0.0,
+  "license": "CC0-1.0",
+  "author": "soundbook_pipeline",
+  "source_url": "local://gen_cinematic_characters",
+  "input_hash": "5d27e1555b7a2826",
+  "created_at": "2026-12-07T00:00:00Z",
+  "era": "ming_1644",
+  "world": "ming",
+  "style_tier": "production_v2",
+  "head_body_ratio": 6.333,
+  "body_height_px": 76,
+  "head_height_px": 12,
+  "variants": {
+    "ming_saber": "variants/ming_saber.png",
+    "matchlock_gun": "variants/matchlock_gun.png"
+  }
+}

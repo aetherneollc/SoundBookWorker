@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prop_id": "ming_saber",
+  "role": "weapon",
+  "cell": [
+    36,
+    20
+  ],
+  "foot": [
+    7,
+    12
+  ],
+  "holdable": true,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "swing": {
+      "row": 1,
+      "frames": 2,
+      "fps": 12,
+      "loop": false
+    }
+  }
+}

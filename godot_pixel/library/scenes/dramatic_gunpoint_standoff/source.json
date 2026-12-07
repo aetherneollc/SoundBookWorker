@@ -1,0 +1,13 @@
+{
+  "origin": "dramatic_tableau_plate",
+  "provider": "siliconflow",
+  "model": "Kolors",
+  "prompt": "dramatic_gunpoint_standoff",
+  "seed": 9305,
+  "cost_usd": 0.0,
+  "license": "generated",
+  "author": "soundbook_pipeline",
+  "source_url": "provider://siliconflow",
+  "input_hash": "33b25f6725dcf8ca",
+  "created_at": "2026-12-06T00:00:00Z"
+}

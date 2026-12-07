@@ -22,11 +22,13 @@ from PIL import Image
 
 
 ENDPOINT = "https://api.siliconflow.cn/v1/images/generations"
+FLUX_MODEL = "black-forest-labs/FLUX.1-schnell"
 KOLORS_MODEL = "Kwai-Kolors/Kolors"
 PROVIDER = "siliconflow"
 # Kolors is listed as free on the SiliconFlow price page (checked 2026-12-02): 2 images/minute, 400/day.
 KOLORS_COST_USD = 0.0
 KOLORS_SIZES = {(1024, 1024), (960, 1280), (768, 1024), (720, 1440), (720, 1280)}
+FLUX_SIZES = {(1024, 1024), (1024, 576), (576, 1024), (960, 1280), (768, 1024)}
 
 PIPELINE = Path(__file__).resolve().parent.parent
 REPO = PIPELINE.parent.parent
@@ -44,7 +46,8 @@ USER_AGENT = "soundbook-pixel-scene/1.0"
 
 # Monotonic time before which a key should not be used again; process-local.
 _cooldown: dict[str, float] = {}
-_dead: set[str] = set()
+_dead: set[tuple[str, str]] = set()
+_flux_disabled: bool = False
 
 
 class SiliconFlowError(RuntimeError):
@@ -100,11 +103,11 @@ def request_hash(payload: dict) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _pick_key(keys: list[str]) -> tuple[str, float]:
+def _pick_key(keys: list[str], model: str = "") -> tuple[str, float]:
     """Return the usable key that is ready soonest and how long to wait for it."""
-    alive = [key for key in keys if key not in _dead]
+    alive = [key for key in keys if (model, key) not in _dead and ("", key) not in _dead]
     if not alive:
-        raise SiliconFlowError("every SiliconFlow key was rejected (401/403)")
+        raise SiliconFlowError(f"every SiliconFlow key was rejected (401/403) for {model or 'api'}")
     now = time.monotonic()
     key = min(alive, key=lambda item: _cooldown.get(item, 0.0))
     return key, max(0.0, _cooldown.get(key, 0.0) - now)
@@ -136,9 +139,10 @@ def _download(url: str) -> bytes:
 
 def _generate(payload: dict, keys: list[str], sleep=time.sleep) -> tuple[bytes, dict]:
     """Call the API with key rotation, 429 cooldown and exponential backoff on transient errors."""
+    model = str(payload.get("model", ""))
     last = "no attempt made"
     for attempt in range(MAX_ATTEMPTS):
-        key, wait = _pick_key(keys)
+        key, wait = _pick_key(keys, model)
         if wait > 0:
             sleep(wait)
         try:
@@ -156,7 +160,7 @@ def _generate(payload: dict, keys: list[str], sleep=time.sleep) -> tuple[bytes, 
             if error.code == 429:
                 _cooldown[key] = time.monotonic() + RATE_LIMIT_COOLDOWN
             elif error.code in (401, 403):
-                _dead.add(key)
+                _dead.add((model, key))
             elif error.code in (400, 404, 413, 422):
                 raise SiliconFlowError(last) from None
             else:
@@ -218,6 +222,56 @@ def kolors(prompt, *, negative="", size=(1024, 1024), seed=None, steps=20, guida
     out.with_suffix(out.suffix + ".json").write_text(
         json.dumps(sidecar, ensure_ascii=False, indent=2), encoding="utf-8")
     return out
+
+
+def flux_or_kolors(prompt, *, negative="", size=(1024, 1024), seed=None, out) -> Path:
+    """Try FLUX.1-schnell (supports 1024x576 16:9 realistic renders), falling back to Kolors on any API error."""
+    global _flux_disabled
+    width, height = (int(part) for part in size)
+    if (width, height) not in FLUX_SIZES:
+        width, height = (1024, 576) if width > height else (1024, 1024)
+    if seed is None:
+        seed = random.SystemRandom().randrange(1, 2_000_000_000)
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "model": FLUX_MODEL,
+        "prompt": str(prompt),
+        "image_size": f"{width}x{height}",
+        "batch_size": 1,
+        "seed": int(seed),
+        "num_inference_steps": 4,
+    }
+    digest = request_hash(payload)
+    cached = CACHE_DIR / f"{digest}.png"
+    hit = cached.is_file()
+    try:
+        if _flux_disabled and not hit:
+            raise SiliconFlowError("FLUX.1-schnell disabled for current keys")
+        if not hit:
+            keys = load_keys()
+            if not keys:
+                raise SiliconFlowError("no SiliconFlow key")
+            data, _ = _generate(payload, keys)
+            image = Image.open(io.BytesIO(data))
+            image.load()
+            CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            partial = cached.with_suffix(".part")
+            image.convert("RGB").save(partial, format="PNG")
+            os.replace(partial, cached)
+        with Image.open(cached) as image:
+            image.convert("RGB").save(out, format="PNG")
+        out.with_suffix(out.suffix + ".json").write_text(json.dumps({
+            "provider": PROVIDER, "model": FLUX_MODEL, "size": [width, height],
+            "seed": payload["seed"], "input_hash": digest, "cost_usd": 0.0, "cached": hit,
+        }, ensure_ascii=False, indent=2), encoding="utf-8")
+        return out
+    except Exception as exc:
+        if "401/403" in str(exc):
+            _flux_disabled = True
+        print(f"[warn] FLUX.1-schnell unavailable ({exc}); falling back to Kolors")
+        k_size = (1024, 1024) if (width, height) not in KOLORS_SIZES else (width, height)
+        return kolors(prompt, negative=negative, size=k_size, seed=seed, out=out)
 
 
 def read_sidecar(out) -> dict:

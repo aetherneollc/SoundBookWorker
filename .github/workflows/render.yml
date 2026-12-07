@@ -432,6 +432,20 @@ jobs:
           if [ "$orientation" = 'portrait' ]; then screen='1920x2160x24'; fi
           xvfb-run -a -s "-screen 0 $screen" python godot_pixel/render_pixel_story.py \
             pixel_stage.json output.mp4 --aspect "$orientation" --godot "$godot" --qc qc.json
+      - name: Offline QC Godot Pixel
+        if: ${{ steps.renderer.outputs.mode == 'godot_pixel' }}
+        run: |
+          python - <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "godot_pixel")
+          from qc.auto_qc import strict_offline_qc
+          report = strict_offline_qc(Path(".").resolve(), Path("qc.json"))
+          print(json.dumps(report, ensure_ascii=False, indent=2))
+          if not report.get("ok"):
+              raise SystemExit("strict offline QC failed: " + "; ".join(report.get("issues") or []))
+          PY
       - name: Install Remotion
         if: ${{ steps.renderer.outputs.mode == 'remotion' }}
         run: npm ci

@@ -66,7 +66,14 @@
           "closed",
           "open"
         ]
-      }
+      },
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
     },
     {
       "scene_id": "apartment_room_night",
@@ -123,7 +130,64 @@
           "on",
           "off"
         ]
-      }
+      },
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
+    },
+    {
+      "scene_id": "apoc_highway_outpost",
+      "title": "末日高架哨站",
+      "template": "waterfront_road",
+      "time_of_day": "",
+      "tags": [],
+      "lanes": {
+        "far": 274,
+        "mid": 286,
+        "near": 298
+      },
+      "walk_x": [
+        24,
+        456
+      ],
+      "anchors": {},
+      "states": {},
+      "era": "post_apoc",
+      "world": "apocalypse",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
+    },
+    {
+      "scene_id": "apoc_ruined_street",
+      "title": "末日废墟长街",
+      "template": "open_street",
+      "time_of_day": "",
+      "tags": [],
+      "lanes": {
+        "far": 268,
+        "mid": 282,
+        "near": 296
+      },
+      "walk_x": [
+        24,
+        456
+      ],
+      "anchors": {},
+      "states": {},
+      "era": "post_apoc",
+      "world": "apocalypse",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
     },
     {
       "scene_id": "cafe_interior",
@@ -176,7 +240,14 @@
           "closed",
           "open"
         ]
-      }
+      },
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
     },
     {
       "scene_id": "classroom_day",
@@ -229,7 +300,14 @@
           "closed",
           "open"
         ]
-      }
+      },
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
     },
     {
       "scene_id": "corridor_office",
@@ -286,7 +364,139 @@
           "normal",
           "alert"
         ]
-      }
+      },
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
+    },
+    {
+      "scene_id": "desert_grand_highway",
+      "title": "荒漠大峡谷公路",
+      "template": "waterfront_road",
+      "time_of_day": "",
+      "tags": [],
+      "lanes": {
+        "far": 226,
+        "mid": 266,
+        "near": 298
+      },
+      "walk_x": [
+        24,
+        616
+      ],
+      "anchors": {},
+      "states": {},
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
+    },
+    {
+      "scene_id": "dramatic_firelight_hands",
+      "title": "暗夜炉火 · 整备特写",
+      "template": "room_interior",
+      "time_of_day": "",
+      "tags": [],
+      "lanes": {
+        "far": 220,
+        "mid": 266,
+        "near": 298
+      },
+      "walk_x": [
+        24,
+        296
+      ],
+      "anchors": {},
+      "states": {},
+      "era": "post_apoc",
+      "world": "apocalypse",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
+    },
+    {
+      "scene_id": "dramatic_gunpoint_standoff",
+      "title": "对峙 · 枪口之下",
+      "template": "open_street",
+      "time_of_day": "",
+      "tags": [],
+      "lanes": {
+        "far": 220,
+        "mid": 266,
+        "near": 298
+      },
+      "walk_x": [
+        24,
+        296
+      ],
+      "anchors": {},
+      "states": {},
+      "era": "post_apoc",
+      "world": "apocalypse",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
+    },
+    {
+      "scene_id": "iso_ming_walled_city",
+      "title": "俯瞰 · 南明筑城全景",
+      "template": "waterfront_road",
+      "time_of_day": "",
+      "tags": [],
+      "lanes": {
+        "far": 120,
+        "mid": 200,
+        "near": 290
+      },
+      "walk_x": [
+        24,
+        616
+      ],
+      "anchors": {},
+      "states": {},
+      "era": "ming_1644",
+      "world": "ming",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
+    },
+    {
+      "scene_id": "iso_wasteland_stronghold",
+      "title": "俯瞰 · 废土要塞全景",
+      "template": "open_street",
+      "time_of_day": "",
+      "tags": [],
+      "lanes": {
+        "far": 120,
+        "mid": 200,
+        "near": 290
+      },
+      "walk_x": [
+        24,
+        616
+      ],
+      "anchors": {},
+      "states": {},
+      "era": "post_apoc",
+      "world": "apocalypse",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
     },
     {
       "scene_id": "konbini_dusk",
@@ -344,7 +554,14 @@
           "closed",
           "open"
         ]
-      }
+      },
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
     },
     {
       "scene_id": "konbini_night",
@@ -402,7 +619,114 @@
           "closed",
           "open"
         ]
-      }
+      },
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
+    },
+    {
+      "scene_id": "ming_city_wall_rain",
+      "title": "南明雨夜城楼",
+      "template": "open_street",
+      "time_of_day": "",
+      "tags": [],
+      "lanes": {
+        "far": 276,
+        "mid": 286,
+        "near": 298
+      },
+      "walk_x": [
+        24,
+        456
+      ],
+      "anchors": {},
+      "states": {},
+      "era": "ming_1644",
+      "world": "ming",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
+    },
+    {
+      "scene_id": "ming_river_dock",
+      "title": "南明寒江古渡",
+      "template": "waterfront_road",
+      "time_of_day": "",
+      "tags": [],
+      "lanes": {
+        "far": 276,
+        "mid": 286,
+        "near": 298
+      },
+      "walk_x": [
+        24,
+        456
+      ],
+      "anchors": {},
+      "states": {},
+      "era": "ming_1644",
+      "world": "ming",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
+    },
+    {
+      "scene_id": "ming_street_night",
+      "title": "明末江南雨巷",
+      "template": "street_storefront",
+      "time_of_day": "",
+      "tags": [],
+      "lanes": {
+        "far": 268,
+        "mid": 282,
+        "near": 296
+      },
+      "walk_x": [
+        24,
+        456
+      ],
+      "anchors": {},
+      "states": {},
+      "era": "ming_1644",
+      "world": "ming",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
+    },
+    {
+      "scene_id": "mountain_pass_vista",
+      "title": "暮色盘山公路",
+      "template": "waterfront_road",
+      "time_of_day": "",
+      "tags": [],
+      "lanes": {
+        "far": 228,
+        "mid": 266,
+        "near": 298
+      },
+      "walk_x": [
+        24,
+        616
+      ],
+      "anchors": {},
+      "states": {},
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
     },
     {
       "scene_id": "office_night",
@@ -459,7 +783,14 @@
           "on",
           "off"
         ]
-      }
+      },
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
     },
     {
       "scene_id": "office_open_day",
@@ -512,7 +843,14 @@
           "on",
           "off"
         ]
-      }
+      },
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
     },
     {
       "scene_id": "seaside_road_day",
@@ -560,7 +898,14 @@
           "desc": "堤岸步道右侧"
         }
       },
-      "states": {}
+      "states": {},
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
     },
     {
       "scene_id": "snow_street",
@@ -608,7 +953,14 @@
           "desc": "右侧人行道"
         }
       },
-      "states": {}
+      "states": {},
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
     },
     {
       "scene_id": "street_shops_day",
@@ -666,10 +1018,171 @@
           "closed",
           "open"
         ]
-      }
+      },
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
+    },
+    {
+      "scene_id": "urban_konbini_night",
+      "title": "雨夜街角便利店",
+      "template": "street_storefront",
+      "time_of_day": "",
+      "tags": [],
+      "lanes": {
+        "far": 274,
+        "mid": 286,
+        "near": 298
+      },
+      "walk_x": [
+        24,
+        456
+      ],
+      "anchors": {},
+      "states": {},
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
+    },
+    {
+      "scene_id": "urban_snow_highway",
+      "title": "雪岭盘山道",
+      "template": "waterfront_road",
+      "time_of_day": "",
+      "tags": [],
+      "lanes": {
+        "far": 228,
+        "mid": 246,
+        "near": 266
+      },
+      "walk_x": [
+        24,
+        296
+      ],
+      "anchors": {},
+      "states": {},
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
     }
   ],
   "characters": [
+    {
+      "char_id": "apoc_raider",
+      "name": "废土掠夺者",
+      "tags": [
+        "废土",
+        "掠夺者"
+      ],
+      "actions": [
+        "idle",
+        "walk",
+        "run",
+        "reach",
+        "use",
+        "react",
+        "sit",
+        "aim",
+        "shoot",
+        "aim_rifle",
+        "shoot_rifle",
+        "slash",
+        "hit",
+        "die",
+        "ride",
+        "alert_idle",
+        "look_around",
+        "turn_side",
+        "walk_start",
+        "walk_stop",
+        "run_stop",
+        "crouch_cover",
+        "talk",
+        "gesture_point",
+        "pickup_low",
+        "door_open",
+        "car_enter",
+        "car_exit",
+        "draw_weapon",
+        "reload",
+        "probe_step",
+        "parry",
+        "dodge_back",
+        "slash_heavy",
+        "stagger"
+      ],
+      "era": "post_apoc",
+      "world": "apocalypse",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "cast"
+      ],
+      "deprecated": false
+    },
+    {
+      "char_id": "apoc_survivor",
+      "name": "废土幸存者",
+      "tags": [
+        "废土",
+        "幸存者"
+      ],
+      "actions": [
+        "idle",
+        "walk",
+        "run",
+        "reach",
+        "use",
+        "react",
+        "sit",
+        "aim",
+        "shoot",
+        "aim_rifle",
+        "shoot_rifle",
+        "slash",
+        "hit",
+        "die",
+        "ride",
+        "alert_idle",
+        "look_around",
+        "turn_side",
+        "walk_start",
+        "walk_stop",
+        "run_stop",
+        "crouch_cover",
+        "talk",
+        "gesture_point",
+        "pickup_low",
+        "door_open",
+        "car_enter",
+        "car_exit",
+        "draw_weapon",
+        "reload",
+        "probe_step",
+        "parry",
+        "dodge_back",
+        "slash_heavy",
+        "stagger"
+      ],
+      "era": "post_apoc",
+      "world": "apocalypse",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "cast"
+      ],
+      "deprecated": false
+    },
     {
       "char_id": "lin_raincoat",
       "name": "林满",
@@ -687,7 +1200,257 @@
         "sit",
         "talk",
         "sad"
-      ]
+      ],
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "cast"
+      ],
+      "deprecated": false
+    },
+    {
+      "char_id": "lin_raincoat_adult",
+      "name": "Lin (adult proportion)",
+      "tags": [
+        "女",
+        "青年",
+        "大衣",
+        "adult proportions"
+      ],
+      "actions": [
+        "idle",
+        "walk",
+        "reach",
+        "use",
+        "react",
+        "sit",
+        "talk",
+        "sad"
+      ],
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "cast"
+      ],
+      "deprecated": false
+    },
+    {
+      "char_id": "ming_raider",
+      "name": "",
+      "tags": [],
+      "actions": [
+        "idle",
+        "walk",
+        "run",
+        "reach",
+        "use",
+        "react",
+        "sit",
+        "aim",
+        "shoot",
+        "aim_rifle",
+        "shoot_rifle",
+        "slash",
+        "hit",
+        "die",
+        "ride"
+      ],
+      "era": "ming_1644",
+      "world": "ming",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "cast"
+      ],
+      "deprecated": false
+    },
+    {
+      "char_id": "ming_soldier",
+      "name": "明末边军",
+      "tags": [
+        "明",
+        "边军",
+        "棉甲"
+      ],
+      "actions": [
+        "idle",
+        "walk",
+        "run",
+        "reach",
+        "use",
+        "react",
+        "sit",
+        "aim",
+        "shoot",
+        "aim_rifle",
+        "shoot_rifle",
+        "slash",
+        "hit",
+        "die",
+        "ride",
+        "alert_idle",
+        "look_around",
+        "turn_side",
+        "walk_start",
+        "walk_stop",
+        "run_stop",
+        "crouch_cover",
+        "talk",
+        "gesture_point",
+        "pickup_low",
+        "door_open",
+        "car_enter",
+        "car_exit",
+        "draw_weapon",
+        "reload",
+        "probe_step",
+        "parry",
+        "dodge_back",
+        "slash_heavy",
+        "stagger"
+      ],
+      "era": "ming_1644",
+      "world": "ming",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "cast"
+      ],
+      "deprecated": false
+    },
+    {
+      "char_id": "moto_rider",
+      "name": "机车骑手",
+      "tags": [
+        "机车",
+        "骑手"
+      ],
+      "actions": [
+        "idle",
+        "walk",
+        "run",
+        "reach",
+        "use",
+        "react",
+        "sit",
+        "aim",
+        "shoot",
+        "aim_rifle",
+        "shoot_rifle",
+        "slash",
+        "hit",
+        "die",
+        "ride",
+        "alert_idle",
+        "look_around",
+        "turn_side",
+        "walk_start",
+        "walk_stop",
+        "run_stop",
+        "crouch_cover",
+        "talk",
+        "gesture_point",
+        "pickup_low",
+        "door_open",
+        "car_enter",
+        "car_exit",
+        "draw_weapon",
+        "reload",
+        "probe_step",
+        "parry",
+        "dodge_back",
+        "slash_heavy",
+        "stagger"
+      ],
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "cast"
+      ],
+      "deprecated": false
+    },
+    {
+      "char_id": "qing_bannerman",
+      "name": "清初八旗甲兵（镶黄旗）",
+      "tags": [
+        "清",
+        "镶黄旗",
+        "甲兵"
+      ],
+      "actions": [
+        "idle",
+        "walk",
+        "run",
+        "reach",
+        "use",
+        "react",
+        "sit",
+        "aim",
+        "shoot",
+        "aim_rifle",
+        "shoot_rifle",
+        "slash",
+        "hit",
+        "die",
+        "ride",
+        "alert_idle",
+        "look_around",
+        "turn_side",
+        "walk_start",
+        "walk_stop",
+        "run_stop",
+        "crouch_cover",
+        "talk",
+        "gesture_point",
+        "pickup_low",
+        "door_open",
+        "car_enter",
+        "car_exit",
+        "draw_weapon",
+        "reload",
+        "probe_step",
+        "parry",
+        "dodge_back",
+        "slash_heavy",
+        "stagger"
+      ],
+      "era": "ming_1644",
+      "world": "ming",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "cast"
+      ],
+      "deprecated": false
+    },
+    {
+      "char_id": "raincoat_biker",
+      "name": "",
+      "tags": [],
+      "actions": [
+        "idle",
+        "walk",
+        "run",
+        "reach",
+        "use",
+        "react",
+        "sit",
+        "aim",
+        "shoot",
+        "aim_rifle",
+        "shoot_rifle",
+        "slash",
+        "hit",
+        "die",
+        "ride"
+      ],
+      "era": "post_apoc",
+      "world": "apocalypse",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "cast"
+      ],
+      "deprecated": false
     }
   ],
   "props": [
@@ -702,7 +1465,33 @@
       "states": [
         "default"
       ],
-      "holdable": true
+      "holdable": true,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop",
+        "held"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "assault_rifle",
+      "title": "",
+      "tags": [],
+      "states": [
+        "default",
+        "fire"
+      ],
+      "holdable": true,
+      "era": "post_apoc",
+      "world": "apocalypse",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "weapon",
+        "held"
+      ],
+      "deprecated": false
     },
     {
       "prop_id": "bouquet",
@@ -714,7 +1503,15 @@
       "states": [
         "default"
       ],
-      "holdable": true
+      "holdable": true,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop",
+        "held"
+      ],
+      "deprecated": false
     },
     {
       "prop_id": "briefcase",
@@ -726,7 +1523,15 @@
       "states": [
         "default"
       ],
-      "holdable": true
+      "holdable": true,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop",
+        "held"
+      ],
+      "deprecated": false
     },
     {
       "prop_id": "cardboard_box",
@@ -740,7 +1545,15 @@
         "default",
         "open"
       ],
-      "holdable": true
+      "holdable": true,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop",
+        "held"
+      ],
+      "deprecated": false
     },
     {
       "prop_id": "cat",
@@ -754,7 +1567,14 @@
         "default",
         "walk"
       ],
-      "holdable": false
+      "holdable": false,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop"
+      ],
+      "deprecated": false
     },
     {
       "prop_id": "coffee_cup",
@@ -766,7 +1586,15 @@
       "states": [
         "default"
       ],
-      "holdable": true
+      "holdable": true,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop",
+        "held"
+      ],
+      "deprecated": false
     },
     {
       "prop_id": "convenience_bag",
@@ -778,7 +1606,15 @@
       "states": [
         "default"
       ],
-      "holdable": true
+      "holdable": true,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop",
+        "held"
+      ],
+      "deprecated": false
     },
     {
       "prop_id": "delivery_box",
@@ -790,7 +1626,15 @@
       "states": [
         "default"
       ],
-      "holdable": true
+      "holdable": true,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop",
+        "held"
+      ],
+      "deprecated": false
     },
     {
       "prop_id": "document_folder",
@@ -802,7 +1646,15 @@
       "states": [
         "default"
       ],
-      "holdable": true
+      "holdable": true,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop",
+        "held"
+      ],
+      "deprecated": false
     },
     {
       "prop_id": "envelope",
@@ -815,7 +1667,51 @@
       "states": [
         "default"
       ],
-      "holdable": true
+      "holdable": true,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop",
+        "held"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "explosion_pack",
+      "title": "",
+      "tags": [],
+      "states": [
+        "default"
+      ],
+      "holdable": false,
+      "era": "universal",
+      "world": "universal",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "effect"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "explosive_barrel",
+      "title": "",
+      "tags": [],
+      "states": [
+        "default",
+        "damaged",
+        "wrecked"
+      ],
+      "holdable": false,
+      "era": "post_apoc",
+      "world": "apocalypse",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "cover",
+        "obstacle",
+        "destructible"
+      ],
+      "deprecated": false
     },
     {
       "prop_id": "flashlight",
@@ -828,7 +1724,106 @@
         "off",
         "on"
       ],
-      "holdable": true
+      "holdable": true,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop",
+        "held"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "fpv_hands_rifle",
+      "title": "",
+      "tags": [],
+      "states": [
+        "default"
+      ],
+      "holdable": false,
+      "era": "post_apoc",
+      "world": "apocalypse",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "overlay",
+        "weapon"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "hands_reload_anim",
+      "title": "",
+      "tags": [],
+      "states": [
+        "default"
+      ],
+      "holdable": false,
+      "era": "post_apoc",
+      "world": "apocalypse",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "overlay"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "hearth_fire",
+      "title": "",
+      "tags": [],
+      "states": [
+        "default"
+      ],
+      "holdable": false,
+      "era": "universal",
+      "world": "universal",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "light_source",
+        "effect"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "hero_portrait_front",
+      "title": "",
+      "tags": [],
+      "states": [
+        "default"
+      ],
+      "holdable": false,
+      "era": "universal",
+      "world": "universal",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "portrait"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "jdm_coupe_side",
+      "title": "JDM轿跑侧视",
+      "tags": [
+        "jdm",
+        "coupe",
+        "side",
+        "modern"
+      ],
+      "states": [
+        "default",
+        "door_open",
+        "occupied",
+        "headlights_on"
+      ],
+      "holdable": false,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "vehicle",
+        "prop"
+      ],
+      "deprecated": false
     },
     {
       "prop_id": "key_ring",
@@ -840,7 +1835,15 @@
       "states": [
         "default"
       ],
-      "holdable": true
+      "holdable": true,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop",
+        "held"
+      ],
+      "deprecated": false
     },
     {
       "prop_id": "laptop",
@@ -853,7 +1856,98 @@
         "closed",
         "open"
       ],
-      "holdable": false
+      "holdable": false,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "matchlock_gun",
+      "title": "",
+      "tags": [],
+      "states": [
+        "default"
+      ],
+      "holdable": true,
+      "era": "ming_1644",
+      "world": "ming",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "weapon",
+        "held"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "ming_fire_brazier",
+      "title": "明代城头铁火盆",
+      "tags": [
+        "明代",
+        "火盆",
+        "城头"
+      ],
+      "states": [
+        "default",
+        "damaged",
+        "wrecked"
+      ],
+      "holdable": false,
+      "era": "ming_1644",
+      "world": "ming",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "light_source",
+        "destructible",
+        "prop"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "ming_saber",
+      "title": "",
+      "tags": [],
+      "states": [
+        "default",
+        "swing"
+      ],
+      "holdable": true,
+      "era": "ming_1644",
+      "world": "ming",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "weapon",
+        "held"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "ming_wooden_barricade",
+      "title": "明代木拒马",
+      "tags": [
+        "明代",
+        "拒马",
+        "鹿砦",
+        "城防"
+      ],
+      "states": [
+        "default",
+        "damaged",
+        "wrecked"
+      ],
+      "holdable": false,
+      "era": "ming_1644",
+      "world": "ming",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "cover",
+        "obstacle",
+        "destructible"
+      ],
+      "deprecated": false
     },
     {
       "prop_id": "mug",
@@ -865,7 +1959,39 @@
       "states": [
         "default"
       ],
-      "holdable": true
+      "holdable": true,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop",
+        "held"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "offroad_suv_side",
+      "title": "越野SUV侧视",
+      "tags": [
+        "suv",
+        "side",
+        "post_apoc"
+      ],
+      "states": [
+        "default",
+        "door_open",
+        "occupied",
+        "headlights_on"
+      ],
+      "holdable": false,
+      "era": "post_apoc",
+      "world": "apocalypse",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "vehicle",
+        "prop"
+      ],
+      "deprecated": false
     },
     {
       "prop_id": "phone_handset",
@@ -878,7 +2004,15 @@
         "default",
         "lit"
       ],
-      "holdable": true
+      "holdable": true,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop",
+        "held"
+      ],
+      "deprecated": false
     },
     {
       "prop_id": "soda_can",
@@ -890,7 +2024,32 @@
       "states": [
         "default"
       ],
-      "holdable": true
+      "holdable": true,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop",
+        "held"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "sport_moto",
+      "title": "",
+      "tags": [],
+      "states": [
+        "default"
+      ],
+      "holdable": false,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "vehicle",
+        "prop"
+      ],
+      "deprecated": false
     },
     {
       "prop_id": "street_bench",
@@ -902,7 +2061,14 @@
       "states": [
         "default"
       ],
-      "holdable": false
+      "holdable": false,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop"
+      ],
+      "deprecated": false
     },
     {
       "prop_id": "trash_can",
@@ -914,7 +2080,14 @@
       "states": [
         "default"
       ],
-      "holdable": false
+      "holdable": false,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop"
+      ],
+      "deprecated": false
     },
     {
       "prop_id": "umbrella",
@@ -927,7 +2100,15 @@
         "default",
         "open"
       ],
-      "holdable": true
+      "holdable": true,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop",
+        "held"
+      ],
+      "deprecated": false
     },
     {
       "prop_id": "vending_machine",
@@ -939,7 +2120,14 @@
       "states": [
         "default"
       ],
-      "holdable": false
+      "holdable": false,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop"
+      ],
+      "deprecated": false
     },
     {
       "prop_id": "voice_recorder",
@@ -952,7 +2140,61 @@
         "default",
         "recording"
       ],
-      "holdable": true
+      "holdable": true,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop",
+        "held"
+      ],
+      "deprecated": false
+    }
+  ],
+  "vehicles": [
+    {
+      "vehicle_id": "cruiser_moto",
+      "mode": "moto_fpv",
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "vehicle"
+      ],
+      "deprecated": false
+    },
+    {
+      "vehicle_id": "jdm_coupe",
+      "mode": "car_fpv",
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "vehicle"
+      ],
+      "deprecated": false
+    },
+    {
+      "vehicle_id": "offroad_suv",
+      "mode": "car_fpv",
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "vehicle"
+      ],
+      "deprecated": false
+    },
+    {
+      "vehicle_id": "sport_moto",
+      "mode": "moto_fpv",
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "vehicle"
+      ],
+      "deprecated": false
     }
   ],
   "actions": {
@@ -971,7 +2213,14 @@
       "wave",
       "sad",
       "run",
-      "ride"
+      "ride",
+      "aim",
+      "aim_rifle",
+      "shoot",
+      "shoot_rifle",
+      "slash",
+      "hit",
+      "die"
     ]
   },
   "effects": [

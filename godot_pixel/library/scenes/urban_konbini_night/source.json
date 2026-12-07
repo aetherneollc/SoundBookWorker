@@ -1,0 +1,13 @@
+{
+  "origin": "ai_reference_pixelized",
+  "provider": "siliconflow",
+  "model": "Kwai-Kolors/Kolors",
+  "prompt": "Match the exact crisp 16-bit side-view pixel art layout of the second reference image (convenience store at night). Side-view orthographic 2D game stage background of an East Asian street corner convenience store at night. Upper sky: cool t",
+  "seed": 1644,
+  "cost_usd": 0.0,
+  "license": "generated",
+  "author": "ai_pipeline",
+  "source_url": "provider://siliconflow",
+  "input_hash": "79e37f3aa3f60d4f",
+  "created_at": "2026-12-04T00:00:00Z"
+}

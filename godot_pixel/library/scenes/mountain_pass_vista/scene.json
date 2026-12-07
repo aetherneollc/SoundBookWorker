@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "scene_id": "mountain_pass_vista",
+  "title": "暮色盘山公路",
+  "template": "waterfront_road",
+  "palette": "night",
+  "size": [
+    640,
+    320
+  ],
+  "lanes": {
+    "far": 228,
+    "mid": 266,
+    "near": 298
+  },
+  "walk_x": [
+    24,
+    616
+  ],
+  "layers": [
+    {
+      "file": "bg.png",
+      "z": "back"
+    }
+  ],
+  "occluders": [],
+  "states": {},
+  "ambient": [],
+  "light": {
+    "shadow": "#0a091766",
+    "actor_tint": "#c6c8ee",
+    "glow": "#ffdc7a"
+  }
+}

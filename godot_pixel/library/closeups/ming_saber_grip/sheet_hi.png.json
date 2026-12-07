@@ -1,0 +1,15 @@
+{
+  "provider": "fal",
+  "model": "fal-ai/flux-2/klein/4b",
+  "prompt": "Cinematic macro photograph, rainy night. The camera looks at the BACK of an adult right hand, knuckles toward the lens. Hammer grip on a saber: the thumb crosses over the index and middle fingers, the thumbnail presses the side of the index finger. The thumb is not lying on top of the blade. The web of the thumb is tucked under a round brass disc guard. Four fingers wrap a dark cloth-wrapped wooden handle and overlap. Exactly one thumb and four fingers, real knuckles and skin pores. A curved steel blade leaves the guard and goes out through the top of the frame. The wrist comes in from the right, wearing a polished silver steel vambrace with exactly two red cord wraps and exactly three round copper rivets in a vertical line. A dark sleeve meets the vambrace. Raindrops on skin and metal. Warm amber lantern light from the upper left, cool blue night. No text, no second hand.",
+  "size": [
+    1280,
+    736
+  ],
+  "seed": 881511,
+  "input_hash": "0a2340d183b8d895295353a6f09f26aaf1e467dcbf42539b94d3a42507664564",
+  "estimated_cost_usd": 0.00471,
+  "megapixels": 0.94208,
+  "tag": "s7-ming2b-grip-t2i-881511",
+  "cached": false
+}

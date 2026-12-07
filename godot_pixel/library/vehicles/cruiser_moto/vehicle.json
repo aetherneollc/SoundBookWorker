@@ -1,0 +1,109 @@
+{
+  "schema_version": 3,
+  "vehicle_id": "cruiser_moto",
+  "mode": "moto_fpv",
+  "crop_box": [
+    0,
+    275,
+    1024,
+    851
+  ],
+  "raw_size": [
+    1024,
+    1024
+  ],
+  "camera_height_m": 1.3,
+  "focal_px": 160.0,
+  "driver_offset_m": 0.0,
+  "has_wipers": false,
+  "rear_frames": 7,
+  "rear_angles": [
+    -22.0,
+    -15.0,
+    -7.5,
+    0.0,
+    7.5,
+    15.0,
+    22.0
+  ],
+  "draw_overlay_wheel": false,
+  "dials": [
+    {
+      "kind": "rpm",
+      "cx": 146,
+      "cy": 84,
+      "r": 8,
+      "face_r": 5.88,
+      "rx_px": 9.45,
+      "ry_px": 5.88,
+      "center_px": [
+        145.91,
+        83.88
+      ],
+      "center_raw": [
+        468.0,
+        544.5
+      ],
+      "color": "#ff5838",
+      "min_deg": 125,
+      "max_deg": 395,
+      "erased_needle_deg": []
+    },
+    {
+      "kind": "speed",
+      "cx": 170,
+      "cy": 84,
+      "r": 8,
+      "face_r": 6.12,
+      "rx_px": 9.19,
+      "ry_px": 6.12,
+      "center_px": [
+        169.66,
+        83.88
+      ],
+      "center_raw": [
+        544.0,
+        544.5
+      ],
+      "color": "#eef6ff",
+      "min_deg": 125,
+      "max_deg": 395,
+      "erased_needle_deg": []
+    }
+  ],
+  "dial_mask": "dial_mask.png",
+  "tacho_dial": [
+    146,
+    84,
+    8
+  ],
+  "speedo_dial": [
+    170,
+    84,
+    8
+  ],
+  "handlebar_y_raw": 625,
+  "left_mirror_rect": [
+    30,
+    51,
+    30,
+    22
+  ],
+  "right_mirror_rect": [
+    250,
+    54,
+    34,
+    21
+  ],
+  "vp": [
+    160,
+    72
+  ],
+  "horizon_y": 72,
+  "dash_y": 109,
+  "hood_y": 95,
+  "cluster_signal_pos": [
+    128,
+    84
+  ]
+}

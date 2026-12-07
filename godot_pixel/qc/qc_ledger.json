@@ -1,0 +1,903 @@
+[
+  {
+    "stage": "stage6-ming_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "rubric": {
+      "overall": 8.1,
+      "criteria": {
+        "composition_focus": 8.73,
+        "atmospheric_depth": 7.27,
+        "color_harmony": 6.5,
+        "pixel_cleanliness": 9.2,
+        "arcade_juice": 8.8
+      },
+      "unique_colors": 52690,
+      "scorer": "deterministic_rubric_v1"
+    },
+    "timestamp": "2026-12-04T03:33:52Z"
+  },
+  {
+    "stage": "stage6-apoc_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "rubric": {
+      "overall": 7.97,
+      "criteria": {
+        "composition_focus": 7.98,
+        "atmospheric_depth": 7.57,
+        "color_harmony": 6.5,
+        "pixel_cleanliness": 9.2,
+        "arcade_juice": 8.8
+      },
+      "unique_colors": 44776,
+      "scorer": "deterministic_rubric_v1"
+    },
+    "timestamp": "2026-12-04T03:34:24Z"
+  },
+  {
+    "stage": "stage6-ming_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 3,
+      "hit_tracks": 4,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-04T04:49:38Z"
+  },
+  {
+    "stage": "stage6-apoc_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 5,
+      "hit_tracks": 5,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-04T04:50:06Z"
+  },
+  {
+    "stage": "stage6-ming_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 3,
+      "hit_tracks": 4,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-04T04:54:21Z"
+  },
+  {
+    "stage": "stage6-apoc_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 5,
+      "hit_tracks": 5,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-04T04:54:49Z"
+  },
+  {
+    "stage": "stage6-ming_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 3,
+      "hit_tracks": 4,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-04T05:31:30Z"
+  },
+  {
+    "stage": "stage6-ming_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 3,
+      "hit_tracks": 4,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-04T05:32:48Z"
+  },
+  {
+    "stage": "stage6-apoc_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 5,
+      "hit_tracks": 5,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-04T05:33:15Z"
+  },
+  {
+    "stage": "stage6-ming_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 3,
+      "hit_tracks": 4,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-05T09:00:30Z"
+  },
+  {
+    "stage": "stage6-apoc_short",
+    "passed": false,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [
+      "char/moto_rider: idle.back frame 0 missing 1px outline",
+      "char/moto_rider: idle.back frame 1 missing 1px outline",
+      "char/moto_rider: walk.back frame 0 missing 1px outline",
+      "char/moto_rider: walk.back frame 1 missing 1px outline",
+      "char/moto_rider: walk.back frame 2 missing 1px outline",
+      "char/moto_rider: walk.back frame 3 missing 1px outline",
+      "char/moto_rider: run.back frame 0 missing 1px outline",
+      "char/moto_rider: run.back frame 1 missing 1px outline",
+      "char/moto_rider: run.back frame 2 missing 1px outline",
+      "char/moto_rider: run.back frame 3 missing 1px outline",
+      "char/moto_rider: ride.back frame 0 missing 1px outline",
+      "char/moto_rider: ride.back frame 1 missing 1px outline",
+      "char/moto_rider: ride.back frame 2 missing 1px outline",
+      "char/moto_rider: ride.back frame 3 missing 1px outline",
+      "char/moto_rider: reach.back frame 0 missing 1px outline",
+      "char/moto_rider: reach.back frame 1 missing 1px outline",
+      "char/moto_rider: use.back frame 0 missing 1px outline",
+      "char/moto_rider: use.back frame 1 missing 1px outline",
+      "char/moto_rider: react.back frame 0 missing 1px outline",
+      "char/moto_rider: react.back frame 1 missing 1px outline",
+      "char/moto_rider: sit.back frame 0 missing 1px outline",
+      "char/moto_rider: sit.back frame 1 missing 1px outline"
+    ],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 5,
+      "hit_tracks": 5,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-05T09:00:56Z"
+  },
+  {
+    "stage": "stage6-ming_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 3,
+      "hit_tracks": 4,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-05T09:04:19Z"
+  },
+  {
+    "stage": "stage6-apoc_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 5,
+      "hit_tracks": 5,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-05T09:04:42Z"
+  },
+  {
+    "stage": "stage6-ming_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 3,
+      "hit_tracks": 4,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-05T17:12:36Z"
+  },
+  {
+    "stage": "stage6-apoc_short",
+    "passed": false,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [
+      "scene/iso_wasteland_stronghold: invalid template: 'highway_outpost'"
+    ],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 5,
+      "hit_tracks": 5,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-05T17:13:03Z"
+  },
+  {
+    "stage": "stage6-ming_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 3,
+      "hit_tracks": 4,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-05T17:16:46Z"
+  },
+  {
+    "stage": "stage6-apoc_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 5,
+      "hit_tracks": 5,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-05T17:17:12Z"
+  },
+  {
+    "stage": "stage6-ming_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 3,
+      "hit_tracks": 4,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-05T17:24:24Z"
+  },
+  {
+    "stage": "stage6-apoc_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 5,
+      "hit_tracks": 5,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-05T17:24:49Z"
+  },
+  {
+    "stage": "stage6-ming_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 2,
+      "hit_tracks": 4,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-05T22:03:27Z"
+  },
+  {
+    "stage": "stage6-apoc_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 5,
+      "hit_tracks": 5,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-05T22:03:51Z"
+  },
+  {
+    "stage": "stage6-ming_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 2,
+      "hit_tracks": 4,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-05T23:09:25Z"
+  },
+  {
+    "stage": "stage6-apoc_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 5,
+      "hit_tracks": 5,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-05T23:09:59Z"
+  },
+  {
+    "stage": "stage6-ming_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 2,
+      "hit_tracks": 4,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-05T23:29:16Z"
+  },
+  {
+    "stage": "stage6-apoc_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 5,
+      "hit_tracks": 5,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-05T23:29:40Z"
+  },
+  {
+    "stage": "stage6-ming_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 2,
+      "hit_tracks": 4,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-05T23:44:42Z"
+  },
+  {
+    "stage": "stage6-apoc_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 5,
+      "hit_tracks": 5,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-05T23:45:05Z"
+  },
+  {
+    "stage": "stage6-ming_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 2,
+      "hit_tracks": 4,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-06T13:20:27Z"
+  },
+  {
+    "stage": "stage6-apoc_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 5,
+      "hit_tracks": 5,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-06T13:20:52Z"
+  },
+  {
+    "stage": "stage6-ming_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 2,
+      "hit_tracks": 4,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-06T15:18:25Z"
+  },
+  {
+    "stage": "stage6-apoc_short",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 5,
+      "hit_tracks": 5,
+      "die_tracks": 2
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-06T15:18:51Z"
+  },
+  {
+    "stage": "ming_3min",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 2,
+      "hit_tracks": 2,
+      "die_tracks": 0
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-06T19:34:05Z"
+  },
+  {
+    "stage": "ming_3min",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 2,
+      "hit_tracks": 2,
+      "die_tracks": 0
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-06T19:35:04Z"
+  },
+  {
+    "stage": "apoc_3min",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 4,
+      "hit_tracks": 2,
+      "die_tracks": 0
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-06T19:37:20Z"
+  },
+  {
+    "stage": "apoc_3min",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 4,
+      "hit_tracks": 2,
+      "die_tracks": 0
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-06T19:43:00Z"
+  },
+  {
+    "stage": "ming_3min",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 2,
+      "hit_tracks": 2,
+      "die_tracks": 0
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-06T22:21:16Z"
+  },
+  {
+    "stage": "apoc_3min",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 4,
+      "hit_tracks": 2,
+      "die_tracks": 0
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-06T22:25:39Z"
+  },
+  {
+    "stage": "apoc_3min",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 4,
+      "hit_tracks": 2,
+      "die_tracks": 0
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-06T22:27:33Z"
+  },
+  {
+    "stage": "apoc_3min",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 4,
+      "hit_tracks": 2,
+      "die_tracks": 0
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-07T01:09:54Z"
+  },
+  {
+    "stage": "ming_3min",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 2,
+      "hit_tracks": 2,
+      "die_tracks": 0
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-07T01:22:12Z"
+  },
+  {
+    "stage": "apoc_3min",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 4,
+      "hit_tracks": 2,
+      "die_tracks": 0
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-07T01:55:15Z"
+  },
+  {
+    "stage": "apoc_3min",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 4,
+      "hit_tracks": 2,
+      "die_tracks": 0
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-07T01:58:27Z"
+  },
+  {
+    "stage": "ming_3min",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 2,
+      "hit_tracks": 2,
+      "die_tracks": 0
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-07T02:09:07Z"
+  },
+  {
+    "stage": "ming_3min",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 2,
+      "hit_tracks": 2,
+      "die_tracks": 0
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-07T02:11:47Z"
+  },
+  {
+    "stage": "apoc_3min",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 4,
+      "hit_tracks": 2,
+      "die_tracks": 0
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-07T13:37:23Z"
+  },
+  {
+    "stage": "ming_3min",
+    "passed": true,
+    "threshold": 7.5,
+    "decode_ok": true,
+    "asset_issues": [],
+    "combat_check": {
+      "ok": true,
+      "issues": [],
+      "muzzle_flashes": 2,
+      "hit_tracks": 2,
+      "die_tracks": 0
+    },
+    "vision": {
+      "overall_score": 0.0,
+      "skipped": true
+    },
+    "timestamp": "2026-12-07T13:55:10Z"
+  }
+]

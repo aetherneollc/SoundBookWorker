@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "scene_id": "urban_snow_highway",
+  "title": "雪岭盘山道",
+  "template": "waterfront_road",
+  "palette": "snow",
+  "size": [
+    320,
+    320
+  ],
+  "lanes": {
+    "far": 228,
+    "mid": 246,
+    "near": 266
+  },
+  "walk_x": [
+    24,
+    296
+  ],
+  "layers": [
+    {
+      "file": "bg.png",
+      "z": "back"
+    }
+  ],
+  "parallax_layers": [
+    {
+      "file": "sky_far.png",
+      "factor": 0.15,
+      "y": 0
+    },
+    {
+      "file": "vista_far.png",
+      "factor": 0.35,
+      "y": 0
+    },
+    {
+      "file": "mid_main.png",
+      "factor": 0.7,
+      "y": 0
+    },
+    {
+      "file": "near_ground.png",
+      "factor": 1.0,
+      "y": 0
+    }
+  ],
+  "occluders": [],
+  "states": {},
+  "ambient": [
+    {
+      "type": "effect",
+      "kind": "snow"
+    }
+  ],
+  "light": {
+    "shadow": "#151b2540",
+    "actor_tint": "#e4ecf8",
+    "glow": "#ffd27a"
+  }
+}

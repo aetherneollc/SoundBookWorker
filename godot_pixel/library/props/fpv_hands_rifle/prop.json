@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "prop_id": "fpv_hands_rifle",
+  "role": "prop",
+  "cell": [
+    320,
+    180
+  ],
+  "foot": [
+    160,
+    179
+  ],
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

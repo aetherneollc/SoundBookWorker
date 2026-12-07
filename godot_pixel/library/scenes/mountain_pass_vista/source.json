@@ -1,0 +1,13 @@
+{
+  "origin": "ai_reference_pixelized",
+  "provider": "gemini",
+  "model": "gemini-2.5-flash-image",
+  "prompt": "Match the exact crisp 16-bit pixel art atmospheric depth of the first snow-mountain reference image. Ultra-wide panoramic alpine mountain pass overlook at twilight dusk: soaring misty blue-slate peaks with snow ridges, distant winding cliff",
+  "seed": 1644,
+  "cost_usd": 0.0,
+  "license": "generated",
+  "author": "ai_pipeline",
+  "source_url": "provider://gemini",
+  "input_hash": "e541c77e67bc7565",
+  "created_at": "2026-12-04T00:00:00Z"
+}

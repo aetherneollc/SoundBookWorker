@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "prop_id": "explosive_barrel",
+  "role": "prop",
+  "cell": [
+    24,
+    30
+  ],
+  "foot": [
+    12,
+    29
+  ],
+  "shadow_w": 18,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "damaged": {
+      "row": 1,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "wrecked": {
+      "row": 2,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "origin": "ai_pixelized_prop",
+  "provider": "siliconflow",
+  "model": "Kwai-Kolors/Kolors",
+  "prompt": "explosive_barrel",
+  "seed": 1644,
+  "cost_usd": 0.0,
+  "license": "generated",
+  "author": "soundbook_pipeline",
+  "source_url": "provider://siliconflow",
+  "input_hash": "3476a20704174666",
+  "created_at": "2026-12-04T00:00:00Z"
+}

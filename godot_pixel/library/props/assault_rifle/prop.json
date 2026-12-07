@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "prop_id": "assault_rifle",
+  "role": "weapon",
+  "cell": [
+    34,
+    14
+  ],
+  "foot": [
+    11,
+    9
+  ],
+  "holdable": true,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "fire": {
+      "row": 1,
+      "frames": 2,
+      "fps": 12,
+      "loop": true
+    }
+  }
+}

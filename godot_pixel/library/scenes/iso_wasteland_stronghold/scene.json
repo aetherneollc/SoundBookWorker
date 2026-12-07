@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "scene_id": "iso_wasteland_stronghold",
+  "title": "俯瞰 · 废土要塞全景",
+  "template": "open_street",
+  "palette": "apocalypse",
+  "size": [
+    640,
+    360
+  ],
+  "lanes": {
+    "far": 120,
+    "mid": 200,
+    "near": 290
+  },
+  "walk_x": [
+    24,
+    616
+  ],
+  "layers": [
+    {
+      "file": "bg.png",
+      "z": "back"
+    }
+  ],
+  "occluders": [],
+  "states": {},
+  "ambient": [],
+  "iso_battlefield": {
+    "theme": "apocalypse",
+    "routes": [
+      {
+        "waypoints": [
+          [
+            290,
+            0
+          ],
+          [
+            290,
+            180
+          ],
+          [
+            290,
+            359
+          ]
+        ],
+        "count": 3,
+        "period": 240,
+        "kind": "tank"
+      },
+      {
+        "waypoints": [
+          [
+            355,
+            359
+          ],
+          [
+            355,
+            180
+          ],
+          [
+            355,
+            0
+          ]
+        ],
+        "count": 2,
+        "period": 180,
+        "kind": "humvee"
+      }
+    ],
+    "salvos": [
+      {
+        "from": [
+          156,
+          155
+        ],
+        "to": [
+          78,
+          319
+        ]
+      },
+      {
+        "from": [
+          590,
+          44
+        ],
+        "to": [
+          568,
+          209
+        ]
+      }
+    ],
+    "fires": [
+      [
+        78,
+        319
+      ],
+      [
+        211,
+        320
+      ],
+      [
+        568,
+        209
+      ]
+    ]
+  },
+  "light": {
+    "shadow": "#100c0866",
+    "actor_tint": "#f0d4b0",
+    "glow": "#ffbc64"
+  }
+}

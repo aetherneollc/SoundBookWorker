@@ -1,0 +1,13 @@
+{
+  "origin": "generated",
+  "provider": "siliconflow",
+  "model": "Kwai-Kolors/Kolors",
+  "prompt": "16-bit复古横版像素游戏超微距特写镜头，合金弹头硬边像素画风，16:9构图，超近距离放大到只看见一只手和金属扳机，画面里绝对不能出现枪管或枪托。画面中央是一只不戴手套的粗糙男性裸手手掌侧视大特写，穿着军绿色衣袖袖口，一根食指紧紧弯曲并按压在深灰色金属扳机护圈内的弧形扳机上，其余三指紧扣深黑握把。只拍手腕、食指与扳机局部占满整个画面，暖黄侧光照亮手指皮肤纹理和金属扳机反光，背景深暗模糊沙尘。16-bit pixel art extreme macro zoom filling the ENTIRE 16:9 frame with ONLY ONE bare male hand (olive cuff at left wrist) and a dark steel curved trigger inside a trigger guard: the bare index finger presses directly on the trigger, knuckles huge in frame, NO gun barrel, NO rifle stock, NO full weapon, NO sky.",
+  "seed": 8299,
+  "cost_usd": 0.0,
+  "license": "generated_internal",
+  "author": "soundbook_pipeline",
+  "source_url": "godot_pixel/asset_pipeline/gen_character_closeups.py",
+  "input_hash": "75e8e43154470c82f63aed528f803fc5aea18daa8ea65bda9d91a2dab1d5517f",
+  "created_at": "2026-12-07T00:00:00Z"
+}

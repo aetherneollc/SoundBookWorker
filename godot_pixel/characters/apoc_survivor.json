@@ -1,0 +1,18 @@
+{
+  "char_id": "apoc_survivor",
+  "title": "废土幸存者",
+  "theme": "apocalypse",
+  "persona": {
+    "age": "adult",
+    "gender": "m",
+    "build": "regular"
+  },
+  "skin": "light",
+  "hair": "brown",
+  "outfit": "tactical_coat",
+  "headgear": "goggles",
+  "primary": "olive",
+  "secondary": "gray",
+  "trim": "orange",
+  "weapon": "assault_rifle"
+}

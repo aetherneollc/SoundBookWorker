@@ -1,0 +1,13 @@
+{
+  "origin": "generated",
+  "provider": "siliconflow",
+  "model": "Kwai-Kolors/Kolors",
+  "prompt": "Orthographic right-facing side sprite from vehicle_realism_spec nissan_silvia_s15. length 4.445 m, height 1.285 m, wheelbase 2.525 m, tyre 0.6319 m. Scale 75 px = 1.75 m (42.857143 px/m). Nissan Silvia S15 1999 宣传尺寸；胎径按 205/55R16. Door handle and feet stand are separate anchors.",
+  "seed": 0,
+  "cost_usd": 0.0,
+  "license": "generated_internal",
+  "author": "soundbook_pipeline",
+  "source_url": "godot_pixel/asset_pipeline/gen_side_vehicles.py",
+  "input_hash": "2380530e17eedd79ebf0a54157f24590f958e36fd28b3463734e100a0909c7c4",
+  "created_at": "2026-12-07T00:00:00Z"
+}

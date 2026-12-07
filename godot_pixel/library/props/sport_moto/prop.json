@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "prop_id": "sport_moto",
+  "title": "运动摩托",
+  "role": "vehicle",
+  "era": "modern",
+  "world": "apocalypse",
+  "cell": [
+    94,
+    53
+  ],
+  "foot": [
+    47,
+    50
+  ],
+  "shadow_w": 75,
+  "seat_space": "cell",
+  "seat": {
+    "x": 44,
+    "y": 20
+  },
+  "landmarks": {
+    "space": "cell",
+    "origin": "top_left",
+    "y_axis": "down",
+    "model_id": "honda_cbr600rr_2021",
+    "rear_contact": [
+      18,
+      50
+    ],
+    "front_contact": [
+      77,
+      50
+    ],
+    "roof": [
+      47,
+      2
+    ],
+    "seat_note": "scaled from the previous parked-sprite seat; no rider pelvis, handlebar or footpeg anchor exists"
+  },
+  "realism": {
+    "model_id": "honda_cbr600rr_2021",
+    "source": "Honda CBR600RR 2021 公开尺寸；前胎 120/70ZR17",
+    "person_height_m": 1.75,
+    "person_height_px": 75,
+    "px_per_m": 42.857142857142854,
+    "length_m": 2.03,
+    "width_m": 0.685,
+    "height_m": 1.14,
+    "wheelbase_m": 1.37,
+    "tire_diameter_m": 0.6,
+    "length_px": 87,
+    "height_px": 49,
+    "wheelbase_px": 59,
+    "tire_note": "120/70ZR17 外径 0.168+0.4318=0.5998 m，取 0.600 m"
+  },
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}
