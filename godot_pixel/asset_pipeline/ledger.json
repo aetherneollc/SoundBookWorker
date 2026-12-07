@@ -1066,6 +1066,45 @@
       "estimated_cost_usd": 0.010322,
       "input_hash": "36148765714728e88fdf0dd50abb17a090719875ebd9f1e0b18461586d37b76d",
       "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:17:12Z",
+      "model": "fal-ai/flux-2/klein/4b",
+      "tag": "closeup-trigger",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.005161,
+      "input_hash": "a45377ed4838b248c3edebc8dcda24d44dd2567087bf98c1b9d0cfd3b1a80bb1",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:17:15Z",
+      "model": "fal-ai/flux-2/klein/4b",
+      "tag": "closeup-trigger",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.005161,
+      "input_hash": "ade5927920958757367af8b4937f5621c36ce055285e30d2958e512043936ad4",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:17:17Z",
+      "model": "fal-ai/flux-2/klein/4b",
+      "tag": "closeup-trigger",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.005161,
+      "input_hash": "3d27766965a114294aa373006423e150eaffdf06c81983da3cff870fe8531914",
+      "status": "COMPLETED"
     }
   ]
 }

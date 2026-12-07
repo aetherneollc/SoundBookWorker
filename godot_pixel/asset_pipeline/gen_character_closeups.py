@@ -108,17 +108,22 @@ CLOSEUP_SPECS = [
         "era": "post_apoc",
         "world": "apocalypse",
         "title": "食指压上扳机大特写",
-        "seed": 8299,
+        # Kolors answers HTTP 451 (sensitive content) to firearm prompts, so this one is drawn by fal klein.
+        "provider": "fal",
+        "model": "fal-ai/flux-2/klein/4b",
+        "size": (1344, 768),
+        "seed": 9202,
         "anim": "dust_dusk",
         "prompt": (
-            "16-bit复古横版像素游戏超微距特写镜头，合金弹头硬边像素画风，16:9构图，超近距离放大到只看见一只手和金属扳机，画面里绝对不能出现枪管或枪托。"
-            "画面中央是一只不戴手套的粗糙男性裸手手掌侧视大特写，穿着军绿色衣袖袖口，一根食指紧紧弯曲并按压在深灰色金属扳机护圈内的弧形扳机上，其余三指紧扣深黑握把。"
-            "只拍手腕、食指与扳机局部占满整个画面，暖黄侧光照亮手指皮肤纹理和金属扳机反光，背景深暗模糊沙尘。"
-            "16-bit pixel art extreme macro zoom filling the ENTIRE 16:9 frame with ONLY ONE bare male hand (olive cuff at left wrist) "
-            "and a dark steel curved trigger inside a trigger guard: the bare index finger presses directly on the trigger, knuckles huge in frame, "
-            "NO gun barrel, NO rifle stock, NO full weapon, NO sky."
+            "Detailed 16-bit pixel art cutscene close-up for a 2D game, wide 16:9 frame, hard-edged pixel clusters, "
+            "dark outlines, rich shading. Extreme close-up from the side of a man's right hand in a worn fingerless "
+            "glove gripping the pistol grip of a black assault rifle held level and pointing right. The index finger "
+            "is curled on the trigger inside the trigger guard; part of the receiver and magazine fill the frame. "
+            "An olive-green canvas jacket cuff at the wrist. Warm orange dusk light from the side picks out the "
+            "knuckles and the steel; behind, an out-of-focus desert at sunset with drifting dust. One hand only, "
+            "no face, no text, no watermark."
         ),
-        "negative": "full rifle, gun barrel, muzzle, stock, scope, two hands, standing person, sky, sunset, gloves, photorealistic photo, text, watermark, blurry",
+        "negative": "",
     },
 ]
 
@@ -135,15 +140,19 @@ def _ensure_raw(spec: dict) -> Path:
                 return out
         except Exception:
             pass
-    siliconflow_client.kolors(
-        spec["prompt"],
-        negative=spec["negative"],
-        size=(1024, 1024),
-        seed=spec["seed"],
-        steps=24,
-        guidance=8.0,
-        out=out,
-    )
+    if spec.get("provider") == "fal":
+        from providers import fal_client
+        fal_client.klein_t2i(spec["prompt"], size=spec["size"], seed=spec["seed"], out=out, tag=f"closeup-{cid}")
+    else:
+        siliconflow_client.kolors(
+            spec["prompt"],
+            negative=spec["negative"],
+            size=(1024, 1024),
+            seed=spec["seed"],
+            steps=24,
+            guidance=8.0,
+            out=out,
+        )
     meta.write_text(json.dumps(sig, indent=2), encoding="utf-8")
     return out
 
@@ -249,113 +258,18 @@ def _animate_3_frames(base_rgba: np.ndarray, pal: Palette, anim_kind: str) -> li
     return frames
 
 
-def _paint_macro_trigger_hand() -> tuple[np.ndarray, Palette]:
-    """Author a razor-sharp 160x90 (upscaled 2x nearest to 320x180) pixel-art macro insert
-    focusing 100% on the survivor's bare hand, olive cuff, and index finger pressing a rifle trigger."""
-    pw, ph = W // 2, H // 2
-    img = Image.new("RGB", (pw, ph), (26, 20, 18))
-    d = ImageDraw.Draw(img)
-
-    # Warm dusty wasteland bokeh backdrop (no sky, no full rifle silhouette)
-    for y in range(ph):
-        t = y / max(1, ph - 1)
-        r = int(42 + 46 * (1.0 - abs(t - 0.35) * 1.4))
-        g = int(30 + 28 * (1.0 - abs(t - 0.35) * 1.4))
-        b = int(24 + 14 * (1.0 - t))
-        d.line([(0, y), (pw - 1, y)], fill=(max(16, r), max(14, g), max(12, b)))
-    d.ellipse((68, 20, 134, 72), fill=(118, 78, 42))
-    d.ellipse((80, 28, 122, 62), fill=(168, 114, 58))
-
-    INK = (20, 16, 26)
-    GUN_D = (36, 40, 48)
-    GUN_M = (66, 74, 86)
-    GUN_H = (118, 130, 146)
-    GUN_S = (182, 194, 208)
-
-    # Gunmetal lower receiver block across top edge
-    d.rectangle((22, 0, 159, 30), fill=GUN_D, outline=INK)
-    d.rectangle((26, 4, 156, 12), fill=GUN_M)
-    d.line([(26, 4), (156, 4)], fill=GUN_H)
-    d.rectangle((42, 16, 78, 25), fill=GUN_M, outline=INK)
-    d.line([(26, 28), (156, 28)], fill=GUN_H)
-    d.ellipse((116, 13, 126, 23), fill=GUN_H, outline=INK)
-    d.ellipse((119, 16, 123, 20), fill=GUN_D)
-
-    # Polymer textured pistol grip angling down-right behind the palm
-    d.polygon([(108, 29), (144, 29), (158, 89), (118, 89)], fill=(32, 34, 40), outline=INK)
-    for gy in range(36, 86, 4):
-        d.line([(122, gy), (146, gy - 2)], fill=(48, 52, 60))
-
-    # Trigger guard loop enclosing bright warm backlit space
-    d.line([(66, 30), (66, 56), (74, 62), (108, 62), (112, 30)], fill=INK, width=5)
-    d.line([(66, 30), (66, 56), (74, 62), (108, 62), (112, 30)], fill=GUN_M, width=3)
-    d.line([(68, 56), (106, 56)], fill=GUN_H, width=1)
-
-    # Curved steel trigger hanging inside guard
-    d.polygon([(90, 29), (96, 29), (93, 44), (96, 53), (90, 54), (86, 44)], fill=GUN_H, outline=INK)
-    d.line([(87, 32), (86, 44), (89, 52)], fill=GUN_S)
-
-    OLIVE_D = (44, 54, 34)
-    OLIVE_M = (74, 88, 54)
-    OLIVE_H = (112, 126, 78)
-    SKIN_D = (118, 74, 48)
-    SKIN_M = (176, 118, 82)
-    SKIN_H = (224, 166, 122)
-    SKIN_S = (248, 206, 164)
-
-    # Olive jacket cuff entering from lower-right
-    d.polygon([(128, 54), (159, 44), (159, 89), (122, 89)], fill=OLIVE_M, outline=INK)
-    d.polygon([(128, 54), (159, 44), (159, 56), (130, 64)], fill=OLIVE_H, outline=INK)
-    d.line([(134, 66), (156, 58)], fill=OLIVE_D, width=2)
-
-    # Hand dorsal mass gripping pistol grip
-    d.polygon([(96, 40), (132, 42), (138, 78), (112, 84), (92, 70)], fill=SKIN_M, outline=INK)
-    d.polygon([(102, 42), (130, 44), (132, 58), (106, 56)], fill=SKIN_H)
-
-    # Bare INDEX FINGER reaching squarely inside trigger guard pressing the curved steel trigger
-    d.polygon([(118, 36), (96, 36), (84, 39), (80, 46), (85, 50), (96, 48), (118, 48)], fill=SKIN_H, outline=INK)
-    d.polygon([(114, 37), (95, 37), (85, 40), (84, 43), (114, 42)], fill=SKIN_S)
-    d.line([(97, 37), (97, 47)], fill=SKIN_D)
-    d.line([(109, 37), (109, 47)], fill=SKIN_D)
-    d.rectangle((81, 41, 84, 44), fill=(240, 214, 192))
-
-    # Three lower curled fingers wrapped tightly around pistol grip
-    for fi, fy in enumerate((57, 67, 77)):
-        fx0 = 96 + fi * 2
-        fx1 = 124 + fi * 2
-        d.rounded_rectangle((fx0, fy, fx1, fy + 9), radius=3, fill=SKIN_M, outline=INK)
-        d.rectangle((fx0 + 3, fy + 1, fx1 - 5, fy + 4), fill=SKIN_H)
-        d.line([(fx0 + 10, fy + 1), (fx0 + 10, fy + 8)], fill=SKIN_D)
-
-    # Thumb curled over upper rear grip tang
-    d.rounded_rectangle((112, 26, 134, 39), radius=4, fill=SKIN_H, outline=INK)
-    d.line([(116, 28), (130, 28)], fill=SKIN_S)
-
-    arr_lo = np.asarray(img, dtype=np.uint8)
-    pal = _build_adaptive_palette("closeup_apoc_trigger_hand", arr_lo, n_colors=30)
-    rgba_lo = np.dstack([arr_lo, np.full((ph, pw), 255, dtype=np.uint8)])
-    q_lo = quantize(Image.fromarray(rgba_lo, "RGBA"), pal, alpha_threshold=128, dither=False)
-    q_up = q_lo.resize((W, H), Image.Resampling.NEAREST)
-    return np.asarray(q_up.convert("RGBA")), pal
-
-
-def build_all() -> list[dict]:
+def build_all(only: set[str] | None = None) -> list[dict]:
+    """Rebuild the close-up plates; `only` limits it to those ids."""
     results = []
     preview_tiles: list[tuple[str, np.ndarray]] = []
-    painted_ids = {"ming_saber_grip", "ming_soldier_eyes", "apoc_survivor_eyes", "qing_bannerman_glare"}
     for spec in CLOSEUP_SPECS:
         cid = spec["closeup_id"]
-        painted = cid in painted_ids
-        if painted:
-            from gen_cinematic_characters import paint_closeup_frames
-            frames = [np.asarray(im.convert("RGBA")) for im in paint_closeup_frames(cid)]
-        elif cid == "apoc_trigger_hand":
-            base, pal = _paint_macro_trigger_hand()
-            frames = _animate_3_frames(base, pal, spec["anim"])
-        else:
-            raw = _ensure_raw(spec)
-            base, pal = _stylize_to_plate(raw, cid)
-            frames = _animate_3_frames(base, pal, spec["anim"])
+        if only and cid not in only:
+            continue
+        # Every plate is a generated picture reduced to pixel clusters; none is drawn in code.
+        raw = _ensure_raw(spec)
+        base, pal = _stylize_to_plate(raw, cid)
+        frames = _animate_3_frames(base, pal, spec["anim"])
         strip = np.concatenate(frames, axis=1)  # 960x180
 
         folder = CLOSEUPS_DIR / cid
@@ -382,9 +296,9 @@ def build_all() -> list[dict]:
         }
         (folder / "closeup.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         source = {
-            "origin": "authored" if painted else "generated",
-            "provider": "godot_pixel" if painted else "siliconflow",
-            "model": "realism_pass_painter" if painted else "Kwai-Kolors/Kolors",
+            "origin": "generated",
+            "provider": spec.get("provider", "siliconflow"),
+            "model": spec.get("model", "Kwai-Kolors/Kolors"),
             "prompt": spec["prompt"],
             "seed": spec["seed"],
             "cost_usd": 0.0,
@@ -425,5 +339,8 @@ def build_all() -> list[dict]:
 
 
 if __name__ == "__main__":
-    res = build_all()
+    import argparse
+    cli = argparse.ArgumentParser(description="Build the close-up plates in library/closeups.")
+    cli.add_argument("--only", nargs="*", help="close-up ids to rebuild (default: all)")
+    res = build_all(set(cli.parse_args().only or []) or None)
     print(json.dumps(res, ensure_ascii=False, indent=2))
