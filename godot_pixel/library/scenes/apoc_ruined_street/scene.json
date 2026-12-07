@@ -90,6 +90,7 @@
   },
   "era": "post_apoc",
   "world": "apocalypse",
+  "time_of_day": "night",
   "style_tier": "production_v2",
   "allowed_roles": [
     "scene"

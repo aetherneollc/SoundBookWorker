@@ -80,6 +80,7 @@
   },
   "era": "ming_1644",
   "world": "ming",
+  "time_of_day": "night",
   "style_tier": "production_v2",
   "allowed_roles": [
     "scene"

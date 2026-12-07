@@ -11,6 +11,8 @@ Two renderers live here. The manifest picks one:
 
 The workflow reads the field in its `Select renderer` step and runs one branch or the other. Speech synthesis and lip-sync tooling are shared.
 
+A third value, `"godot_pixel"`, renders pixel-art films with `godot_pixel/`. With `pixel_stage_version: 3` the manifest carries a **screenplay** (who is where, what they do, what is said) and `godot_pixel/screenplay.py` directs it: staging, shot lengths, cameras, lights, fight timing and sound are decided by rule, the same way for every story. `docs/PIXEL_SCREENPLAY.md` describes the screenplay format, the director's rules, and how a new pixel character is made from a written description. Versions 1 and 2 (per-shot direction written by the control plane) still render as before.
+
 ## Godot 2D story pipeline
 
 Characters are skinned 2D mesh puppets built from one front-facing A-pose master per character. Nothing is drawn per shot: the manifest says who is on stage and what they do, and the director turns that into frame-accurate cuts and performance.
