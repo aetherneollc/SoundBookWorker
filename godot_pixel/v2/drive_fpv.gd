@@ -1172,8 +1172,11 @@ static func _paint_photo_hud(im: Image, vehicle_pack: Dictionary, mode: String, 
 				_draw_tft_digits(im, vx, origin_y, tft, kmh, digit)
 	else:
 		_paint_dials(im, dials, vx, origin_y, rpm_norm, speed_norm, mask)
-	var sig := _signal_xy(vehicle_pack, vx, origin_y, mode)
-	_draw_turn_signal(im, sig.x, sig.y, signal_dir, frame_index)
+	# The indicator lamp belongs to a spot on this vehicle's own cluster. A pack that does not say
+	# where that is gets no lamp, rather than one blinking at a default spot in mid-air.
+	if vehicle_pack.has("cluster_signal_pos"):
+		var sig := _signal_xy(vehicle_pack, vx, origin_y, mode)
+		_draw_turn_signal(im, sig.x, sig.y, signal_dir, frame_index)
 	if mode == "car_fpv":
 		if not _draw_wheel_hands_composite(im, vehicle_pack, vx, origin_y, steer_deg):
 			_draw_wheel_sheet(im, vehicle_pack, vx, origin_y, steer_deg)

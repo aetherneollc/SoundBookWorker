@@ -3,25 +3,25 @@
   "vehicle_id": "wasteland_suv",
   "mode": "car_fpv",
   "vp": [
-    155,
-    37
+    110,
+    61
   ],
   "vp_px": [
-    154.99,
-    37.0
+    110.03,
+    61.0
   ],
-  "horizon_y": 37,
+  "horizon_y": 61,
   "camera_height_m": 1.22,
   "focal_px": 160.0,
   "driver_offset_m": -0.4,
-  "dash_y": 72,
-  "hood_y": 68,
+  "dash_y": 107,
+  "hood_y": 103,
   "has_wipers": false,
   "wheel_pos": [
-    155,
-    124
+    110,
+    147
   ],
-  "wheel_radius_px": 64.5,
+  "wheel_radius_px": 48.4,
   "wheel_angles": [
     -10.0,
     -5.0,
@@ -31,7 +31,7 @@
   ],
   "wheel_hands_sheet": "wheel_hands_rot_sheet.png",
   "wheel_hands_pos": [
-    155,
+    110,
     114
   ],
   "wheel_hands_cell": [
@@ -50,15 +50,15 @@
   "dials": [],
   "draw_overlay_wheel": false,
   "rearview_mirror_rect": [
-    138,
-    16,
-    45,
-    11
+    181,
+    32,
+    51,
+    13
   ],
   "left_mirror_rect": [
     2,
-    57,
-    14,
-    35
+    84,
+    17,
+    40
   ]
 }

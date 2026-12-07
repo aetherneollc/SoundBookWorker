@@ -18,8 +18,13 @@
   "sheets": {
     "base": {
       "idle": {"clip": "look.mp4", "static": true, "frames": [0, 10], "fps": 6, "loop": true},
-      "look_around": {"clip": "look.mp4", "static": true},
-      "walk": {"clip": "walk.mp4", "cycle": [8, 16], "fps": 24},
+      "look_around": {"clip": "look.mp4", "static": true, "every": 2},
+      "walk": {"clip": "stride.mp4", "cycle": [6, 14], "fps": 24},
+      "pickup_low": {"clip": "pickup.mp4", "static": true, "frames": [8, 44]},
+      "use": {"clip": "pickup.mp4", "static": true, "frames": [44, 60]},
+      "hit": {"clip": "hit.mp4", "static": true, "frames": [3, 16]},
+      "stagger": {"clip": "hit.mp4", "static": true, "frames": [10, 30]},
+      "die": {"clip": "fall.mp4", "static": true, "frames": [4, 34]},
       "run": {"clip": "run.mp4", "cycle": [4, 10], "fps": 24},
       "draw_weapon": {"clip": "shoot.mp4", "static": true, "frames": [4, 16]},
       "aim_rifle": {"clip": "shoot.mp4", "static": true, "frames": [19, 26], "fps": 8, "loop": true, "muzzle": true},
@@ -28,6 +33,8 @@
     },
     "assault_rifle": {
       "idle": {"clip": "shoot.mp4", "static": true, "frames": [0, 4], "fps": 6, "loop": true},
+      "walk": {"clip": "walk_armed.mp4", "cycle": [6, 14]},
+      "run": {"clip": "run_armed.mp4", "cycle": [4, 12]},
       "look_around": {"clip": "shoot.mp4", "static": true, "frames": [0, 4], "fps": 6}
     }
   }

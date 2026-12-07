@@ -33,8 +33,8 @@ from render_night_stop import find_ffmpeg  # noqa: E402
 
 LIBRARY = ROOT / "library" / "characters"
 CACHE = PIPELINE / ".cache" / "traced"
-CELL_W, CELL_H = 64, 96
-FOOT = (32, 92)
+CELL_W, CELL_H = 112, 96      # wide enough for a body on the ground or a levelled rifle
+FOOT = (56, 92)
 BODY_H = 75
 OUTLINE = (24, 18, 30)
 KEY_DISTANCE = 70.0       # how far from the backdrop colour a pixel must be to count as the actor

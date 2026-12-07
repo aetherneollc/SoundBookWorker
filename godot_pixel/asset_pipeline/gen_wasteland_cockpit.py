@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Driver's-eye cockpit for the wasteland SUV: a big wheel in front, hands at 9 and 3.
+"""Driver's-eye cockpit for the wasteland SUV: left-hand drive, two seats, hands on the wheel at 9 and 3.
 
     python asset_pipeline/gen_wasteland_cockpit.py [--review PNG]
 
@@ -37,11 +37,12 @@ def green(rgb: np.ndarray) -> np.ndarray:
     return (g > 120) & (g > r * 1.35) & (g > b * 1.35)
 
 
-def components(mask: np.ndarray, least: int) -> np.ndarray:
-    """Keep 4-connected regions of at least `least` pixels."""
+def components(mask: np.ndarray, least: int, largest_only: bool = False) -> np.ndarray:
+    """Keep 4-connected regions of at least `least` pixels, or just the biggest one."""
     height, width = mask.shape
     seen = np.zeros_like(mask, dtype=bool)
     keep = np.zeros_like(mask, dtype=bool)
+    biggest: list = []
     for sy, sx in zip(*np.nonzero(mask)):
         if seen[sy, sx]:
             continue
@@ -54,9 +55,15 @@ def components(mask: np.ndarray, least: int) -> np.ndarray:
                 if 0 <= ny < height and 0 <= nx < width and mask[ny, nx] and not seen[ny, nx]:
                     seen[ny, nx] = True
                     stack.append((ny, nx))
-        if len(region) >= least:
+        if largest_only:
+            if len(region) > len(biggest):
+                biggest = region
+        elif len(region) >= least:
             ys, xs = zip(*region)
             keep[list(ys), list(xs)] = True
+    if largest_only and biggest:
+        ys, xs = zip(*biggest)
+        keep[list(ys), list(xs)] = True
     return keep
 
 
@@ -77,7 +84,9 @@ def build(review: Path | None = None) -> Path:
     shape = Image.fromarray((layer * 255).astype(np.uint8))
     shape = shape.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3))
     shape = shape.filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.MinFilter(7))
-    layer = components(np.asarray(shape) > 127, 400)
+    # The wheel with the hands and sleeves on it is one connected shape and by far the largest
+    # difference; smaller ones are the edit redrawing bits of dashboard.
+    layer = components(np.asarray(shape) > 127, 400, largest_only=True)
 
     # Wheel centre: fit a circle to the rim's upper arc, the top outline of the layer. Lower down
     # the outline belongs to hands and sleeves, so only the first rows under the highest point count.
@@ -95,18 +104,26 @@ def build(review: Path | None = None) -> Path:
     cx, cy = float(-d_coef / 2.0), float(-e_coef / 2.0)
     radius = float(np.sqrt(max(1.0, cx * cx + cy * cy - f_coef)))
 
-    # The wheel is dark and so are parts of the dashboard behind it, where the two pictures do not
-    # differ enough. Its rim and hub are known shapes now, so take their dark pixels directly.
+    # Now that the wheel is located, keep only what can belong to the steering layer:
+    #  - the wheel disc, and below its centre the strip the forearms come up through;
+    #  - not the opening in the upper half of the wheel: the gauges seen through it are part of the
+    #    dashboard and must stay still when the wheel turns;
+    #  - the dark rim and hub even where the dashboard behind is just as dark and the pictures agree.
     tone = full.astype(np.float32) / 255.0
     value = tone.max(-1)
     dark = (value < 0.42) & ((value - tone.min(-1)) < 0.16)
     yy, xx = np.mgrid[0:SIZE[1], 0:SIZE[0]]
     reach = np.hypot(xx - cx, yy - cy)
-    layer |= dark & (reach > radius * 0.80) & (reach < radius * 1.05)
-    layer |= dark & (reach < radius * 0.55)
+    upward = np.degrees(np.arctan2(xx - cx, cy - yy))          # 0 straight up, +-90 sideways
+    opening = (reach > radius * 0.42) & (reach < radius * 0.86) & (np.abs(upward) < 62)
+    arms = (yy > cy) & (np.abs(xx - cx) < radius * 1.7)
+    layer &= (reach < radius * 1.06) | arms
+    layer |= dark & (reach > radius * 0.86) & (reach < radius * 1.05)
+    layer |= dark & (reach < radius * 0.42)
+    layer &= ~opening
     shape = Image.fromarray((layer * 255).astype(np.uint8))
     shape = shape.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(3))
-    layer = components(np.asarray(shape) > 127, 400)
+    layer = components((np.asarray(shape) > 127) & ~opening, 300)
 
     # One palette for the plate and every steering frame.
     big_mask = Image.fromarray((layer * 255).astype(np.uint8)).resize(full_raw.size, Image.NEAREST)
@@ -197,8 +214,8 @@ def build(review: Path | None = None) -> Path:
 
 # Mirror glass measured on the 320x180 plate (x, y, w, h).
 MIRRORS = {
-    "rearview_mirror_rect": [138, 16, 45, 11],
-    "left_mirror_rect": [2, 57, 14, 35],
+    "rearview_mirror_rect": [181, 32, 51, 13],
+    "left_mirror_rect": [2, 84, 17, 40],
 }
 
 

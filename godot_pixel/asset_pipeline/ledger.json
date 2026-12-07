@@ -1131,6 +1131,188 @@
       "estimated_cost_usd": 0.1,
       "input_hash": "1e12dfc0dd8a98c15f36fd379dfd8643801d5235679f7c8a57140804399d91ad",
       "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:27:32Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "spike-char-stride",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "bd4fd739bc2d81652dc6ffef713d0847cd4b2c86b3de7ddcd79058410a5643c7",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:27:34Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "spike-char-pickup",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "ffdd155c72726f28b23f455dc82c8df384d3d560b1c89402638c07c6105e7f94",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:27:36Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "spike-char-fall",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "b0c51cb9627ce8ff1ace77067ba864fac4cf5ac18bf9cb8efe34f95cc81bf8bc",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:27:37Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "spike-char-hit",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "d095d9720982303b6836c2d867d45968c50102d4b924d57b62bb6f0bf5b72890",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:27:40Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "spike-char-walk_armed",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "5ab07697c78976c1e44ebd2fa53055836651bbbf7859c569d10b39a685458710",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:27:42Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "spike-char-run_armed",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "a04c1feb43862bd18f69e65b9b754591fbf73bde9b7a1042f7b35ad23f23e081",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:36:11Z",
+      "model": "fal-ai/flux-2/klein/4b",
+      "tag": "cockpit-v3-full",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.005161,
+      "input_hash": "cff0158d171b7b7cad4548a0677942b1857959a703dc782be3a76fa23ea11c29",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:36:14Z",
+      "model": "fal-ai/flux-2/klein/4b",
+      "tag": "cockpit-v3-full",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.005161,
+      "input_hash": "cadf6b073c46d4b9a2346553be7e52ce3fcd5df7663bdd58abef79ed3d2bd722",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:36:16Z",
+      "model": "fal-ai/flux-2/klein/4b",
+      "tag": "cockpit-v3-full",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.005161,
+      "input_hash": "94f265ea6e9129e461833d959b74c3fff01c0fabcf73f2706f655efc66d470b9",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:36:41Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "cockpit-v2-empty",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.010322,
+      "input_hash": "b4ede0212eb6bd16c9a75e96db0772c7c6dd7829e5bd9fc87dac2f48ddc9ad03",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:36:45Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "cockpit-v2-empty",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.010322,
+      "input_hash": "90088007bc1dcfd2af0c0a52f563983ef7aa9117972dc9b93d640a0de9520667",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:37:07Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "cockpit-v2-empty",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.010322,
+      "input_hash": "dfa6024a4c391a13b24363561329e8d8c5b29cc9694d61891f0b9746eee27bbf",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:37:12Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "cockpit-v2-empty",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.010322,
+      "input_hash": "ab4bf18caf45dff9e94209925c3a53ec53ed699140ce701752decca4d6f71c5c",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:37:17Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "cockpit-v2-empty",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.010322,
+      "input_hash": "a74b277f74f19502dc3d3f41502202933826e032d8a5415dd3f9e5a499c69daf",
+      "status": "COMPLETED"
     }
   ]
 }
