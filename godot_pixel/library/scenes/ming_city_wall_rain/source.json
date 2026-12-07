@@ -1,13 +1,18 @@
 {
-  "origin": "parallax_layered",
-  "provider": "godot_pixel",
-  "model": "gen_parallax_scene",
-  "prompt": "\u5357\u660e\u96e8\u591c\u57ce\u697c ming",
+  "origin": "ai_reference_pixelized",
+  "provider": "gemini",
+  "model": "gemini-2.5-flash-image",
+  "prompt": "Match the exact crisp 16-bit side-view pixel art aesthetic and atmospheric perspective of the snow mountain reference image. Side-view orthographic 2D game stage background of a late Ming Dynasty stone city fortress wall and watchtower gate",
   "seed": 1644,
+  "raw": "ming_city_wall_rain_raw.png",
+  "raw_rows": [
+    228,
+    708
+  ],
   "cost_usd": 0.0,
-  "license": "CC0-1.0",
-  "author": "soundbook_pipeline",
-  "source_url": "local://gen_parallax_scene",
-  "input_hash": "30022fbaa0360996",
-  "created_at": "2026-12-04T00:00:00Z"
+  "license": "generated",
+  "author": "ai_pipeline",
+  "source_url": "provider://gemini",
+  "input_hash": "0fa447d5c2730c28",
+  "created_at": "2026-12-08T00:00:00Z"
 }

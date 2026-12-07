@@ -1,13 +1,18 @@
 {
-  "origin": "parallax_layered",
-  "provider": "godot_pixel",
-  "model": "gen_parallax_scene",
-  "prompt": "\u660e\u672b\u6c5f\u5357\u96e8\u5df7 ming",
+  "origin": "ai_reference_pixelized",
+  "provider": "gemini",
+  "model": "gemini-2.5-flash-image",
+  "prompt": "Match the exact crisp 16-bit side-view pixel art aesthetic and warm-vs-cool lighting of the second reference image. Side-view orthographic 2D game stage background of a late Ming Dynasty Jiangnan rainy night street. Midground: whitewashed w",
   "seed": 1644,
+  "raw": "ming_street_night_raw.png",
+  "raw_rows": [
+    0,
+    672
+  ],
   "cost_usd": 0.0,
-  "license": "CC0-1.0",
-  "author": "soundbook_pipeline",
-  "source_url": "local://gen_parallax_scene",
-  "input_hash": "775c445b2dde1e47",
-  "created_at": "2026-12-04T00:00:00Z"
+  "license": "generated",
+  "author": "ai_pipeline",
+  "source_url": "provider://gemini",
+  "input_hash": "3ad63308c90a6cba",
+  "created_at": "2026-12-08T00:00:00Z"
 }

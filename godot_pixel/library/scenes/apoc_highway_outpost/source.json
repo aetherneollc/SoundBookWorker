@@ -1,13 +1,18 @@
 {
-  "origin": "parallax_layered",
-  "provider": "godot_pixel",
-  "model": "gen_parallax_scene",
-  "prompt": "\u672b\u65e5\u9ad8\u67b6\u54e8\u7ad9 apocalypse",
-  "seed": 1644,
+  "origin": "ai_reference_pixelized",
+  "provider": "fal",
+  "model": "fal-ai/flux-2/klein/4b/edit",
+  "prompt": "Draw a new scene in exactly the same detailed 16-bit pixel art style, pixel size, colour palette and fiery dusk lighting as the reference image. Side-view orthographic 2D game stage background. An abandoned desert roadside gas station used ",
+  "seed": 41201,
+  "raw": "apoc_highway_outpost_dusk_raw.png",
+  "raw_rows": [
+    0,
+    672
+  ],
   "cost_usd": 0.0,
-  "license": "CC0-1.0",
-  "author": "soundbook_pipeline",
-  "source_url": "local://gen_parallax_scene",
-  "input_hash": "ea3b11adb685c1fc",
-  "created_at": "2026-12-04T00:00:00Z"
+  "license": "generated",
+  "author": "ai_pipeline",
+  "source_url": "provider://fal",
+  "input_hash": "bddbb7e0c2857d8d",
+  "created_at": "2026-12-08T00:00:00Z"
 }

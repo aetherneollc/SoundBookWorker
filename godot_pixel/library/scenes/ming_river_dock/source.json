@@ -1,13 +1,18 @@
 {
-  "origin": "parallax_layered",
-  "provider": "godot_pixel",
-  "model": "gen_parallax_scene",
-  "prompt": "\u5357\u660e\u5bd2\u6c5f\u53e4\u6e21 ming",
+  "origin": "ai_reference_pixelized",
+  "provider": "gemini",
+  "model": "gemini-2.5-flash-image",
+  "prompt": "Match the exact crisp 16-bit side-view pixel art aesthetic, pixel grid unity, and atmospheric depth of the reference images. Side-view orthographic 2D game stage background of a late Ming Dynasty misty rainy river pier at dusk. Upper third:",
   "seed": 1644,
+  "raw": "ming_river_dock_raw.png",
+  "raw_rows": [
+    36,
+    708
+  ],
   "cost_usd": 0.0,
-  "license": "CC0-1.0",
-  "author": "soundbook_pipeline",
-  "source_url": "local://gen_parallax_scene",
-  "input_hash": "dfc4af54acb62545",
-  "created_at": "2026-12-04T00:00:00Z"
+  "license": "generated",
+  "author": "ai_pipeline",
+  "source_url": "provider://gemini",
+  "input_hash": "64117a27c38dabb5",
+  "created_at": "2026-12-08T00:00:00Z"
 }

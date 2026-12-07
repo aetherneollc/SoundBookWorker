@@ -1,13 +1,18 @@
 {
-  "origin": "parallax_layered",
-  "provider": "godot_pixel",
-  "model": "gen_parallax_scene",
-  "prompt": "\u672b\u65e5\u5e9f\u589f\u957f\u8857 apocalypse",
+  "origin": "ai_reference_pixelized",
+  "provider": "gemini",
+  "model": "gemini-2.5-flash-image",
+  "prompt": "Match the exact crisp 16-bit side-view pixel art aesthetic and rich hand-crafted pixel detail of the reference images (Metal Slug / indie pixel art quality). Side-view orthographic 2D game stage background of a post-apocalyptic ruined city ",
   "seed": 1644,
+  "raw": "apoc_ruined_street_raw.png",
+  "raw_rows": [
+    16,
+    688
+  ],
   "cost_usd": 0.0,
-  "license": "CC0-1.0",
-  "author": "soundbook_pipeline",
-  "source_url": "local://gen_parallax_scene",
-  "input_hash": "0bb2b5b8d6c7e767",
-  "created_at": "2026-12-04T00:00:00Z"
+  "license": "generated",
+  "author": "ai_pipeline",
+  "source_url": "provider://gemini",
+  "input_hash": "1dbacd9b4cbc9378",
+  "created_at": "2026-12-08T00:00:00Z"
 }

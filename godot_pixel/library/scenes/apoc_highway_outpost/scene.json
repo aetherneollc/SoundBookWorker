@@ -1,75 +1,40 @@
 {
   "schema_version": 1,
   "scene_id": "apoc_highway_outpost",
-  "title": "末日高架哨站",
+  "title": "末日公路哨站",
   "template": "waterfront_road",
-  "palette": "apocalypse",
+  "palette": "plate_apoc_highway_outpost",
   "size": [
-    480,
+    640,
     320
   ],
   "lanes": {
-    "far": 274,
-    "mid": 286,
+    "far": 276,
+    "mid": 288,
     "near": 298
   },
   "walk_x": [
     24,
-    456
+    616
   ],
+  "ground_y": 248,
   "layers": [
     {
       "file": "bg.png",
       "z": "back"
     }
   ],
-  "parallax_layers": [
-    {
-      "file": "sky_far.png",
-      "factor": 0.15,
-      "y": 0
-    },
-    {
-      "file": "vista_far.png",
-      "factor": 0.35,
-      "y": 0
-    },
-    {
-      "file": "mid_main.png",
-      "factor": 0.72,
-      "y": 0
-    },
-    {
-      "file": "near_ground.png",
-      "factor": 1.0,
-      "y": 0
-    }
-  ],
-  "occluders": [
-    {
-      "id": "rusted_fuel_pump",
-      "file": "occ_fuel_pump.png",
-      "pos": [
-        228,
-        176
-      ],
-      "base_y": 308,
-      "size": [
-        56,
-        132
-      ]
-    }
-  ],
+  "occluders": [],
   "states": {},
   "ambient": [
     {
       "type": "effect",
       "kind": "flicker",
       "rect": [
-        220,
-        175,
-        42,
-        34
+        336,
+        186,
+        20,
+        24
       ]
     },
     {
@@ -84,28 +49,28 @@
   "wet_ground": false,
   "shelter_rects": [
     [
-      180,
-      132,
-      150,
-      48
+      36,
+      118,
+      280,
+      132
     ]
   ],
   "point_lights": [
     {
-      "id": "pump_lamp",
-      "x": 256,
-      "y": 204,
-      "radius": 78,
-      "color": "#fbc952",
-      "intensity": 1.0
+      "id": "booth_window",
+      "x": 345,
+      "y": 210,
+      "radius": 70,
+      "color": "#f8b860",
+      "intensity": 0.9
     },
     {
-      "id": "guard_lamp",
-      "x": 148,
-      "y": 156,
-      "radius": 70,
-      "color": "#fff2b0",
-      "intensity": 0.85
+      "id": "pump_lamp",
+      "x": 150,
+      "y": 200,
+      "radius": 60,
+      "color": "#fbc952",
+      "intensity": 0.6
     }
   ],
   "light": {
@@ -126,15 +91,15 @@
       120
     ],
     "scene_xy": [
-      256,
-      274
+      320,
+      276
     ]
   },
   "landmarks": [
     {
       "id": "rusted_fuel_pump",
-      "x": 256,
-      "y": 286,
+      "x": 150,
+      "y": 288,
       "iso_map": "iso_wasteland_stronghold",
       "iso_xy": [
         290,
@@ -143,8 +108,8 @@
     },
     {
       "id": "highway_bastion",
-      "x": 120,
-      "y": 250,
+      "x": 345,
+      "y": 276,
       "iso_map": "iso_wasteland_stronghold",
       "iso_xy": [
         156,

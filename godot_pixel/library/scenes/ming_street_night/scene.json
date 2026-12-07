@@ -3,63 +3,28 @@
   "scene_id": "ming_street_night",
   "title": "明末江南雨巷",
   "template": "street_storefront",
-  "palette": "ming",
+  "palette": "plate_ming_street_night",
   "size": [
-    480,
+    640,
     320
   ],
   "lanes": {
-    "far": 268,
-    "mid": 282,
+    "far": 274,
+    "mid": 286,
     "near": 296
   },
   "walk_x": [
     24,
-    456
+    616
   ],
+  "ground_y": 250,
   "layers": [
     {
       "file": "bg.png",
       "z": "back"
     }
   ],
-  "parallax_layers": [
-    {
-      "file": "sky_far.png",
-      "factor": 0.15,
-      "y": 0
-    },
-    {
-      "file": "vista_far.png",
-      "factor": 0.35,
-      "y": 0
-    },
-    {
-      "file": "mid_main.png",
-      "factor": 0.72,
-      "y": 0
-    },
-    {
-      "file": "near_ground.png",
-      "factor": 1.0,
-      "y": 0
-    }
-  ],
-  "occluders": [
-    {
-      "id": "shop_awning_pillar",
-      "file": "occ_awning_pillar.png",
-      "pos": [
-        318,
-        156
-      ],
-      "base_y": 308,
-      "size": [
-        22,
-        152
-      ]
-    }
-  ],
+  "occluders": [],
   "states": {},
   "ambient": [
     {
@@ -70,28 +35,28 @@
   "wet_ground": true,
   "shelter_rects": [
     [
-      250,
-      148,
-      170,
-      56
+      355,
+      150,
+      135,
+      95
     ]
   ],
   "point_lights": [
     {
       "id": "shop_lantern",
-      "x": 286,
-      "y": 162,
-      "radius": 96,
+      "x": 265,
+      "y": 200,
+      "radius": 84,
       "color": "#fae0a4",
-      "intensity": 1.1
+      "intensity": 0.9
     },
     {
-      "id": "brazier",
-      "x": 120,
-      "y": 236,
-      "radius": 72,
-      "color": "#f08768",
-      "intensity": 0.9
+      "id": "stall_lantern",
+      "x": 425,
+      "y": 200,
+      "radius": 76,
+      "color": "#f6c878",
+      "intensity": 0.8
     }
   ],
   "light": {
@@ -112,15 +77,15 @@
       195
     ],
     "scene_xy": [
-      300,
-      220
+      320,
+      286
     ]
   },
   "landmarks": [
     {
       "id": "shop_awning",
-      "x": 320,
-      "y": 210,
+      "x": 425,
+      "y": 250,
       "iso_map": "iso_ming_walled_city",
       "iso_xy": [
         425,
@@ -129,7 +94,7 @@
     },
     {
       "id": "east_court_fire",
-      "x": 420,
+      "x": 560,
       "y": 250,
       "iso_map": "iso_ming_walled_city",
       "iso_xy": [

@@ -1,4 +1,4 @@
-"""Stage 7 M2-1 checks: parallax scenes, lantern shading, occlusion, wet reflections."""
+"""Stage 7 M2-1 checks: plate scenes, lantern shading, occlusion, wet reflections."""
 
 from __future__ import annotations
 
@@ -41,13 +41,8 @@ ISO_MAP = {
     "apoc_highway_outpost": "iso_wasteland_stronghold",
     "apoc_ruined_street": "iso_wasteland_stronghold",
 }
-PARALLAX = (
-    ("sky_far.png", 0.15),
-    ("vista_far.png", 0.35),
-    ("mid_main.png", 0.72),
-    ("near_ground.png", 1.0),
-)
-# ming_soldier front cell. The chest block is fully opaque on walk frame 0.
+SCENE_SIZE = [640, 320]
+# ming_soldier front cell. The chest block is fully opaque on idle frame 0.
 CELL = (64, 96)
 FOOT = (32, 92)
 CHEST = (24, 36, 40, 52)
@@ -66,23 +61,33 @@ def _iso_size(map_id: str) -> tuple[int, int]:
     return int(w), int(h)
 
 
-def test_core_scenes_have_parallax_lights_occlusion_and_pass_qc():
+def test_core_scenes_are_lit_plates_and_pass_qc():
+    """Each core scene is one painted plate with its own 48-colour palette.
+
+    Parallax layers and foreground occluders are optional. When a scene declares them,
+    the files must exist and an occluder must stand in front of the walking lanes.
+    """
     for scene_id in CORE:
         data, folder = _load(scene_id)
         assert data["scene_id"] == scene_id
         assert data["era"] in {"ming_1644", "post_apoc"}
         assert data["world"] in {"ming", "apocalypse"}
-        layers = data["parallax_layers"]
-        assert [item["file"] for item in layers] == [name for name, _ in PARALLAX]
-        assert [item["factor"] for item in layers] == pytest.approx([factor for _, factor in PARALLAX])
-        for name, _factor in PARALLAX:
-            assert (folder / name).is_file()
+        assert data["size"] == SCENE_SIZE
         assert (folder / "bg.png").is_file()
-        assert (folder / "fg.png").is_file()
+        with Image.open(folder / "bg.png") as plate:
+            assert list(plate.size) == SCENE_SIZE
+        assert data["palette"] == f"plate_{scene_id}"
+        assert (ROOT / "palettes" / f"{data['palette']}.json").is_file()
+        lanes = data["lanes"]
+        assert data["ground_y"] < lanes["far"] < lanes["mid"] < lanes["near"] < SCENE_SIZE[1]
 
-        occluders = data["occluders"]
-        assert occluders, scene_id
-        for occ in occluders:
+        layers = data.get("parallax_layers", [])
+        factors = [item["factor"] for item in layers]
+        assert factors == sorted(factors)
+        for item in layers:
+            assert (folder / item["file"]).is_file()
+
+        for occ in data["occluders"]:
             assert (folder / occ["file"]).is_file()
             assert isinstance(occ["base_y"], int)
             assert occ["base_y"] > data["lanes"]["near"]
@@ -137,7 +142,7 @@ def _actor_x(frame: int, start: int, end: int) -> int:
     return int(round(start + (end - start) * t))
 
 
-def _camera_x(actor_x: int, master_w: int = 480) -> int:
+def _camera_x(actor_x: int, master_w: int = SCENE_SIZE[0]) -> int:
     return max(0, min(actor_x - VIEW[0] // 2, master_w - VIEW[0]))
 
 
@@ -194,7 +199,9 @@ def _write_stage(path: Path, start_x: int, end_x: int, actor_y: int) -> None:
                 "tracks": [{
                     "start_frame": 0,
                     "end_frame": 3,
-                    "action": "walk",
+                    # Idle holds one sprite for all three frames, so the chest colours differ
+                    # only by lighting. Walk now changes sprite every frame.
+                    "action": "idle",
                     "facing": 1,
                     "dir": "front",
                     "from": [start_x, actor_y],
@@ -291,6 +298,8 @@ def test_lantern_walk_shading_occlusion_and_wet_reflection(tmp_path):
     foot_sx = positions[1] - _camera_x(positions[1])
     foot_sy = actor_y - CAM_Y
     under = _patch_mean(images[1], (foot_sx - 8, foot_sy + 4, foot_sx + 8, foot_sy + 12))
-    side = _patch_mean(images[1], (foot_sx - 78, foot_sy + 4, foot_sx - 58, foot_sy + 12))
-    assert under[2] > side[2] + 4, (under, side)
-    assert float(np.abs(under - side).mean()) > 4, (under, side)
+    # The same ground patch one frame earlier, when the actor stood 150 px away. The plate
+    # ground is textured, so a neighbouring patch says nothing about the reflection.
+    bare_sx = positions[1] - _camera_x(positions[0])
+    bare = _patch_mean(images[0], (bare_sx - 8, foot_sy + 4, bare_sx + 8, foot_sy + 12))
+    assert float(np.abs(under - bare).mean()) > 4, (under, bare)

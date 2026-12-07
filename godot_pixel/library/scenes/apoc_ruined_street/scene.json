@@ -3,73 +3,48 @@
   "scene_id": "apoc_ruined_street",
   "title": "末日废墟长街",
   "template": "open_street",
-  "palette": "apocalypse",
+  "palette": "plate_apoc_ruined_street",
   "size": [
-    480,
+    640,
     320
   ],
   "lanes": {
-    "far": 268,
-    "mid": 282,
-    "near": 296
+    "far": 276,
+    "mid": 288,
+    "near": 298
   },
   "walk_x": [
     24,
-    456
+    616
   ],
+  "ground_y": 240,
   "layers": [
     {
       "file": "bg.png",
       "z": "back"
     }
   ],
-  "parallax_layers": [
-    {
-      "file": "sky_far.png",
-      "factor": 0.15,
-      "y": 0
-    },
-    {
-      "file": "vista_far.png",
-      "factor": 0.35,
-      "y": 0
-    },
-    {
-      "file": "mid_main.png",
-      "factor": 0.72,
-      "y": 0
-    },
-    {
-      "file": "near_ground.png",
-      "factor": 1.0,
-      "y": 0
-    }
-  ],
-  "occluders": [
-    {
-      "id": "concrete_cover_column",
-      "file": "occ_cover_column.png",
-      "pos": [
-        332,
-        140
-      ],
-      "base_y": 308,
-      "size": [
-        44,
-        168
-      ]
-    }
-  ],
+  "occluders": [],
   "states": {},
   "ambient": [
     {
       "type": "effect",
-      "kind": "steam",
+      "kind": "flicker",
       "rect": [
-        140,
-        224,
-        36,
-        26
+        204,
+        214,
+        22,
+        18
+      ]
+    },
+    {
+      "type": "effect",
+      "kind": "flicker",
+      "rect": [
+        420,
+        214,
+        20,
+        18
       ]
     },
     {
@@ -84,28 +59,28 @@
   "wet_ground": false,
   "shelter_rects": [
     [
-      300,
-      118,
+      255,
       150,
-      52
+      150,
+      90
     ]
   ],
   "point_lights": [
     {
-      "id": "wreck_fire",
-      "x": 156,
-      "y": 214,
-      "radius": 88,
+      "id": "barrel_fire_west",
+      "x": 213,
+      "y": 226,
+      "radius": 64,
       "color": "#f38f30",
-      "intensity": 1.05
+      "intensity": 0.9
     },
     {
-      "id": "ember_barrel",
-      "x": 390,
-      "y": 228,
+      "id": "barrel_fire_east",
+      "x": 428,
+      "y": 226,
       "radius": 64,
-      "color": "#e06028",
-      "intensity": 0.8
+      "color": "#f38f30",
+      "intensity": 0.9
     }
   ],
   "light": {
@@ -126,14 +101,14 @@
       220
     ],
     "scene_xy": [
-      354,
-      282
+      320,
+      288
     ]
   },
   "landmarks": [
     {
       "id": "concrete_cover",
-      "x": 354,
+      "x": 300,
       "y": 296,
       "iso_map": "iso_wasteland_stronghold",
       "iso_xy": [
@@ -143,8 +118,8 @@
     },
     {
       "id": "burned_block",
-      "x": 156,
-      "y": 268,
+      "x": 120,
+      "y": 276,
       "iso_map": "iso_wasteland_stronghold",
       "iso_xy": [
         211,
