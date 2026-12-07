@@ -302,6 +302,23 @@ func _prop_runtime(shot: Dictionary, index: int) -> Array:
 				if item != null:
 					item.state = str(ev.get("state", item.state))
 					item.state_frame = int(ev.frame)
+			"prop_move":
+				# Events run in frame order, so item.at is still the start point here.
+				if item != null and item.at is Array and ev.get("to") is Array:
+					var dest: Array = ev.to
+					var span := maxi(1, int(ev.get("frames", 1)))
+					var u := clampf(float(index - int(ev.frame) + 1) / float(span), 0.0, 1.0)
+					match str(ev.get("ease", "linear")):
+						"in":
+							u = u * u
+						"out":
+							u = 1.0 - (1.0 - u) * (1.0 - u)
+						"inout":
+							u = u * u * (3.0 - 2.0 * u)
+					item.at = [
+						roundi(lerpf(float(item.at[0]), float(dest[0]), u)),
+						roundi(lerpf(float(item.at[1]), float(dest[1]), u)),
+					]
 	return items
 
 func _find_prop(items: Array, id: String):
@@ -3158,9 +3175,9 @@ func _nearest_light_bias(top: Vector2i, image_size: Vector2i, lights: Array) -> 
 	falloff = falloff * falloff * float(best.intensity)
 	var hx_abs := absi(int(best.x) - cx)
 	var under := hx_abs <= 36
-	if under:
-		falloff = maxf(falloff, 0.62 * float(best.intensity))
-	falloff = clampf(falloff, 0.0, 1.35)
+	# No floor for an actor under the lamp: a forced 0.62 turned the whole sprite
+	# into a flat lamp-coloured silhouette the moment it crossed that column.
+	falloff = clampf(falloff, 0.0, 1.0)
 	var sign := 1 if int(best.x) >= cx else -1
 	var shadow_dx := -sign * clampi(1 + roundi(5.0 * clampf(falloff, 0.0, 1.0)), 1, 6)
 	return {
@@ -3207,15 +3224,15 @@ func _shade_actor_point_light(image: Image, bias: Dictionary) -> Image:
 			elif side >= 0.0:
 				lit = clampf(0.28 + 0.72 * side + 0.14 * vertical, 0.0, 1.15)
 			if lit > 0.0:
-				var lift := clampf(falloff * lit, 0.0, 1.25)
-				var nr := clampi(color.r8 + roundi(float(lr - color.r8) * 0.62 * lift + 36.0 * lift), 0, 255)
-				var ng := clampi(color.g8 + roundi(float(lg - color.g8) * 0.36 * lift + 14.0 * lift), 0, 255)
-				var nb := clampi(color.b8 + roundi(float(lb - color.b8) * 0.06 * lift - 12.0 * lift), 0, 255)
+				var lift := clampf(falloff * lit, 0.0, 1.0)
+				var nr := clampi(color.r8 + roundi(float(lr - color.r8) * 0.30 * lift + 10.0 * lift), 0, 255)
+				var ng := clampi(color.g8 + roundi(float(lg - color.g8) * 0.22 * lift + 5.0 * lift), 0, 255)
+				var nb := clampi(color.b8 + roundi(float(lb - color.b8) * 0.06 * lift - 5.0 * lift), 0, 255)
 				shaded.set_pixel(x, y, Color8(nr, ng, nb, color.a8))
 			else:
 				var dark := clampf(falloff * (-side) * 0.75, 0.0, 1.0)
-				var nr2 := clampi(color.r8 - roundi(28.0 * dark), 0, 255)
-				var ng2 := clampi(color.g8 - roundi(16.0 * dark), 0, 255)
+				var nr2 := clampi(color.r8 - roundi(18.0 * dark), 0, 255)
+				var ng2 := clampi(color.g8 - roundi(12.0 * dark), 0, 255)
 				var nb2 := clampi(color.b8 - roundi(4.0 * dark), 0, 255)
 				shaded.set_pixel(x, y, Color8(nr2, ng2, nb2, color.a8))
 	return shaded

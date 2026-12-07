@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "prop_id": "wasteland_suv_side",
+  "title": "废土越野车侧视（可开门上下车）",
+  "role": "vehicle",
+  "era": "post_apoc",
+  "world": "apocalypse",
+  "style_tier": "production_v2",
+  "allowed_roles": [
+    "vehicle",
+    "prop"
+  ],
+  "deprecated": false,
+  "tags": [
+    "suv",
+    "side",
+    "post_apoc",
+    "door_sequence"
+  ],
+  "holdable": false,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "door_open": {
+      "row": 1,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "occupied": {
+      "row": 2,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "headlights_on": {
+      "row": 3,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "enter_seq": {
+      "row": 4,
+      "frames": 32,
+      "fps": 12,
+      "loop": false
+    },
+    "exit_seq": {
+      "row": 5,
+      "frames": 32,
+      "fps": 12,
+      "loop": false
+    },
+    "driving": {
+      "row": 6,
+      "frames": 6,
+      "fps": 24,
+      "loop": true
+    }
+  },
+  "cell": [
+    224,
+    96
+  ],
+  "foot": [
+    128,
+    95
+  ],
+  "shadow_w": 0,
+  "facing": -1,
+  "seat_space": "cell",
+  "seat": {
+    "x": 139,
+    "y": 55
+  },
+  "door_anchor": {
+    "x": 145,
+    "y": 95
+  },
+  "door_anchor_role": "feet_beside_driver_door",
+  "stand_point": {
+    "x": 145,
+    "y": 95,
+    "role": "feet_beside_driver_door"
+  },
+  "door_handle": {
+    "x": 136,
+    "y": 43,
+    "role": "hand_on_handle"
+  },
+  "door_sequence": {
+    "actor": "apoc_survivor",
+    "enter_state": "enter_seq",
+    "exit_state": "exit_seq",
+    "frames": 32,
+    "fps": 12,
+    "actor_facing": -1,
+    "stand_offset": [
+      17,
+      0
+    ]
+  },
+  "landmarks": {
+    "space": "cell",
+    "origin": "top_left",
+    "y_axis": "down",
+    "front_contact": [
+      74,
+      95
+    ],
+    "rear_contact": [
+      181,
+      95
+    ],
+    "door_hinge": [
+      106,
+      36
+    ],
+    "door_handle": [
+      136,
+      43
+    ],
+    "sill": [
+      139,
+      63
+    ],
+    "seat_surface": [
+      139,
+      57
+    ],
+    "stand_point": [
+      145,
+      95
+    ]
+  }
+}

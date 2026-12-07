@@ -489,6 +489,13 @@ def _check_events(events, start: int, end: int, actor_ids: set, present: dict, p
             prop, state = event.get("prop"), event.get("state")
             require(prop in present and isinstance(state, str) and state in prop_states[prop], "invalid prop_state")
             present[prop]["state"] = state
+        elif op == "prop_move":
+            # A ground prop glides from where it stands to `to` over `frames` frames.
+            prop = event.get("prop")
+            require(prop in present and present[prop]["holder"] is None and present[prop]["at"] is not None, "invalid prop_move")
+            require(_is_int(event.get("frames")) and event["frames"] > 0, "prop_move frames must be positive")
+            require(event.get("ease", "linear") in ("linear", "in", "out", "inout"), "prop_move ease must be linear, in, out, or inout")
+            present[prop]["at"] = _point(event.get("to"), "prop_move to")
         elif op == "vehicle_mount":
             prop, actor = event.get("prop"), event.get("actor")
             require(prop in present and present[prop]["holder"] is None and present[prop]["at"] is not None and actor in actor_ids, "invalid vehicle_mount")
