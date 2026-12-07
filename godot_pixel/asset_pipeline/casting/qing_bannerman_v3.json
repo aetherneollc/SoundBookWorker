@@ -1,0 +1,22 @@
+{
+  "char_id": "qing_bannerman_v3",
+  "meta": {
+    "name": "清军旗甲",
+    "title": "清军旗甲",
+    "era": "ming_1644",
+    "world": "ming",
+    "tags": ["明末", "清军", "反派"],
+    "persona": {"age": "adult", "gender": "m", "build": "heavy"}
+  },
+  "appearance": "A Manchu bannerman warrior of the year 1644, a broad-shouldered man in his forties with a thin moustache, a pointed steel helmet with a tall spike and a black plume, a knee-length blue padded brigandine coat studded with brass rivets and wide shoulder guards, dark blue trousers and black leather boots.",
+  "gender": "m",
+  "noun": "warrior",
+  "seed": 7501,
+  "grade": "support",
+  "unarmed": false,
+  "loadouts": [
+    {"prop": "ming_saber", "kind": "blade", "weapon": "a heavy curved steel sabre", "arm": "sabre"},
+    {"prop": "matchlock_gun", "kind": "rifle", "weapon": "a long matchlock musket with a wooden stock", "arm": "musket",
+     "fires": "fires one shot with a bright muzzle flash and strong recoil", "skip": ["walk"]}
+  ]
+}

@@ -1,0 +1,164 @@
+{
+ "char_id": "ming_soldier_v3",
+ "meta": {
+  "name": "明军士兵",
+  "title": "明军士兵",
+  "era": "ming_1644",
+  "world": "ming",
+  "tags": [
+   "明末",
+   "士兵",
+   "主角"
+  ],
+  "persona": {
+   "age": "adult",
+   "gender": "m",
+   "build": "regular"
+  }
+ },
+ "colours": 32,
+ "reference": {
+  "look": "2D side-scrolling game character art, clean cel-shaded illustration with bold dark outlines and flat colours, crisp shapes, no gradients, no blur.",
+  "character": "A Ming dynasty Chinese soldier of the year 1644, a weathered man in his thirties with a short black beard, a wide-brimmed round iron helmet with a small red tassel on top, a knee-length dark red padded brigandine coat studded with brass rivets, a brown leather belt, black trousers and black cloth boots, a curved sabre in a black scabbard hanging at his hip.",
+  "reference": {
+   "prompt": "2D side-scrolling game character art, clean cel-shaded illustration with bold dark outlines and flat colours, crisp shapes, no gradients, no blur. A Ming dynasty Chinese soldier of the year 1644, a weathered man in his thirties with a short black beard, a wide-brimmed round iron helmet with a small red tassel on top, a knee-length dark red padded brigandine coat studded with brass rivets, a brown leather belt, black trousers and black cloth boots, a curved sabre in a black scabbard hanging at his hip. Full body from head to feet, exact side profile view facing right, standing upright and relaxed with his arms at his sides, centred, the whole figure about three quarters of the image height. Plain flat solid magenta background, no floor, no shadow, no text, nothing else in the picture.",
+   "seed": 7401,
+   "model": "fal-ai/flux-2/klein/4b"
+  },
+  "video_model": "fal-ai/kling-video/v2.1/standard/image-to-video, 5 s per action",
+  "weapons": {
+   "ming_saber": {
+    "prompt": "Keep this exact character, the same art style, the same side profile view facing right and the same plain magenta background. He has drawn his sabre: he now holds a curved steel sabre in his right hand, the blade pointing forward and down to the right, away from his body. Nothing else changes.",
+    "seed": 7501,
+    "model": "fal-ai/flux-2/klein/4b/edit"
+   }
+  }
+ },
+ "sheets": {
+  "base": {
+   "idle": {
+    "clip": "look.mp4",
+    "static": true,
+    "pick": "rest",
+    "fps": 6,
+    "loop": true,
+    "pingpong": true
+   },
+   "look_around": {
+    "clip": "look.mp4",
+    "static": true,
+    "max_s": 3.0,
+    "most": 30
+   },
+   "walk": {
+    "clip": "stride.mp4",
+    "gait": "walk"
+   },
+   "run": {
+    "clip": "run.mp4",
+    "gait": "run"
+   },
+   "talk": {
+    "clip": "talk.mp4",
+    "static": true,
+    "pick": "burst",
+    "max_s": 2.4,
+    "loop": true
+   },
+   "pickup_low": {
+    "clip": "pickup.mp4",
+    "static": true,
+    "pick": "dip",
+    "max_s": 1.6
+   },
+   "use": {
+    "clip": "pickup.mp4",
+    "static": true,
+    "pick": "after_dip",
+    "optional": true
+   },
+   "kneel_down": {
+    "clip": "kneel.mp4",
+    "static": true,
+    "pick": "burst",
+    "max_s": 0.9
+   },
+   "crouch_cover": {
+    "clip": "kneel.mp4",
+    "static": true,
+    "pick": "settled",
+    "count": 10,
+    "fps": 6,
+    "loop": true,
+    "pingpong": true
+   }
+  },
+  "ming_saber": {
+   "idle": {
+    "clip": "ming_saber.guard.mp4",
+    "static": true,
+    "pick": "rest",
+    "fps": 6,
+    "loop": true,
+    "pingpong": true
+   },
+   "draw_weapon": {
+    "clip": "ming_saber.guard.mp4",
+    "static": true,
+    "pick": "burst",
+    "max_s": 0.6
+   },
+   "aim": {
+    "clip": "ming_saber.guard.mp4",
+    "static": true,
+    "pick": "settled",
+    "count": 10,
+    "fps": 8,
+    "loop": true,
+    "pingpong": true
+   },
+   "slash": {
+    "clip": "ming_saber.slash.mp4",
+    "static": true,
+    "pick": "burst",
+    "max_s": 0.9,
+    "contact": "front"
+   },
+   "parry": {
+    "clip": "ming_saber.parry.mp4",
+    "static": true,
+    "pick": "burst",
+    "max_s": 0.7,
+    "contact": "away"
+   },
+   "dodge_back": {
+    "clip": "ming_saber.dodge.mp4",
+    "static": true,
+    "pick": "burst",
+    "max_s": 0.8
+   },
+   "run": {
+    "clip": "ming_saber.run.mp4",
+    "gait": "run"
+   },
+   "hit": {
+    "clip": "ming_saber.hit.mp4",
+    "static": true,
+    "pick": "flinch",
+    "max_s": 0.45
+   },
+   "stagger": {
+    "clip": "ming_saber.hit.mp4",
+    "static": true,
+    "pick": "recover",
+    "max_s": 0.9
+   },
+   "die": {
+    "clip": "ming_saber.fall.mp4",
+    "static": true,
+    "pick": "collapse",
+    "max_s": 1.6
+   }
+  }
+ }
+}

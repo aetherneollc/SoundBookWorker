@@ -1,0 +1,20 @@
+{
+  "char_id": "apoc_raider_v3",
+  "meta": {
+    "name": "废土掠夺者",
+    "title": "废土掠夺者",
+    "era": "post_apoc",
+    "world": "apocalypse",
+    "tags": ["末日", "掠夺者", "反派"],
+    "persona": {"age": "adult", "gender": "m", "build": "lean"}
+  },
+  "appearance": "A menacing wasteland raider, a lean man in his forties with a shaved head, a red cloth mask over his nose and mouth and round welding goggles over his eyes, a dark rust-red leather jacket with a spiked metal pad on the shoulder, a bandolier across his chest, black cargo trousers and heavy black boots.",
+  "gender": "m",
+  "noun": "man",
+  "seed": 7301,
+  "grade": "support",
+  "unarmed": false,
+  "loadouts": [
+    {"prop": "assault_rifle", "kind": "rifle", "weapon": "a worn black assault rifle", "arm": "rifle", "extras": ["kneel"]}
+  ]
+}

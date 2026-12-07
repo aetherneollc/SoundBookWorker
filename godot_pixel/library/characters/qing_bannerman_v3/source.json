@@ -1,0 +1,28 @@
+{
+ "origin": "traced_from_generated_video",
+ "source_url": "godot_pixel/asset_pipeline/gen_traced_character.py",
+ "spec": "asset_pipeline/traced/qing_bannerman_v3.json",
+ "reference": {
+  "look": "2D side-scrolling game character art, clean cel-shaded illustration with bold dark outlines and flat colours, crisp shapes, no gradients, no blur.",
+  "character": "A Manchu bannerman warrior of the year 1644, a broad-shouldered man in his forties with a thin moustache, a pointed steel helmet with a tall spike and a black plume, a knee-length blue padded brigandine coat studded with brass rivets and wide shoulder guards, dark blue trousers and black leather boots.",
+  "reference": {
+   "prompt": "2D side-scrolling game character art, clean cel-shaded illustration with bold dark outlines and flat colours, crisp shapes, no gradients, no blur. A Manchu bannerman warrior of the year 1644, a broad-shouldered man in his forties with a thin moustache, a pointed steel helmet with a tall spike and a black plume, a knee-length blue padded brigandine coat studded with brass rivets and wide shoulder guards, dark blue trousers and black leather boots. Full body from head to feet, exact side profile view facing right, standing upright and relaxed with his arms at his sides, centred, the whole figure about three quarters of the image height. Plain flat solid magenta background, no floor, no shadow, no text, nothing else in the picture.",
+   "seed": 7501,
+   "model": "fal-ai/flux-2/klein/4b"
+  },
+  "video_model": "fal-ai/kling-video/v2.1/standard/image-to-video, 5 s per action",
+  "weapons": {
+   "ming_saber": {
+    "prompt": "Keep this exact character, the same art style, the same side profile view facing right and the same plain magenta background. He now holds a heavy curved steel sabre in his right hand, drawn, the blade pointing forward and down to the right, away from his body. Nothing else changes.",
+    "seed": 7601,
+    "model": "fal-ai/flux-2/klein/4b/edit"
+   },
+   "matchlock_gun": {
+    "prompt": "Keep this exact character, the same art style, the same side profile view facing right and the same plain magenta background. He now holds a long matchlock musket with a wooden stock in both hands at low ready, pointing forward and down to the right. Nothing else changes.",
+    "seed": 7601,
+    "model": "fal-ai/flux-2/klein/4b/edit"
+   }
+  }
+ },
+ "license": "generated_internal"
+}

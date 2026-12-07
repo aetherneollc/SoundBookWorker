@@ -4,10 +4,29 @@
   "palette": "ming",
   "era": "ming_1644",
   "world": "ming",
-  "allowed_eras": ["ming_1644", "universal"],
-  "scenes": ["ming_river_dock", "ming_city_wall_rain", "ming_street_night"],
-  "characters": ["ming_soldier", "qing_bannerman", "ming_raider"],
-  "props": ["ming_saber", "matchlock_gun", "ming_wooden_barricade", "ming_fire_brazier", "explosion_pack"],
+  "allowed_eras": [
+    "ming_1644",
+    "universal"
+  ],
+  "scenes": [
+    "ming_river_dock",
+    "ming_city_wall_rain",
+    "ming_street_night"
+  ],
+  "characters": [
+    "ming_soldier",
+    "qing_bannerman",
+    "ming_raider",
+    "qing_bannerman_v3",
+    "ming_soldier_v3"
+  ],
+  "props": [
+    "ming_saber",
+    "matchlock_gun",
+    "ming_wooden_barricade",
+    "ming_fire_brazier",
+    "explosion_pack"
+  ],
   "sfx": {
     "bgm": "bgm_ming_siege.wav",
     "ambience": "rain_loop.wav",

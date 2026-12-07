@@ -1,0 +1,22 @@
+{
+  "char_id": "ming_soldier_v3",
+  "meta": {
+    "name": "明军士兵",
+    "title": "明军士兵",
+    "era": "ming_1644",
+    "world": "ming",
+    "tags": ["明末", "士兵", "主角"],
+    "persona": {"age": "adult", "gender": "m", "build": "regular"}
+  },
+  "appearance": "A Ming dynasty Chinese soldier of the year 1644, a weathered man in his thirties with a short black beard, a wide-brimmed round iron helmet with a small red tassel on top, a knee-length dark red padded brigandine coat studded with brass rivets, a brown leather belt, black trousers and black cloth boots, a curved sabre in a black scabbard hanging at his hip.",
+  "gender": "m",
+  "noun": "soldier",
+  "seed": 7401,
+  "grade": "lead",
+  "unarmed": true,
+  "extras": ["kneel"],
+  "loadouts": [
+    {"prop": "ming_saber", "kind": "blade", "weapon": "a drawn curved steel sabre", "arm": "sabre", "skip": ["walk"],
+     "carry": "{He} has drawn {his} sabre: {he} now holds a curved steel sabre in {his} right hand, the blade pointing forward and down to the right, away from {his} body."}
+  ]
+}

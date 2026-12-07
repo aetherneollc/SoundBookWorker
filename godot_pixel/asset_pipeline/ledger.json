@@ -1313,6 +1313,578 @@
       "estimated_cost_usd": 0.010322,
       "input_hash": "a74b277f74f19502dc3d3f41502202933826e032d8a5415dd3f9e5a499c69daf",
       "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:04:51Z",
+      "model": "fal-ai/flux-2/klein/4b",
+      "tag": "character-apoc_raider_v3-reference",
+      "size": [
+        832,
+        1024
+      ],
+      "megapixels": 0.851968,
+      "estimated_cost_usd": 0.00426,
+      "input_hash": "fe507d705ccb91a2917c65039572788b4a437faca7fdb2390ccb454059ea3fe2",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:05:05Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "character-apoc_raider_v3-assault_rifle",
+      "size": [
+        832,
+        1024
+      ],
+      "megapixels": 0.851968,
+      "estimated_cost_usd": 0.00852,
+      "input_hash": "07a824c876609a6cc5cbe134020bbe4e3484af13b1509a4df7d7579552e6aa20",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:05:22Z",
+      "model": "fal-ai/flux-2/klein/4b",
+      "tag": "character-ming_soldier_v3-reference",
+      "size": [
+        832,
+        1024
+      ],
+      "megapixels": 0.851968,
+      "estimated_cost_usd": 0.00426,
+      "input_hash": "b0231c7b1ca0cd2a781729fce53766d9470bf054faa1e816a886c362355fd139",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:05:39Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "character-ming_soldier_v3-ming_saber",
+      "size": [
+        832,
+        1024
+      ],
+      "megapixels": 0.851968,
+      "estimated_cost_usd": 0.00852,
+      "input_hash": "901fa2603404aaa222b610a1c70a817b324416ba5d1c40d80aa4033f84be823b",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:06:00Z",
+      "model": "fal-ai/flux-2/klein/4b",
+      "tag": "character-qing_bannerman_v3-reference",
+      "size": [
+        832,
+        1024
+      ],
+      "megapixels": 0.851968,
+      "estimated_cost_usd": 0.00426,
+      "input_hash": "6059d52a20e1443249121b38df5622cd5930890240fb54ab0c1d33e465ec5c8a",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:06:16Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "character-qing_bannerman_v3-ming_saber",
+      "size": [
+        832,
+        1024
+      ],
+      "megapixels": 0.851968,
+      "estimated_cost_usd": 0.00852,
+      "input_hash": "0ce85bc4fb91eb6ef8f85a8e5404857c7adaa3e678547227cb5f7fc0ab168a8f",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:06:34Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "character-qing_bannerman_v3-matchlock_gun",
+      "size": [
+        832,
+        1024
+      ],
+      "megapixels": 0.851968,
+      "estimated_cost_usd": 0.00852,
+      "input_hash": "6080eaf5d5dd7fe2d04b5c30d24481e94bf20d7fab1bf3466bf25d781f77d885",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:07:24Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-apoc_raider_v3-assault_rifle.walk",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "f8c49b6036b0e4cf9241df2cab628bcc530000603a826914e520714019d71197",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:07:24Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-apoc_raider_v3-assault_rifle.hit",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "66613ea6b57843b57360d5786c868162ccd0987ca6557dbaeb3d7fee70e7b5b0",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:07:25Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-apoc_raider_v3-assault_rifle.shoot",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "360206970c3227981507fc4554e20888e59d47d109c12dc84939c7e35ed9454a",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:07:25Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-apoc_raider_v3-assault_rifle.fall",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "013a479ca73e5df66adbd2a2f180e3595ee83d56ea5a08f14163e4bf95c2bcba",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:10:17Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-apoc_raider_v3-assault_rifle.kneel",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "1a9f94d37ae290fa54e666eae22f9b57348e0b963550bc7e289d9db6d695af53",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:12:22Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-apoc_survivor_v3-assault_rifle.hit",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "6cd40a5457c367102787d34a59748c90ae5dbf0c7790e44a48c6b47538c1624f",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:12:22Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-apoc_survivor_v3-talk",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "95c38513b4fe71688e493785d32b6f3113352f9b4a46d3741f7f7c2ac0338289",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:13:10Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-qing_bannerman_v3-ming_saber.guard",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "bdd09d194417666a551b113f9fa8341df7fe58400322b18d352c087e2d71c362",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:13:10Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-qing_bannerman_v3-ming_saber.walk",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "200b801c18eba7e76fd620cf2b9db1f44d6aee94e87c07fac4cb8450654204b3",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:13:30Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-qing_bannerman_v3-ming_saber.parry",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "5c7d95203af51ec5c1940d4b2e450c5d8f54eac67ea28cf56a154b0b1acb53e8",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:13:30Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-qing_bannerman_v3-ming_saber.slash",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "82a2e0e3ffdffc902672bb72599bbed5f92d2c9733cd7741ec1516ad8b2ddd6f",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:14:59Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-qing_bannerman_v3-ming_saber.hit",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "8583fd2b0e4c67f2ab620e4f9c097fa6ba947388d4393ddb033412f5b79f5460",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:16:05Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-qing_bannerman_v3-ming_saber.fall",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "600b66d7a2316f9d5ec1fb0f05e3b51cea1f1ce09bd78a9a08553e2509f68eec",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:16:09Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-qing_bannerman_v3-matchlock_gun.shoot",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "b24c39051a2c627a5d1d5c1fe579de0d90ffa3960d69ecb40ca7a07b1c1a10f6",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:35:11Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-qing_bannerman_v3-matchlock_gun.shoot",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "8be3d2e86850e726e919047828b89e6e8baa25ac396d8ee6326c075b8c8528e0",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:40:53Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-ming_soldier_v3-look",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "bfed644339a0e34d5696f7ed3bc227c6a6b6e0400aa468165db5011bc350953f",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:40:53Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-ming_soldier_v3-talk",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "35328d29bfc593bede30ee744cda883be2c101e567062e9f8b0c47c6f0cdf4dd",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:40:53Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-ming_soldier_v3-stride",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "6ab8eeea945005f0aecfd0576630f6ea28d0cfe43c4dc7b71cba402cb394ab2a",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:40:53Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-ming_soldier_v3-run",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "823455205a5d5a6d379d868672b06ff39d0fdb9939eae7a3d4eaedd2c4ff19e5",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:43:47Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-ming_soldier_v3-pickup",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "85195843b72d5f266a37b9b6f76084ce183992faf07f0828325f3a2b2ff76365",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:44:26Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "experiment-image-sprites",
+      "size": [
+        512,
+        640
+      ],
+      "megapixels": 0.32768,
+      "estimated_cost_usd": 0.003277,
+      "input_hash": "9ec186c4599461c9a864bbfb2536b2670dcbe2c0663a2a2b73b02b65e33e213e",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:44:29Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "experiment-image-sprites",
+      "size": [
+        512,
+        640
+      ],
+      "megapixels": 0.32768,
+      "estimated_cost_usd": 0.003277,
+      "input_hash": "3bd6a2f6793a4c938b551b46f1dca9898c8e1d954a82f65fc0b80a861cd9f6ea",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:44:32Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "experiment-image-sprites",
+      "size": [
+        512,
+        640
+      ],
+      "megapixels": 0.32768,
+      "estimated_cost_usd": 0.003277,
+      "input_hash": "97360427da4b517a6c52a5a9758ea71f56c4b87c7f243f32406b97baca526f9c",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:44:35Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "experiment-image-sprites",
+      "size": [
+        512,
+        640
+      ],
+      "megapixels": 0.32768,
+      "estimated_cost_usd": 0.003277,
+      "input_hash": "9ecd7d70f0ed337dd375fa08a35d998ecc89544de3a02557c95e54e857d2a6c6",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:44:40Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "experiment-image-sprites",
+      "size": [
+        1536,
+        512
+      ],
+      "megapixels": 0.786432,
+      "estimated_cost_usd": 0.007864,
+      "input_hash": "2df615a9da24d169b3fdf5e29f556931bb36b15b29e814335e68c1dd37fa2e42",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:44:44Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "experiment-image-sprites",
+      "size": [
+        512,
+        640
+      ],
+      "megapixels": 0.32768,
+      "estimated_cost_usd": 0.003277,
+      "input_hash": "5ade5c269250d72bb25c154c224f70a5f92a4b5df4f0ca358145fbbbc4e8bcf4",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:44:45Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-ming_soldier_v3-kneel",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "ab107e0097eaefe885fa60fceb10d3170c06595350a4fb937aaab8a512b482b3",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:44:49Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-ming_soldier_v3-ming_saber.guard",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "b8b35d32afab5aa070a4e8ce30f4eb0f4c538bc4aa8f0e611cc584c9bec9e3d9",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:45:01Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-ming_soldier_v3-run",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "5ed5807de52ce9197b265864f477508f66c19543cbf9937a2e36fcc9268218fb",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:46:51Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-ming_soldier_v3-ming_saber.slash",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "e8de2a0c3d6f60b7a005eedbc20d80f6a28510e0b87174a936ae3c07c7f25d36",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:47:30Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-ming_soldier_v3-ming_saber.parry",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "29ad96ce529dae85b8cb99ad02192fcedf9ca6fde91afdac9a5d20a1532a70fc",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:47:43Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-ming_soldier_v3-ming_saber.dodge",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "823e1247e2bd2ed2aa7c8025c8e9334c9327ea20d1a56792b05d38300808ece3",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:47:50Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-ming_soldier_v3-ming_saber.run",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "1579aad266082b14c342f8a09abc68b061fcbaec2a11001e53dae24d5c0b379d",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:49:27Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-ming_soldier_v3-ming_saber.hit",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "e46e0ea960b832bf87bda60c03a540bda53bcc57431f1f48ccc31d3c7a133469",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T21:50:22Z",
+      "model": "fal-ai/kling-video/v2.1/standard/image-to-video",
+      "tag": "character-ming_soldier_v3-ming_saber.fall",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.28,
+      "input_hash": "e1d96813c1279292e9562577f53076dc79eae276f49139a86cb5550abe1dc9e5",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T22:48:01Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "closeup-ming_soldier_v3_eyes",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.010322,
+      "input_hash": "8488df6b6fe52d040ed1d4874f84ce06f881ae9f826493af7acc7b706c5b70e3",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T22:48:05Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "closeup-qing_bannerman_v3_glare",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.010322,
+      "input_hash": "7fb5d50507bf514220fd4977ea132277ee195a78ffbe6e1cc3b6ea84a493e849",
+      "status": "COMPLETED"
     }
   ]
 }

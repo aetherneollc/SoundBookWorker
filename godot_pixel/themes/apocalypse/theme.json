@@ -4,10 +4,30 @@
   "palette": "apocalypse",
   "era": "post_apoc",
   "world": "apocalypse",
-  "allowed_eras": ["post_apoc", "modern", "universal"],
-  "scenes": ["apoc_highway_outpost", "apoc_ruined_street", "urban_konbini_night"],
-  "characters": ["apoc_survivor", "apoc_raider", "raincoat_biker", "moto_rider", "apoc_survivor_v3"],
-  "props": ["assault_rifle", "explosive_barrel", "sport_moto", "explosion_pack"],
+  "allowed_eras": [
+    "post_apoc",
+    "modern",
+    "universal"
+  ],
+  "scenes": [
+    "apoc_highway_outpost",
+    "apoc_ruined_street",
+    "urban_konbini_night"
+  ],
+  "characters": [
+    "apoc_survivor",
+    "apoc_raider",
+    "raincoat_biker",
+    "moto_rider",
+    "apoc_survivor_v3",
+    "apoc_raider_v3"
+  ],
+  "props": [
+    "assault_rifle",
+    "explosive_barrel",
+    "sport_moto",
+    "explosion_pack"
+  ],
   "sfx": {
     "bgm": "bgm_wasteland_pulse.wav",
     "ambience": "wind_ambience.wav",

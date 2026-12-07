@@ -1,0 +1,23 @@
+{
+ "origin": "traced_from_generated_video",
+ "source_url": "godot_pixel/asset_pipeline/gen_traced_character.py",
+ "spec": "asset_pipeline/traced/apoc_raider_v3.json",
+ "reference": {
+  "look": "2D side-scrolling game character art, clean cel-shaded illustration with bold dark outlines and flat colours, crisp shapes, no gradients, no blur.",
+  "character": "A menacing wasteland raider, a lean man in his forties with a shaved head, a red cloth mask over his nose and mouth and round welding goggles over his eyes, a dark rust-red leather jacket with a spiked metal pad on the shoulder, a bandolier across his chest, black cargo trousers and heavy black boots.",
+  "reference": {
+   "prompt": "2D side-scrolling game character art, clean cel-shaded illustration with bold dark outlines and flat colours, crisp shapes, no gradients, no blur. A menacing wasteland raider, a lean man in his forties with a shaved head, a red cloth mask over his nose and mouth and round welding goggles over his eyes, a dark rust-red leather jacket with a spiked metal pad on the shoulder, a bandolier across his chest, black cargo trousers and heavy black boots. Full body from head to feet, exact side profile view facing right, standing upright and relaxed with his arms at his sides, centred, the whole figure about three quarters of the image height. Plain flat solid magenta background, no floor, no shadow, no text, nothing else in the picture.",
+   "seed": 7301,
+   "model": "fal-ai/flux-2/klein/4b"
+  },
+  "video_model": "fal-ai/kling-video/v2.1/standard/image-to-video, 5 s per action",
+  "weapons": {
+   "assault_rifle": {
+    "prompt": "Keep this exact character, the same art style, the same side profile view facing right and the same plain magenta background. He now holds a worn black assault rifle in both hands at low ready, pointing forward and down to the right. Nothing else changes.",
+    "seed": 7401,
+    "model": "fal-ai/flux-2/klein/4b/edit"
+   }
+  }
+ },
+ "license": "generated_internal"
+}

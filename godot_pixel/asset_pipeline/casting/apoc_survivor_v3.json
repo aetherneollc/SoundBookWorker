@@ -1,0 +1,23 @@
+{
+  "char_id": "apoc_survivor_v3",
+  "meta": {
+    "name": "废土幸存者",
+    "title": "废土幸存者",
+    "era": "post_apoc",
+    "world": "apocalypse",
+    "tags": ["末日", "幸存者"],
+    "persona": {"age": "adult", "gender": "m", "build": "regular"}
+  },
+  "note": "The first traced character. Its pictures and first eleven clips were made by hand before make_character.py existed, and asset_pipeline/traced/apoc_survivor_v3.json is written by hand. This file only films the actions added later (--film-only): keep_pictures reuses the pictures, skip leaves out what is already filmed.",
+  "appearance": "A rugged wasteland survivor, a man in his thirties with short dark hair and stubble, amber dust goggles pushed up on his forehead, an olive-green hooded canvas jacket with the hood down, a brown leather backpack, dark blue jeans, brown lace-up boots and fingerless gloves.",
+  "gender": "m",
+  "noun": "man",
+  "grade": "lead",
+  "unarmed": true,
+  "keep_pictures": true,
+  "skip": ["look", "stride", "run", "pickup"],
+  "loadouts": [
+    {"prop": "assault_rifle", "kind": "rifle", "weapon": "a black assault rifle", "arm": "rifle",
+     "skip": ["shoot", "walk", "run", "kneel", "fall"]}
+  ]
+}
