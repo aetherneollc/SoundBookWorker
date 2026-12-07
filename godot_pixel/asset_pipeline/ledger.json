@@ -1001,6 +1001,71 @@
       "estimated_cost_usd": 0.28,
       "input_hash": "b0c51cb9627ce8ff1ace77067ba864fac4cf5ac18bf9cb8efe34f95cc81bf8bc",
       "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:05:41Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "cockpit-v2-full",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.010322,
+      "input_hash": "30db1e929f247e240b296ddb09545a101d03b0e0fdcbc1489ea520a8f8ec1850",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:05:45Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "cockpit-v2-full",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.010322,
+      "input_hash": "ebc986b4f380b4b0bed450b5423fec5cdc28b0d5639fb45201393e03db5de426",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:05:49Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "cockpit-v2-full",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.010322,
+      "input_hash": "6a49fc0e9ab5931a3551f52644a21d9b997f98e949840af5b62c6d967fb9ee95",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:06:09Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "cockpit-v2-empty",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.010322,
+      "input_hash": "5f6f7c5bce66a5ac878c2a3a58171eeef99594d992e13aa0611e1897573a35f8",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:06:14Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "cockpit-v2-empty",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.010322,
+      "input_hash": "36148765714728e88fdf0dd50abb17a090719875ebd9f1e0b18461586d37b76d",
+      "status": "COMPLETED"
     }
   ]
 }

@@ -32,6 +32,7 @@ LIBRARY = ROOT / "library"
 RENDER_MODE = "pixel"
 FPS = 24
 SUV = "wasteland_suv_side"
+HERO_CAB = "wasteland_suv"     # library/vehicles pack for the view from the hero's driving seat
 HERO = "apoc_survivor"
 RAIDER = "apoc_raider"
 SOLDIER = "ming_soldier"
@@ -775,6 +776,11 @@ def assemble(theme_id: str, cast: dict, props: dict, pairs: list, beats: tuple[i
             drive["traffic"] = False
             if beat["shot_type"] == "moto_fpv":
                 drive["cockpit"] = True      # the rider's view needs its handlebars
+            if drive.get("mode") == "car_fpv" and drive.get("vehicle_id") == "offroad_suv":
+                # The hero's own cab: wheel in front of him, hands at 9 and 3. Road geometry comes
+                # from that pack, not from the values tuned for the older cockpit.
+                drive["vehicle_id"] = HERO_CAB
+                drive.pop("camera_height_m", None)
             lead = beat.pop("lead", None)
             if lead:
                 sprite, lane_m, keys = lead
@@ -818,6 +824,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--job", choices=("apoc", "ming", "probe", "enter_clip"), required=True)
     parser.add_argument("--beats", help="first-last beat index: render only that slice of a film, as a clip")
+    parser.add_argument("--tag", help="suffix for the film's file name, so an earlier render is not overwritten")
     parser.add_argument("--godot")
     parser.add_argument("--ffmpeg")
     args = parser.parse_args()
@@ -836,7 +843,7 @@ def main() -> None:
             results.append(produce(f"{args.job}_{span[0]:02d}_{span[1]:02d}", spec, edits, godot, ffmpeg, "clips"))
         else:
             spec, edits = assemble(theme_id, cast, props, pairs, None)
-            made = produce(title, spec, edits, godot, ffmpeg, "films")
+            made = produce(f"{title}_{args.tag}" if args.tag else title, spec, edits, godot, ffmpeg, "films")
             made["report"] = film_report(Path(made["video"]), Path(made["stage"]), ffmpeg)
             results.append(made)
     elif args.job == "probe":

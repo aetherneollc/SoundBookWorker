@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""Driver's-eye cockpit for the wasteland SUV: a big wheel in front, hands at 9 and 3.
+
+    python asset_pipeline/gen_wasteland_cockpit.py [--review PNG]
+
+Two source pictures in .cache/vehicles_v8/ (fal klein edits, prompts in their sidecars):
+  wasteland_suv_cockpit_full.png   the cockpit with the steering wheel, hands and sleeves
+  wasteland_suv_cockpit_empty.png  the same cockpit with them removed, dashboard painted in
+Both have a green screen outside the glass. The empty one becomes cockpit.png (glass keyed out).
+What differs between the two is the wheel-and-hands layer; it is turned about the wheel centre
+for each steering frame, so the hands move with the wheel instead of sitting on a still plate.
+Writes library/vehicles/wasteland_suv/.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageFilter
+
+PIPELINE = Path(__file__).resolve().parent
+ROOT = PIPELINE.parent
+CACHE = PIPELINE / ".cache" / "vehicles_v8"
+OUT = ROOT / "library" / "vehicles" / "wasteland_suv"
+SIZE = (320, 180)
+CELL = (248, 132)                       # the steering layer's cell; its bottom edge is the frame's
+TURNS = (-6.0, -3.0, 0.0, 3.0, 6.0)     # drawn rotation of the five steering frames, degrees
+COLOURS = 56
+DIFF = 44.0                             # colour distance that counts as "the wheel is here"
+
+
+def green(rgb: np.ndarray) -> np.ndarray:
+    r, g, b = rgb[..., 0].astype(np.int32), rgb[..., 1].astype(np.int32), rgb[..., 2].astype(np.int32)
+    return (g > 120) & (g > r * 1.35) & (g > b * 1.35)
+
+
+def components(mask: np.ndarray, least: int) -> np.ndarray:
+    """Keep 4-connected regions of at least `least` pixels."""
+    height, width = mask.shape
+    seen = np.zeros_like(mask, dtype=bool)
+    keep = np.zeros_like(mask, dtype=bool)
+    for sy, sx in zip(*np.nonzero(mask)):
+        if seen[sy, sx]:
+            continue
+        stack, region = [(sy, sx)], []
+        seen[sy, sx] = True
+        while stack:
+            y, x = stack.pop()
+            region.append((y, x))
+            for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                if 0 <= ny < height and 0 <= nx < width and mask[ny, nx] and not seen[ny, nx]:
+                    seen[ny, nx] = True
+                    stack.append((ny, nx))
+        if len(region) >= least:
+            ys, xs = zip(*region)
+            keep[list(ys), list(xs)] = True
+    return keep
+
+
+def build(review: Path | None = None) -> Path:
+    full_raw = Image.open(CACHE / "wasteland_suv_cockpit_full.png").convert("RGB")
+    empty_raw = Image.open(CACHE / "wasteland_suv_cockpit_empty.png").convert("RGB").resize(full_raw.size)
+    ratio = full_raw.width / SIZE[0]
+    full = np.asarray(full_raw.resize(SIZE, Image.BOX))
+    empty = np.asarray(empty_raw.resize(SIZE, Image.BOX))
+
+    glass = green(empty)
+    glass = np.asarray(Image.fromarray((glass * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3))) > 127
+
+    # The steering layer: where the two pictures disagree, minus specks from the edit drifting.
+    distance = np.sqrt(((full.astype(np.float32) - empty.astype(np.float32)) ** 2).sum(-1))
+    layer = (distance > DIFF) & ~green(full)
+    layer[: SIZE[1] // 4] = False
+    shape = Image.fromarray((layer * 255).astype(np.uint8))
+    shape = shape.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3))
+    shape = shape.filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.MinFilter(7))
+    layer = components(np.asarray(shape) > 127, 400)
+
+    # Wheel centre: fit a circle to the rim's upper arc, the top outline of the layer. Lower down
+    # the outline belongs to hands and sleeves, so only the first rows under the highest point count.
+    ys, xs = np.nonzero(layer)
+    top = int(ys.min())
+    arc_x, arc_y = [], []
+    for x in range(SIZE[0]):
+        column = np.nonzero(layer[:, x])[0]
+        if len(column) and column[0] < top + 26:
+            arc_x.append(float(x))
+            arc_y.append(float(column[0]))
+    ax, ay = np.asarray(arc_x), np.asarray(arc_y)
+    design = np.column_stack([ax, ay, np.ones_like(ax)])
+    (d_coef, e_coef, f_coef), *_ = np.linalg.lstsq(design, -(ax * ax + ay * ay), rcond=None)
+    cx, cy = float(-d_coef / 2.0), float(-e_coef / 2.0)
+    radius = float(np.sqrt(max(1.0, cx * cx + cy * cy - f_coef)))
+
+    # The wheel is dark and so are parts of the dashboard behind it, where the two pictures do not
+    # differ enough. Its rim and hub are known shapes now, so take their dark pixels directly.
+    tone = full.astype(np.float32) / 255.0
+    value = tone.max(-1)
+    dark = (value < 0.42) & ((value - tone.min(-1)) < 0.16)
+    yy, xx = np.mgrid[0:SIZE[1], 0:SIZE[0]]
+    reach = np.hypot(xx - cx, yy - cy)
+    layer |= dark & (reach > radius * 0.80) & (reach < radius * 1.05)
+    layer |= dark & (reach < radius * 0.55)
+    shape = Image.fromarray((layer * 255).astype(np.uint8))
+    shape = shape.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(3))
+    layer = components(np.asarray(shape) > 127, 400)
+
+    # One palette for the plate and every steering frame.
+    big_mask = Image.fromarray((layer * 255).astype(np.uint8)).resize(full_raw.size, Image.NEAREST)
+    pad = 80
+    canvas = Image.new("RGBA", (full_raw.width, full_raw.height + pad), (0, 0, 0, 0))
+    cut = full_raw.convert("RGBA")
+    cut.putalpha(big_mask)
+    canvas.paste(cut, (0, 0))
+    last_row = cut.crop((0, cut.height - 1, cut.width, cut.height)).resize((cut.width, pad))
+    canvas.paste(last_row, (0, cut.height))      # sleeves continue below the frame so a turn opens no gap
+    frames = []
+    for degrees in TURNS:
+        turned = canvas.rotate(-degrees, resample=Image.BICUBIC, center=(cx * ratio, cy * ratio))
+        turned = turned.crop((0, 0, full_raw.width, full_raw.height))
+        data = np.asarray(turned).astype(np.float32) / 255.0
+        data[..., :3] *= data[..., 3:4]
+        small = np.asarray(Image.fromarray((data * 255).astype(np.uint8), "RGBA").resize(SIZE, Image.BOX)).astype(np.float32)
+        alpha = small[..., 3] / 255.0
+        colour = np.where(alpha[..., None] > 1e-3, small[..., :3] / np.maximum(alpha[..., None], 1e-3), 0.0)
+        frames.append(np.dstack([np.clip(colour, 0, 255), (alpha >= 0.5) * 255.0]).astype(np.uint8))
+
+    strip = np.concatenate([np.dstack([empty, np.full(SIZE[::-1], 255, np.uint8)])] + frames, axis=1)
+    opaque = strip[..., 3] > 0
+    flat = Image.fromarray(strip[..., :3] * opaque[..., None].astype(np.uint8), "RGB")
+    reduced = np.asarray(flat.quantize(COLOURS, method=Image.MEDIANCUT, dither=Image.NONE).convert("RGB"))
+    plate = np.dstack([reduced[:, :SIZE[0]], np.where(glass, 0, 255).astype(np.uint8)])
+    OUT.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(plate, "RGBA").save(OUT / "cockpit.png")
+
+    left = int(round(cx)) - CELL[0] // 2
+    upper = SIZE[1] - CELL[1]
+    sheet = Image.new("RGBA", (CELL[0] * len(frames), CELL[1]), (0, 0, 0, 0))
+    for index, frame in enumerate(frames):
+        coloured = np.dstack([reduced[:, SIZE[0] * (index + 1):SIZE[0] * (index + 2)], frame[..., 3]])
+        cell = Image.fromarray(coloured, "RGBA").crop((left, upper, left + CELL[0], upper + CELL[1]))
+        sheet.paste(cell, (index * CELL[0], 0))
+    sheet.save(OUT / "wheel_hands_rot_sheet.png")
+
+    # Road geometry read off the glass: the dashboard edge under the driver's line of sight, and a
+    # horizon a little above the middle of the windshield so most of the glass shows road.
+    column = np.nonzero(glass[:, int(round(cx))])[0]
+    glass_top, dash = int(column.min()), int(column.max()) + 1
+    horizon = glass_top + int((dash - glass_top) * 0.46)
+    doc = {
+        "schema_version": 3,
+        "vehicle_id": "wasteland_suv",
+        "mode": "car_fpv",
+        "vp": [int(round(cx)), horizon],
+        "vp_px": [round(cx, 2), float(horizon)],
+        "horizon_y": horizon,
+        "camera_height_m": 1.22,
+        "focal_px": 160.0,
+        "driver_offset_m": -0.4,
+        "dash_y": dash,
+        "hood_y": dash - 4,
+        "has_wipers": False,
+        "wheel_pos": [int(round(cx)), int(round(cy))],
+        "wheel_radius_px": round(radius, 1),
+        "wheel_angles": [-10.0, -5.0, 0.0, 5.0, 10.0],
+        "wheel_hands_sheet": "wheel_hands_rot_sheet.png",
+        "wheel_hands_pos": [left + CELL[0] // 2, upper + CELL[1] // 2],
+        "wheel_hands_cell": list(CELL),
+        "wheel_hands_frames": len(frames),
+        "hands_style": "bare_car",
+        "hands_angles": [-10.0, -5.0, 0.0, 5.0, 10.0],
+        "dials": [],
+        "draw_overlay_wheel": False,
+        **MIRRORS,
+    }
+    (OUT / "vehicle.json").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    (OUT / "source.json").write_text(json.dumps({
+        "origin": "ai_plate_pixelized",
+        "source_url": "godot_pixel/asset_pipeline/gen_wasteland_cockpit.py",
+        "inputs": ["wasteland_suv_cockpit_full.png", "wasteland_suv_cockpit_empty.png"],
+        "license": "generated_internal",
+    }, indent=2) + "\n", encoding="utf-8")
+    print(f"wheel centre {cx:.0f},{cy:.0f} radius {radius:.0f}; glass {glass_top}..{dash}, horizon {horizon}")
+    if review:
+        board = Image.new("RGB", (SIZE[0], SIZE[1] * 2), (90, 140, 200))
+        board.paste(Image.fromarray(plate, "RGBA"), (0, 0), Image.fromarray(plate, "RGBA"))
+        both = Image.fromarray(plate, "RGBA").copy()
+        middle = sheet.crop((CELL[0] * 2, 0, CELL[0] * 3, CELL[1]))
+        both.alpha_composite(middle, (left, upper))
+        board.paste(both, (0, SIZE[1]), both)
+        board.resize((SIZE[0] * 3, SIZE[1] * 6), Image.NEAREST).save(review)
+    return OUT
+
+
+# Mirror glass measured on the 320x180 plate (x, y, w, h).
+MIRRORS = {
+    "rearview_mirror_rect": [138, 16, 45, 11],
+    "left_mirror_rect": [2, 57, 14, 35],
+}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--review", type=Path)
+    args = parser.parse_args()
+    build(args.review)
+
+
+if __name__ == "__main__":
+    main()

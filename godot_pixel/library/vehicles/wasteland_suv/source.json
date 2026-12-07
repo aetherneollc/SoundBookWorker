@@ -1,0 +1,9 @@
+{
+  "origin": "ai_plate_pixelized",
+  "source_url": "godot_pixel/asset_pipeline/gen_wasteland_cockpit.py",
+  "inputs": [
+    "wasteland_suv_cockpit_full.png",
+    "wasteland_suv_cockpit_empty.png"
+  ],
+  "license": "generated_internal"
+}
