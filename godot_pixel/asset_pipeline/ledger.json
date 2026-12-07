@@ -1105,6 +1105,32 @@
       "estimated_cost_usd": 0.005161,
       "input_hash": "3d27766965a114294aa373006423e150eaffdf06c81983da3cff870fe8531914",
       "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:20:44Z",
+      "model": "fal-ai/ltxv-13b-098-distilled/image-to-video",
+      "tag": "spike-char-stride_ltx",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.1,
+      "input_hash": "34e0e440fae787775f051d43afb6faf342827b9017fe79702ceeda281dfe5162",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-07T20:20:44Z",
+      "model": "fal-ai/ltxv-13b-098-distilled/image-to-video",
+      "tag": "spike-char-fall_ltx",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.1,
+      "input_hash": "1e12dfc0dd8a98c15f36fd379dfd8643801d5235679f7c8a57140804399d91ad",
+      "status": "COMPLETED"
     }
   ]
 }

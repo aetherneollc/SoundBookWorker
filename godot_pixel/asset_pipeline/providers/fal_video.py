@@ -83,7 +83,9 @@ def image_to_video(model: str, prompt: str, image, *, seconds: int = 5, out, tag
     else:
         quote = fal_client._money(price_per_second(model) * int(seconds))
         fal_client._ensure_budget(quote)
+        # Models name their length field differently; an option set to None drops that field.
         payload = {"prompt": prompt, "image_url": uri, "duration": str(int(seconds)), **options}
+        payload = {name: value for name, value in payload.items() if value is not None}
         submitted = fal_client._request("POST", QUEUE_URL + model, key=key, json_body=payload, timeout=120.0).json()
         job = {"status_url": submitted.get("status_url"), "response_url": submitted.get("response_url"),
                "request_id": submitted.get("request_id"), "cost_usd": str(quote)}

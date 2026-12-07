@@ -166,8 +166,13 @@ class Clip:
 
         count = len(self.cells)
         begin = min(6, max(0, count - 2 * longest - 3))     # skip the first step out of the stand
-        step = min(range(shortest, longest + 1),
-                   key=lambda period: np.mean([mismatch(i, i + period) for i in range(begin, count - period - 1)]))
+        # Frames a few apart always look alike, so the step is not the best match overall: it is
+        # the best match after the legs have first moved well away from where they started.
+        curve = {period: float(np.mean([mismatch(i, i + period) for i in range(begin, count - period - 1)]))
+                 for period in range(1, longest + 1)}
+        far = 0.7 * max(curve.values())
+        apart = next((period for period in range(1, longest + 1) if curve[period] >= far), shortest)
+        step = min(range(max(shortest, apart), longest + 1), key=curve.get)
         best = None
         for first in range(begin, count - 2 * step - 3):
             for length in (2 * step - 1, 2 * step, 2 * step + 1):
@@ -181,14 +186,18 @@ class Clip:
         _, first, last = best
         # How far the floor-contact strip slides back per frame: the shift that best lines one
         # frame's strip up with the next. The median over the cycle ignores lift-offs and landings.
-        most = int(6.0 / self.scale)
+        # Measured across a few frames at a time so a slow slide is more than a pixel or two.
+        lag = max(1, round(step / 5))
+        most = int(6.0 * lag / self.scale)
         shifts = []
         for index in range(first, last):
-            a, b = self.contact[index], self.contact[index + 1]
+            if index + lag >= count:
+                break
+            a, b = self.contact[index], self.contact[index + lag]
             if a.sum() < 4 or b.sum() < 4:
                 continue
             scores = [float((a[shift:] * b[:len(b) - shift]).sum()) for shift in range(0, most)]
-            shifts.append(int(np.argmax(scores)))
+            shifts.append(int(np.argmax(scores)) / lag)
         if len(shifts) < (last - first) // 2:
             raise SystemExit("could not follow a planted foot in the gait cycle")
         return first, last, float(np.median(shifts)) * self.scale

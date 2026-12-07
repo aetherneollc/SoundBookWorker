@@ -3970,7 +3970,7 @@
   },
   "run": {
    "frames": 20,
-   "fps": 16.0,
+   "fps": 24.0,
    "loop": true,
    "directions": {
     "front": {
@@ -4497,7 +4497,7 @@
     18,
     19
    ],
-   "stride_px": 3.46
+   "stride_px": 3.66
   },
   "draw_weapon": {
    "frames": 12,
