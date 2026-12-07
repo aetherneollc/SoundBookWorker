@@ -1,13 +1,13 @@
 {
-  "origin": "authored",
-  "provider": "godot_pixel",
-  "model": "realism_pass_painter",
+  "origin": "generated",
+  "provider": "siliconflow",
+  "model": "Kwai-Kolors/Kolors",
   "prompt": "16-bit复古横版像素游戏过场特写立绘，合金弹头与武士零精致硬边像素画风，16:9构图。一名凶悍沉稳的清初镶黄旗甲兵半身面部特写，头戴铁盔金顶红沿，身穿鲜红色铜泡钉棉甲配明黄色宽领边，胡须冷峻、怒目直视前方，左侧火光暖橙映亮红甲金边与眼眸，背景暗夜雨城墙，硬边像素色块。16-bit retro pixel art cutscene portrait of a stern Qing Bordered Yellow Banner armored warrior, iron helmet with gold finial and red brim, crimson studded brigandine with bright yellow trim collar, firelight in dark night rain.",
   "seed": 8229,
   "cost_usd": 0.0,
   "license": "generated_internal",
   "author": "soundbook_pipeline",
   "source_url": "godot_pixel/asset_pipeline/gen_character_closeups.py",
-  "input_hash": "528a2ea79767e878fee3e5432007f91879cfc0f8e134009284d63db279134359",
+  "input_hash": "791949abcac7e88125b5c3d9016a4919267daa92010bc77210851bc15e98861a",
   "created_at": "2026-12-07T00:00:00Z"
 }

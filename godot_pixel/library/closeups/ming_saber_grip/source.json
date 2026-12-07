@@ -1,13 +1,13 @@
 {
-  "origin": "authored",
-  "provider": "godot_pixel",
-  "model": "realism_pass_painter",
+  "origin": "generated",
+  "provider": "siliconflow",
+  "model": "Kwai-Kolors/Kolors",
   "prompt": "16-bit复古横版像素游戏极近景插镜，合金弹头精致硬边像素画风，16:9构图，画面核心90%聚焦在手腕与刀柄。明军士兵穿着亮银札甲护腕与鲜红袖口，一只暖黄色皮肤的人类右手紧紧攥住中国明代雁翎腰刀的深色缠绳刀柄，指节发力紧扣，黄铜圆盘护手与垂落的鲜红刀穗清晰可见，一小段雪亮弧形钢刀刃反射暖橙灯笼高光，背景为深蓝暗夜雨丝。16-bit pixel art extreme close-up insert focusing ONLY on a Ming soldier's bare hand, crimson sleeve cuff, and steel bracer tightly gripping the cloth-wrapped hilt and brass disc guard of a curved Chinese saber with red tassel in night rain.",
   "seed": 8213,
   "cost_usd": 0.0,
   "license": "generated_internal",
   "author": "soundbook_pipeline",
   "source_url": "godot_pixel/asset_pipeline/gen_character_closeups.py",
-  "input_hash": "3dd70ffe584c297a41398f3aa6f44c399a986b5a967b45c9901e2377686bf66d",
+  "input_hash": "131ca3e3f2bcf387cc7baf73f91b59ba39a704706bb53ec788a7f8078137aa31",
   "created_at": "2026-12-07T00:00:00Z"
 }

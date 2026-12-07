@@ -1,13 +1,13 @@
 {
-  "origin": "authored",
-  "provider": "godot_pixel",
-  "model": "realism_pass_painter",
+  "origin": "generated",
+  "provider": "siliconflow",
+  "model": "Kwai-Kolors/Kolors",
   "prompt": "16-bit复古横版像素游戏过场特写立绘，合金弹头与武士零(Katana ZERO)精致硬边像素画风，16:9构图。一名年轻坚毅的明末边军士兵头部与双肩半身特写，头戴浅银灰色宽沿尖顶明代铁笠盔（盔顶带一撮鲜红红缨，无护颊铁面甲，完全露出清晰的脸颊与下颌轮廓），身穿亮银色札甲与红色领口。暖黄色皮肤，左下方暖橙灯笼火光照亮浅银帽沿、坚毅双眼与鼻梁，右侧冷暗雨夜城墙与斜雨丝，清晰像素色块与深色1px轮廓线。16-bit retro pixel art cutscene portrait, crisp hard-edge pixel clusters like Metal Slug and Katana ZERO, young Ming garrison soldier wearing a LIGHT SILVER wide-brimmed conical Ming iron helmet with a red top tuft (open face, NO samurai cheek guards), silver lamellar collar, warm yellow-tan skin lit by warm orange lantern light in dark night rain.",
   "seed": 8201,
   "cost_usd": 0.0,
   "license": "generated_internal",
   "author": "soundbook_pipeline",
   "source_url": "godot_pixel/asset_pipeline/gen_character_closeups.py",
-  "input_hash": "a687e3e0dcaf7df22b694135e0bfac947acb352d9d4148dab11f38d7d433cc87",
+  "input_hash": "8e1076112ba6cf0d3057f46ce0cd408adb350342a2e99de2eadb00ad882f8782",
   "created_at": "2026-12-07T00:00:00Z"
 }
