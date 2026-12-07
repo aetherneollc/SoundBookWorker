@@ -1,0 +1,13 @@
+{
+  "origin": "generated",
+  "provider": "fal",
+  "model": "Kwai-Kolors/Kolors",
+  "prompt": "Detailed 16-bit pixel art cutscene close-up for a 2D game, wide 16:9 frame, hard-edged pixel clusters, dark outlines, rich shading. Extreme close-up of this exact character's face and shoulders in three-quarter view: the same pointed steel helmet with its spike and black plume, the same thin moustache, the same blue studded coat with wide shoulder guards. He glares straight ahead, jaw set. Night rain; torchlight from the left on the steel and his face, a dark wet city gate behind. No text, no watermark.",
+  "seed": 9302,
+  "cost_usd": 0.0,
+  "license": "generated_internal",
+  "author": "soundbook_pipeline",
+  "source_url": "godot_pixel/asset_pipeline/gen_character_closeups.py",
+  "input_hash": "d5fbeba04520760859f7f4e45794a1c104b4232499dfd2c5f9adaf669dfe66ff",
+  "created_at": "2026-12-07T00:00:00Z"
+}

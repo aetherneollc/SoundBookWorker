@@ -125,7 +125,63 @@ CLOSEUP_SPECS = [
         ),
         "negative": "",
     },
+    # Close-ups of traced characters are drawn from the character's own reference picture
+    # (from_character), so the face in the close-up is the face of the sprite.
+    {
+        "closeup_id": "ming_soldier_v3_eyes",
+        "char_id": "ming_soldier_v3",
+        "era": "ming_1644",
+        "world": "ming",
+        "title": "明军士兵眼神特写",
+        "provider": "fal",
+        "from_character": "ming_soldier_v3",
+        "size": (1344, 768),
+        "seed": 9301,
+        "anim": "lantern_rain",
+        "prompt": (
+            "Detailed 16-bit pixel art cutscene close-up for a 2D game, wide 16:9 frame, hard-edged pixel clusters, "
+            "dark outlines, rich shading. Extreme close-up of this exact character's face and shoulders in "
+            "three-quarter view: the same round iron helmet with its red tassel, the same short black beard, the "
+            "same dark red studded coat. His eyes are narrowed and fixed on something ahead. Night rain; warm orange "
+            "lantern light from the left on the helmet brim and his cheek, a cold dark wet city wall behind. "
+            "No text, no watermark."
+        ),
+        "negative": "",
+    },
+    {
+        "closeup_id": "qing_bannerman_v3_glare",
+        "char_id": "qing_bannerman_v3",
+        "era": "ming_1644",
+        "world": "ming",
+        "title": "清军旗甲凝视特写",
+        "provider": "fal",
+        "from_character": "qing_bannerman_v3",
+        "size": (1344, 768),
+        "seed": 9302,
+        "anim": "torch_rain",
+        "prompt": (
+            "Detailed 16-bit pixel art cutscene close-up for a 2D game, wide 16:9 frame, hard-edged pixel clusters, "
+            "dark outlines, rich shading. Extreme close-up of this exact character's face and shoulders in "
+            "three-quarter view: the same pointed steel helmet with its spike and black plume, the same thin "
+            "moustache, the same blue studded coat with wide shoulder guards. He glares straight ahead, jaw set. "
+            "Night rain; torchlight from the left on the steel and his face, a dark wet city gate behind. "
+            "No text, no watermark."
+        ),
+        "negative": "",
+    },
 ]
+
+
+def _reference_uri(char_id: str) -> str:
+    """A traced character's reference picture as a data URI for an image edit."""
+    import base64
+    import io
+    reference = PIPELINE / ".cache" / "traced" / char_id / "reference.png"
+    if not reference.is_file():
+        raise FileNotFoundError(f"{char_id} has no reference picture; make the character first")
+    buffer = io.BytesIO()
+    Image.open(reference).convert("RGB").save(buffer, format="JPEG", quality=94)
+    return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
 def _ensure_raw(spec: dict) -> Path:
@@ -142,7 +198,11 @@ def _ensure_raw(spec: dict) -> Path:
             pass
     if spec.get("provider") == "fal":
         from providers import fal_client
-        fal_client.klein_t2i(spec["prompt"], size=spec["size"], seed=spec["seed"], out=out, tag=f"closeup-{cid}")
+        if spec.get("from_character"):
+            fal_client.klein_edit(spec["prompt"], [_reference_uri(spec["from_character"])], size=spec["size"],
+                                  seed=spec["seed"], out=out, tag=f"closeup-{cid}")
+        else:
+            fal_client.klein_t2i(spec["prompt"], size=spec["size"], seed=spec["seed"], out=out, tag=f"closeup-{cid}")
     else:
         siliconflow_client.kolors(
             spec["prompt"],
