@@ -45,8 +45,10 @@ OUTLINE = "#1a1024"
 # name, frames, fps, loop, stride, contact, transition_from, transition_to
 ACTIONS = [
     ("idle", 4, 6, True, None, None, ["walk_stop", "run_stop", "alert_idle", "talk"], ["walk_start", "alert_idle", "talk", "draw_weapon"]),
-    ("walk", 8, 10, True, 5, None, ["walk_start", "idle"], ["walk_stop", "run"]),
-    ("run", 8, 14, True, 8, None, ["walk", "walk_start"], ["run_stop"]),
+    # Locomotion runs on ones (24 fps) so a planted foot holds its ground pixel:
+    # the body advances stride px per film frame and the stance foot slides back by the same.
+    ("walk", 24, 24, True, 2, None, ["walk_start", "idle"], ["walk_stop", "run"]),
+    ("run", 16, 24, True, 4, None, ["walk", "walk_start"], ["run_stop"]),
     ("reach", 4, 8, False, None, None, ["idle"], ["use", "idle"]),
     ("use", 4, 8, False, None, None, ["reach", "idle"], ["idle"]),
     ("react", 4, 10, False, None, None, ["idle", "hit"], ["idle", "stagger"]),
@@ -62,8 +64,8 @@ ACTIONS = [
     ("alert_idle", 4, 6, True, None, None, ["idle", "look_around"], ["draw_weapon", "crouch_cover", "idle"]),
     ("look_around", 6, 6, True, None, None, ["alert_idle", "idle"], ["alert_idle", "turn_side"]),
     ("turn_side", 4, 8, False, None, None, ["idle", "look_around"], ["walk_start", "idle"]),
-    ("walk_start", 3, 10, False, 3, None, ["idle", "alert_idle"], ["walk"]),
-    ("walk_stop", 3, 10, False, 2, None, ["walk"], ["idle"]),
+    ("walk_start", 3, 12, False, 3, None, ["idle", "alert_idle"], ["walk"]),
+    ("walk_stop", 3, 12, False, 3, None, ["walk"], ["idle"]),
     ("run_stop", 3, 12, False, 3, None, ["run"], ["idle", "alert_idle"]),
     ("crouch_cover", 3, 6, True, None, None, ["alert_idle", "walk"], ["idle", "aim"]),
     ("talk", 4, 8, True, None, None, ["idle"], ["gesture_point", "idle"]),
@@ -370,6 +372,8 @@ def _base_pose() -> dict:
         "prone": 0.0,
         "mouth": 0.0,
         "skirt": 0.0,
+        # 1.0 while striding: seen from the front or back the step goes into depth, not sideways.
+        "depth_step": 0.0,
     }
 
 
@@ -409,17 +413,51 @@ def _darken_ramp(ramp: list[int]) -> list[int]:
     return [vals[1], vals[2], vals[3], vals[3]]
 
 
-def _gait(frame: int, count: int, stride: float, lift: float, arm: float) -> dict:
-    phase = (frame + 0.15) / count * math.tau
-    swing = math.sin(phase)
+# Shortest hip-to-ankle span in the cast. Assuming a longer leg than the sprite has makes the
+# solver pull a planted foot off its ground pixel; assuming a shorter one only bends the knee a little.
+GAIT_LEG = 28.5
+# The standing pose keeps the near foot 3.2 px ahead of its hip and the far foot 3.2 px behind.
+# A stride is centred on the hips, so the gait takes that split back out.
+GAIT_REST = 3.2
+GAIT_HALF_STEP = 12.0
+
+
+def _hip_need(reach: float) -> float:
+    """How far the hips must sink for a planted foot `reach` px ahead of or behind the hip."""
+    reach = min(GAIT_LEG - 1.0, abs(reach))
+    return GAIT_LEG - math.sqrt(GAIT_LEG * GAIT_LEG - reach * reach)
+
+
+def _stride_foot(p: float, amp: float, lift: float, stance: float) -> tuple[float, float]:
+    """One foot across a gait cycle: planted and sliding back at constant speed, then swung forward in the air."""
+    p = p % 1.0
+    if p < stance:
+        return (amp * (1.0 - 2.0 * p / stance), 0.0)
+    u = (p - stance) / (1.0 - stance)
+    return (-amp * math.cos(math.pi * u), lift * math.sin(math.pi * u))
+
+
+def _gait(frame: int, count: int, stride: float, lift: float, arm: float, stance: float = 0.5) -> dict:
+    """Walk or run cycle. `stride` is the half step; the body must travel 2*stride per stance phase."""
+    p = frame / count
+    ax, ay = _stride_foot(p, stride, lift, stance)
+    bx, by = _stride_foot(p + 0.5, stride, lift, stance)
+    swing = ax / stride if stride > 1e-6 else 0.0
     pose = _base_pose()
-    pose["foot_a"] = (swing * stride, max(0.0, swing) * lift)
-    pose["foot_b"] = (-swing * stride, max(0.0, -swing) * lift)
+    pose["foot_a"] = (ax - GAIT_REST, ay)
+    pose["foot_b"] = (bx + GAIT_REST, by)
     pose["arm_a"] = (-swing * arm + 1.0, 19.5 - max(0.0, -swing) * 2.8)
     pose["arm_b"] = (swing * arm + 2.5, 19.5 - max(0.0, swing) * 2.4)
-    pose["hip_drop"] = abs(swing) * 1.25
+    # Hips sink exactly as far as the most stretched planted leg needs. A fixed bob
+    # left the leg short, and the solver pulled the foot back off its ground pixel.
+    need = 0.0
+    for dx, dy in ((ax, ay), (bx, by)):
+        if dy <= 0.01:
+            need = max(need, _hip_need(dx))
+    pose["hip_drop"] = need + 0.2
     pose["skirt"] = swing * 1.8
-    pose["head_dy"] = abs(swing) * 0.45
+    pose["head_dy"] = need * 0.15
+    pose["depth_step"] = 1.0
     return pose
 
 
@@ -470,33 +508,47 @@ def pose_at(action: str, frame: int, count: int, view: str) -> dict:
             {"look": 0.4, "lean": 0.6, "head_dx": 0.5, "arm_a": (-1.4, 20.2), "arm_b": (3.8, 19.4), "foot_a": (1.0, 0.0), "foot_b": (-1.0, 0.0)},
         ])
     if action == "walk":
-        pose = _gait(frame, count, 6.2, 4.2, 6.2)
+        # 24 frames, 2 px per frame: 12 stance frames cover the 24 px between +12 and -12.
+        pose = _gait(frame, count, 12.0, 4.5, 6.2)
         pose["lean"] = 1.2 if side else 0.2
         return pose
     if action == "run":
-        pose = _gait(frame, count, 8.2, 6.5, 7.6)
+        # 16 frames, 4 px per frame: 6 stance frames cover 24 px, the other 10 are swing and flight.
+        pose = _gait(frame, count, 12.0, 9.0, 8.4, stance=0.375)
         pose["lean"] = 3.4 if side else 0.8
         pose["hip_drop"] += 0.8
         pose["hunch"] = 1.0
         return pose
     if action == "walk_start":
-        stride = (frame + 1) / count
-        pose = _gait(frame, count, 4.6 * stride, 3.0 * stride, 4.4 * stride)
-        pose["lean"] = 1.4 * stride if side else 0.0
+        # Step out of a stand into the walk's first contact pose. The body rolls 9 px over the
+        # rear foot (3 frames at stride 3) while the lead foot swings out.
+        t = (frame + 1) / count
+        gap = GAIT_HALF_STEP - GAIT_REST
+        pose = _base_pose()
+        pose["foot_a"] = (gap * t, 0.0 if t >= 1.0 else 4.0 * math.sin(math.pi * t))
+        pose["foot_b"] = (-gap * t, 0.0)
+        pose["arm_a"] = (-6.2 * t + 1.0, 19.5)
+        pose["arm_b"] = (6.2 * t + 2.5, 19.5 - 2.4 * t)
+        pose["hip_drop"] = 0.2 + _hip_need(GAIT_REST + gap * t)
+        pose["lean"] = 1.2 * t if side else 0.0
+        pose["depth_step"] = 1.0
         return pose
-    if action == "walk_stop":
-        fade = 1.0 - frame / max(1, count - 1)
-        pose = _gait(frame, count, 4.2 * fade, 2.4 * fade, 3.8 * fade)
-        pose["lean"] = 0.8 * fade if side else 0.0
-        return pose
-    if action == "run_stop":
-        fade = 1.0 - frame / max(1, count - 1)
-        pose = _gait(frame, count, 6.0 * fade, 4.2 * fade, 4.8 * fade)
-        pose["lean"] = (2.4 if side else 0.6) * fade
-        pose["hip_drop"] += 1.2 * fade
+    if action in ("walk_stop", "run_stop"):
+        # Close the step from the walk's contact pose: the rear foot swings up to the lead foot.
+        t = (frame + 1) / count
+        gap = (GAIT_HALF_STEP - GAIT_REST) * (1.0 - t)
+        pose = _base_pose()
+        pose["foot_a"] = (gap, 0.0)
+        pose["foot_b"] = (-gap, 0.0 if t >= 1.0 else 3.5 * math.sin(math.pi * t))
+        pose["arm_a"] = (-6.2 * (1.0 - t) + 1.0, 19.5)
+        pose["arm_b"] = (6.2 * (1.0 - t) + 2.5, 19.5)
+        pose["hip_drop"] = 0.2 + _hip_need(GAIT_REST + gap)
+        brake = 2.4 if action == "run_stop" else 1.2
+        pose["lean"] = (brake if side else 0.3) * (1.0 - t) - (0.6 * math.sin(math.pi * t) if side else 0.0)
+        pose["depth_step"] = 1.0
         return pose
     if action == "probe_step":
-        pose = _gait(frame, count, 3.8, 2.8, 2.4)
+        pose = _gait(frame, count, 3.0, 2.8, 2.4)
         pose["lean"] = 2.2 if side else 0.4
         pose["hunch"] = 1.2
         pose["arm_a"] = (4.5, 11.5)
@@ -720,8 +772,9 @@ def _layout(spec: dict, pose: dict, view: str) -> dict:
         elbow_a = -3.4 if pose["arm_a"][0] < 4.0 else 0.5
         elbow_b = 2.2
     elif view == "back":
-        foot_ax = hip_x + stance + pose["foot_a"][0] * 0.45
-        foot_bx = hip_x - stance + pose["foot_b"][0] * 0.45
+        spread = 0.45 - 0.37 * float(pose.get("depth_step", 0.0))
+        foot_ax = hip_x + stance + pose["foot_a"][0] * spread
+        foot_bx = hip_x - stance + pose["foot_b"][0] * spread
         knee_a = 1.1
         knee_b = -1.1
         shoulder_a = (shoulder_x + spec["shoulder_w"], shoulder_y + 1.5)
@@ -731,8 +784,9 @@ def _layout(spec: dict, pose: dict, view: str) -> dict:
         elbow_a = 3.0
         elbow_b = -3.0
     else:
-        foot_ax = hip_x + stance + pose["foot_a"][0] * 0.42
-        foot_bx = hip_x - stance + pose["foot_b"][0] * 0.42
+        spread = 0.42 - 0.34 * float(pose.get("depth_step", 0.0))
+        foot_ax = hip_x + stance + pose["foot_a"][0] * spread
+        foot_bx = hip_x - stance + pose["foot_b"][0] * spread
         knee_a = 1.2
         knee_b = -1.2
         shoulder_a = (shoulder_x + spec["shoulder_w"], shoulder_y + 1.4)
@@ -1229,7 +1283,31 @@ def _prone(buf: Buf, spec: dict, pose: dict, pal: SpritePalette) -> tuple[tuple[
 
 
 def render_body(spec: dict, action: str, view: str, frame: int, count: int) -> tuple[Buf, dict]:
-    pose = pose_at(action, frame, count, view)
+    return render_pose(spec, pose_at(action, frame, count, view), view, action)
+
+
+def prepared_spec(char_id: str) -> dict:
+    """A character spec with metrics and palette filled in, ready for render_pose."""
+    for raw in character_specs():
+        if raw["char_id"] == char_id:
+            spec = dict(raw)
+            spec["metrics"] = _metrics(spec)
+            spec["palette"] = SpritePalette(f"{spec['char_id']}_cinematic", spec["palette_groups"])
+            return spec
+    raise KeyError(char_id)
+
+
+BODY_PARTS = frozenset({"far_leg", "near_leg", "body"})
+
+
+def render_pose(spec: dict, pose: dict, view: str, action: str = "", parts="all") -> tuple[Buf, dict]:
+    """Draw one authored pose. parts is "all" or any of "far_leg", "near_leg", "body".
+
+    Drawing the legs apart from the body lets a compositor put a car sill or a door between them.
+    """
+    wanted = BODY_PARTS if parts == "all" else frozenset([parts] if isinstance(parts, str) else parts)
+    if not wanted <= BODY_PARTS:
+        raise ValueError(f"unknown body parts: {sorted(wanted - BODY_PARTS)}")
     pal: SpritePalette = spec["palette"]
     buf = Buf()
     if pose["prone"] >= 0.72:
@@ -1255,7 +1333,12 @@ def render_body(spec: dict, action: str, view: str, frame: int, count: int) -> t
     if view != "side" and pose["foot_b"][1] > pose["foot_a"][1]:
         back_leg, front_leg = joints["leg_a"], joints["leg_b"]
     knee_acc = pal.ramp(spec["accent"]) if spec["outfit"] == "moto" else (pal.ramp(spec["metal"]) if spec["outfit"] in ("ming_armor", "qing_armor") else None)
-    _draw_leg(buf, back_leg, far_pants, far_boot, spec["thigh_r"], spec["shin_r"], spec["boot_h"], view=view, accent=knee_acc)
+    if "far_leg" in wanted:
+        _draw_leg(buf, back_leg, far_pants, far_boot, spec["thigh_r"], spec["shin_r"], spec["boot_h"], view=view, accent=knee_acc)
+    if "body" not in wanted:
+        if "near_leg" in wanted:
+            _draw_leg(buf, front_leg, pants, boot, spec["thigh_r"], spec["shin_r"], spec["boot_h"], view=view, accent=knee_acc)
+        return buf, joints
     y_arm = int(round(joints["shoulder_y"]))
     pauldron = pal.ramp(spec["metal"]) if spec["outfit"] in ("ming_armor",) else (pal.ramp(spec["trim"]) if spec["outfit"] == "qing_armor" else (pal.ramp(spec["accent"]) if spec["outfit"] == "moto" else None))
     cuff = pal.ramp(spec["accent"]) if spec["outfit"] in ("ming_armor", "moto") else (pal.ramp(spec["trim"]) if spec["outfit"] == "qing_armor" else None)
@@ -1275,7 +1358,8 @@ def render_body(spec: dict, action: str, view: str, frame: int, count: int) -> t
         view=view,
     )
     _outfit(buf, spec, joints, pose, pal)
-    _draw_leg(buf, front_leg, pants, boot, spec["thigh_r"], spec["shin_r"], spec["boot_h"], view=view, accent=knee_acc)
+    if "near_leg" in wanted:
+        _draw_leg(buf, front_leg, pants, boot, spec["thigh_r"], spec["shin_r"], spec["boot_h"], view=view, accent=knee_acc)
     _draw_neck(buf, joints, skin if spec["outfit"] != "moto" else pal.ramp(spec["cloth"]), spec["neck_w"])
     _draw_head(buf, joints, skin if spec["outfit"] != "moto" else pal.ramp(spec["metal"]), spec["head_rx"])
     _hair(buf, spec, joints, pal)
@@ -1610,7 +1694,7 @@ def character_specs() -> list[dict]:
             "outfit": "ming_armor",
             "body_h": 76,
             "head_h": 12,
-            "leg_frac": 0.46,
+            "leg_frac": 0.49,
             "boot_h": 6,
             "stance": 5.2,
             "shoulder_w": 8.0,
@@ -1659,7 +1743,7 @@ def character_specs() -> list[dict]:
             "outfit": "qing_armor",
             "body_h": 78,
             "head_h": 12,
-            "leg_frac": 0.44,
+            "leg_frac": 0.48,
             "boot_h": 8,
             "stance": 6.6,
             "shoulder_w": 11.0,
@@ -1711,7 +1795,7 @@ def character_specs() -> list[dict]:
             "outfit": "survivor",
             "body_h": 75,
             "head_h": 12,
-            "leg_frac": 0.45,
+            "leg_frac": 0.51,
             "boot_h": 7,
             "stance": 5.4,
             "shoulder_w": 9.0,
@@ -1765,7 +1849,7 @@ def character_specs() -> list[dict]:
             "outfit": "raider",
             "body_h": 73,
             "head_h": 11,
-            "leg_frac": 0.40,
+            "leg_frac": 0.49,
             "boot_h": 6,
             "stance": 6.8,
             "shoulder_w": 11.2,
@@ -1818,7 +1902,7 @@ def character_specs() -> list[dict]:
             "outfit": "moto",
             "body_h": 76,
             "head_h": 12,
-            "leg_frac": 0.47,
+            "leg_frac": 0.51,
             "boot_h": 8,
             "stance": 4.6,
             "shoulder_w": 7.6,
