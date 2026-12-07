@@ -1230,6 +1230,7 @@ def direct(play: dict, out_dir: Path, *, voice: str = "moss", only: tuple[int, i
     `voiced` maps a line's text to a WAV that already exists (the render workflow synthesizes the
     manifest's lines before the stage is prepared); lines found there are not synthesized again.
     """
+    out_dir = Path(out_dir).resolve()
     director = Director(play)
     spoken = director.collect_lines()
     language = str(play.get("language", "zh"))
