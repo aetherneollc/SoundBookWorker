@@ -6,7 +6,8 @@
   "look": "clean cel-shaded 2D game character art, bold dark outlines, flat colours, exact side profile facing right, plain magenta backdrop",
   "character": "rugged man in his thirties, short dark hair and stubble, amber dust goggles on his forehead, olive-green hooded canvas jacket, brown leather backpack, dark blue jeans, brown lace-up boots, fingerless gloves",
   "image_model": "fal-ai/flux-2/klein/4b (seed 7101); armed variant by klein edit (seed 7201)",
-  "video_model": "fal-ai/kling-video/v2.1/standard/image-to-video, 5 s per action"
+  "video_model": "fal-ai/kling-video/v2.1/standard/image-to-video, 5 s per action",
+  "note": "The first traced character: its first eleven clips were filmed and their frame ranges picked by hand. talk.mp4 and assault_rifle.hit.mp4 were filmed later by make_character.py --film-only (casting/apoc_survivor_v3.json) and are cut automatically."
  },
  "license": "generated_internal"
 }

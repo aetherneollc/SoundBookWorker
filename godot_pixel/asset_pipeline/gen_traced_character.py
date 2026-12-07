@@ -2,14 +2,19 @@
 """Pixel characters traced from action clips, the way rotoscoped game sprites are made.
 
     python asset_pipeline/gen_traced_character.py asset_pipeline/traced/<char_id>.json [--review PNG]
+    python asset_pipeline/gen_traced_character.py --probe CLIP.mp4 [--moving]
 
 A character spec names one clip per action. Every clip shows the same person on a flat backdrop,
 starts from the same standing reference image and is filmed side-on. For each clip this keys out
-the backdrop, lines every frame up on the feet and torso, shrinks it to the 64x96 sprite cell, and
-then gives the whole character one shared palette and a dark outline. Walk and run clips are cut
-to one gait cycle and their ground speed is measured so feet do not slide.
+the backdrop, lines every frame up on the feet and torso, shrinks it to the sprite cell, and then
+gives the whole character one shared palette and a dark outline. Walk and run clips are cut to one
+gait cycle and their ground speed is measured so feet do not slide.
 
-Output: library/characters/<char_id>/sheet.png, variants/<prop>.png for the armed sheet,
+Which frames of a clip make an action is either written in the spec ("frames", "cycle") or found
+here from how the silhouette moves ("pick", "gait"); make_character.py writes specs of the second
+kind, so a new character needs no hand-picked numbers.
+
+Output: library/characters/<char_id>/sheet.png, variants/<prop>.png for each armed sheet,
 character.json, palette.json and source.json. Clips live in asset_pipeline/.cache/traced/<char_id>/.
 """
 
@@ -23,7 +28,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
 
 PIPELINE = Path(__file__).resolve().parent
 ROOT = PIPELINE.parent
@@ -39,6 +44,16 @@ BODY_H = 75
 OUTLINE = (24, 18, 30)
 KEY_DISTANCE = 70.0       # how far from the backdrop colour a pixel must be to count as the actor
 FILM_FPS = 24
+# One step of a gait, in seconds: the range searched in a clip, and the range that looks natural.
+# Video models like slow motion; a step outside the natural range is replayed at a natural pace.
+GAIT_STEP_S = {
+    "walk": {"search": (0.30, 1.10), "natural": (0.40, 0.50)},
+    "run": {"search": (0.18, 0.50), "natural": (0.26, 0.42)},
+}
+
+
+class ClipError(Exception):
+    """The clip cannot give the action asked of it."""
 
 
 # ---------------------------------------------------------------- clip -> cells
@@ -75,13 +90,36 @@ def backdrop_of(frame: np.ndarray) -> np.ndarray:
     return np.median(edge, axis=0)
 
 
-def matte(frame: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """(mask, colour): the actor's pixels, with the backdrop's tint taken back out of his edges."""
+def body_blob(solid: np.ndarray, near: tuple[float, float] | None) -> tuple[np.ndarray, tuple[float, float]]:
+    """The one blob that is the actor: the blob at the place where he was a frame ago.
+    Shell casings, sparks, smoke puffs and a weapon lying on the ground are left out."""
+    ys, xs = np.nonzero(solid)
+    if not len(xs):
+        return solid, near or (0.0, 0.0)
+    if near is None:
+        near = (float(xs.mean()), float(ys.mean()))
+    pick = int(np.argmin((xs - near[0]) ** 2 + (ys - near[1]) ** 2))
+    # Filled on a quarter-size mask: sixteen times less work, and anything within a few pixels
+    # of the body belongs to it anyway.
+    rows, columns = -(-solid.shape[0] // 4), -(-solid.shape[1] // 4)
+    padded = np.zeros((rows * 4, columns * 4), dtype=bool)
+    padded[:solid.shape[0], :solid.shape[1]] = solid
+    coarse = Image.fromarray(padded.reshape(rows, 4, columns, 4).any(axis=(1, 3)).astype(np.uint8) * 255).copy()
+    ImageDraw.floodfill(coarse, (int(xs[pick]) // 4, int(ys[pick]) // 4), 128)
+    filled = np.repeat(np.repeat(np.asarray(coarse) == 128, 4, axis=0), 4, axis=1)
+    body = solid & filled[:solid.shape[0], :solid.shape[1]]
+    by, bx = np.nonzero(body)
+    return body, (float(bx.mean()), float(by.mean()))
+
+
+def matte(frame: np.ndarray, near: tuple[float, float] | None = None):
+    """(mask, colour, centre): the actor's pixels, with the backdrop's tint taken back out of his edges."""
     backdrop = backdrop_of(frame)
     distance = np.sqrt(((frame - backdrop) ** 2).sum(-1))
     mask = Image.fromarray(((distance > KEY_DISTANCE) * 255).astype(np.uint8))
     mask = mask.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3))
-    solid = np.asarray(mask) > 127
+    solid, near = body_blob(np.asarray(mask) > 127, near)
+    mask = Image.fromarray(solid.astype(np.uint8) * 255)
     # Spill: near the silhouette the backdrop bleeds into the actor. Pull those pixels towards
     # their own grey along the backdrop's colour direction; deep inside nothing changes.
     inner = np.asarray(mask.filter(ImageFilter.MinFilter(7))) > 127
@@ -92,7 +130,18 @@ def matte(frame: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     offset = colour[rim] - colour[rim].mean(axis=1, keepdims=True)
     along = np.clip(offset @ tint, 0.0, None)
     colour[rim] = np.clip(colour[rim] - along[:, None] * tint[None, :], 0, 255)
-    return solid, colour
+    return solid, colour, near
+
+
+def _runs(flags: np.ndarray, gap: int) -> list[tuple[int, int]]:
+    """[first, last) stretches of set flags; stretches less than `gap` apart count as one."""
+    runs: list[list[int]] = []
+    for index in np.nonzero(flags)[0]:
+        if runs and index - runs[-1][1] < gap:
+            runs[-1][1] = int(index) + 1
+        else:
+            runs.append([int(index), int(index) + 1])
+    return [(a, b) for a, b in runs]
 
 
 class Clip:
@@ -101,37 +150,59 @@ class Clip:
     def __init__(self, path: Path, ffmpeg: str, *, static: bool, every: int = 1) -> None:
         raw = read_frames(path, ffmpeg)
         if not raw:
-            raise SystemExit(f"{path}: no frames")
+            raise ClipError(f"{path.name}: no frames")
         frames = distinct_frames(raw)
         real_fps = FILM_FPS * len(frames) / len(raw)     # distinct pictures per second of clip time
-        mattes = [matte(frame) for frame in frames]
+        mattes, near = [], None
+        first_backdrop = backdrop_of(frames[0])
+        drift = 0.0
+        for frame in frames:
+            mask, colour, near = matte(frame, near)
+            mattes.append((mask, colour))
+            drift = max(drift, float(np.linalg.norm(backdrop_of(frame) - first_backdrop)))
+        self.backdrop_drift = drift
         boxes = []
         for mask, _ in mattes:
             ys, xs = np.nonzero(mask)
+            if not len(xs):
+                raise ClipError(f"{path.name}: the actor is missing from a frame")
             boxes.append((int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())))
+        width = frames[0].shape[1]
+        self.at_edge = sum(1 for box in boxes if box[0] <= 1 or box[2] >= width - 2) / len(boxes)
         # Frame 0 is the standing reference image: it fixes the scale and the floor for the clip.
         standing = float(boxes[0][3] - boxes[0][1] + 1)
         ground = float(boxes[0][3])
         scale = BODY_H / standing
-        top = int(ground - standing)
-        centres = []
-        for (mask, _), box in zip(mattes, boxes):
-            band = mask[top + int(standing * 0.30): top + int(standing * 0.52)]
-            xs = np.nonzero(band.any(0))[0]
-            centres.append((xs.min() + xs.max()) / 2.0 if len(xs) else (box[0] + box[2]) / 2.0)
-        centres = np.asarray(centres, dtype=np.float32)
-        if static:
-            anchors = np.full_like(centres, centres[0])
-        else:
-            anchors = np.convolve(np.pad(centres, 2, mode="edge"), np.ones(5, dtype=np.float32) / 5.0, mode="valid")
         src_w, src_h = CELL_W / scale, CELL_H / scale
         # The strip of silhouette that touches the floor, per frame, in source pixels from the body
         # anchor. A planted foot stands still on the ground, so in these body-relative strips it
         # slides back at exactly the speed the body moves forward.
         low, high = int(ground - standing * 0.035), int(ground + standing * 0.012) + 1
         reach = int(src_w / 2)
+        # The anchor is the spot on the floor the actor stands on. In the reference pose that is
+        # the middle of his feet, whatever he carries, so armed and unarmed sheets line up. A
+        # standing clip keeps that spot; in a walk or run it travels with the head, the one part
+        # that neither swings nor holds a weapon.
+        floor = mattes[0][0][low:high].sum(0).astype(np.float32)
+        if floor.sum() >= 4:
+            feet = float((floor * np.arange(len(floor))).sum() / floor.sum())
+        else:
+            feet = (boxes[0][0] + boxes[0][2]) / 2.0
+        if static:
+            anchors = np.full(len(mattes), feet, dtype=np.float32)
+        else:
+            heads = []
+            for (mask, _), box in zip(mattes, boxes):
+                xs = np.nonzero(mask[box[1]: box[1] + max(2, int(standing * 0.10))].any(0))[0]
+                heads.append((xs.min() + xs.max()) / 2.0)
+            heads = np.asarray(heads, dtype=np.float32)
+            smooth = np.convolve(np.pad(heads, 2, mode="edge"), np.ones(5, dtype=np.float32) / 5.0, mode="valid")
+            anchors = smooth - (heads[0] - feet)
         self.scale = scale
-        self.contact: list[np.ndarray] = []
+        self.static = static
+        self.contact: list[np.ndarray] = []       # floor contact around the anchor
+        self.floor: list[np.ndarray] = []         # floor contact across the whole picture
+        self.anchor_px = [float(anchor) for anchor in anchors[::max(1, every)]]
         for (mask, _), anchor in list(zip(mattes, anchors))[::max(1, every)]:
             strip = np.zeros(2 * reach, dtype=np.float32)
             columns = mask[low:high].sum(0).astype(np.float32)
@@ -140,6 +211,7 @@ class Clip:
                 if 0 <= start + offset < len(columns):
                     strip[offset] = columns[start + offset]
             self.contact.append(strip)
+            self.floor.append(columns)
         self.cells: list[np.ndarray] = []
         for (mask, colour), anchor in list(zip(mattes, anchors))[::max(1, every)]:
             left, upper = anchor - FOOT[0] / scale, ground - FOOT[1] / scale
@@ -151,12 +223,154 @@ class Clip:
             flat = np.where(alpha[..., None] > 1e-3, small[..., :3] / np.maximum(alpha[..., None], 1e-3), 0.0)
             self.cells.append(np.dstack([np.clip(flat, 0, 255), (alpha >= 0.5) * 255.0]).astype(np.uint8))
         self.source_fps = round(real_fps / max(1, every), 2)
+        self._measure()
 
-    def gait_cycle(self, shortest: int, longest: int) -> tuple[int, int, float]:
-        """(first, last, stride px per sprite frame) of one full stride cycle: a left and a right step.
+    # ------------------------------------------------------------ what the silhouette does
 
-        shortest..longest is how many frames ONE step may take. Seen from the side the two steps
-        look alike, so the best-matching period is a single step; the cycle is two of them.
+    def _measure(self) -> None:
+        masks = [cell[..., 3] > 0 for cell in self.cells]
+        body = max(1.0, float(masks[0].sum()))
+        self.area = np.array([float(mask.sum()) / body for mask in masks])
+        # Share of the body that changes from one frame to the next, and against the first frame.
+        self.motion = np.array([float((a ^ b).sum()) / body for a, b in zip(masks, masks[1:])] + [0.0])
+        self.away = np.array([float((mask ^ masks[0]).sum()) / body for mask in masks])
+        self.top = np.array([int(np.argmax(mask.any(1))) if mask.any() else CELL_H for mask in masks])
+        self.front = np.array([int(np.nonzero(mask.any(0))[0].max()) if mask.any() else 0 for mask in masks])
+        # How high the foremost tip of the silhouette is: a levelled gun puts it at the shoulder.
+        self.tip = np.array([float(np.median(np.nonzero(mask[:, max(0, front - 2):front + 1].any(1))[0]))
+                             if mask.any() else float(CELL_H) for mask, front in zip(masks, self.front)])
+        # Where he stands: the middle of what touches the floor, in sprite pixels from the anchor.
+        stand = []
+        for strip in self.contact:
+            if strip.sum() < 4:
+                stand.append(np.nan)
+            else:
+                columns = np.arange(len(strip), dtype=np.float32) - len(strip) / 2.0
+                stand.append(float((strip * columns).sum() / strip.sum()) * self.scale)
+        self.stand = np.array(stand)
+        flash = []
+        for cell in self.cells:
+            r, g, b, a = (cell[..., index].astype(np.int32) for index in range(4))
+            flash.append(int(((r > 232) & (g > 196) & (b < 190) & (a > 0)).sum()))
+        self.flash = np.array(flash)
+
+    def problems(self) -> list[str]:
+        """Reasons this clip should be made again rather than traced."""
+        found = []
+        if self.backdrop_drift > 45.0:
+            found.append(f"backdrop colour changes ({self.backdrop_drift:.0f})")
+        if self.at_edge > 0.2:
+            found.append(f"actor touches the frame edge in {self.at_edge:.0%} of frames")
+        if float(self.area.min()) < 0.3:
+            found.append("actor leaves the picture")
+        if not self.static and float(self.area.max()) > 1.9:
+            found.append("actor grows: the camera zooms")
+        if len(self.cells) < 24:
+            found.append(f"only {len(self.cells)} distinct frames")
+        return found
+
+    def _level(self) -> float:
+        """How much of the body must change between two frames for them to count as movement."""
+        return max(0.25 * float(np.percentile(self.motion, 95)), 0.012)
+
+    def _active(self) -> np.ndarray:
+        return self.motion >= self._level()
+
+    def burst(self, whole: bool = True) -> tuple[int, int]:
+        """The movement in the clip, from the frame before it starts to where it settles. A blow
+        is struck, held and drawn back with pauses between: `whole` takes it through to where the
+        last part settles, without it only the first part is taken."""
+        count = len(self.cells)
+        runs = _runs(self._active(), max(3, round(0.4 * self.source_fps)))
+        if not runs:
+            return 0, count
+        energy = [float(self.motion[a:b].sum()) for a, b in runs]
+        real = [run for run, e in zip(runs, energy) if e >= 0.3 * max(energy)]
+        first, last = real[0][0], (real[-1][1] if whole else real[0][1])
+        return max(0, first - 1), min(count, last + 2)
+
+    def settled(self, most: int) -> tuple[int, int]:
+        """The pose held at the end of the clip."""
+        count = len(self.cells)
+        active = self._active()
+        first = count
+        while first > 0 and not active[first - 1]:
+            first -= 1
+        if count - first < 4:
+            first = count - min(count, most)
+        return max(first, count - most), count
+
+    def pick(self, rule: str, entry: dict) -> tuple[int, int]:
+        """[first, last) of the frames one action takes from this clip."""
+        count = len(self.cells)
+        first, last = self.burst()
+        length = last - first
+        if rule == "burst":
+            return first, last
+        if rule == "rest":              # the reference pose, breathing, before anything happens
+            return 0, max(4, min(10, round(0.42 * self.source_fps)))
+        if rule == "collapse":          # everything from the first jolt to lying still
+            return first, last
+        if rule in {"flinch", "recover"}:
+            # A hit is cut in two where the sharp jolt gives way to reeling and steadying.
+            turn = first + max(4, min(round(length * 0.3), round(0.6 * self.source_fps)))
+            return (first, turn) if rule == "flinch" else (turn, last)
+        if rule == "settled":
+            return self.settled(int(entry.get("count", 12)))
+        if rule in {"dip", "after_dip"}:
+            # Bending down to the ground and coming back up, read off the height of the head.
+            stand, low = int(self.top[0]), int(self.top.max())
+            if low - stand < 8:
+                raise ClipError("the actor never bends down")
+            down = int(np.argmax(self.top > stand + 3))
+            bottom = int(np.argmax(self.top))
+            risen = [index for index in range(bottom, count) if self.top[index] <= stand + 3]
+            up = (risen[0] + 1) if risen else count
+            if rule == "dip":
+                return max(0, down - 1), up
+            if count - up < 4:
+                raise ClipError("nothing happens after the actor stands back up")
+            return up, min(count, up + int(entry.get("count", 16)))
+        if rule in {"raise", "aim", "fire"}:
+            # A gun is levelled when it is fired, so the shot gives the aim away: the shot is the
+            # first frame with a bright flash, and aiming is the still frames just before it.
+            calm = float(np.median(self.flash))
+            shots = [index for index in range(first + 2, count) if self.flash[index] > calm + 5]
+            if shots:
+                shot, level = shots[0], self._level()
+                start = shot - 1
+                while start - 1 > first and shot - start < 9 and self.motion[start - 1] < level:
+                    start -= 1
+                aim = (start, shot - 1) if shot - 1 - start >= 3 else (max(first + 1, shot - 4), shot - 1)
+            else:
+                # No flash to go by: the gun is up once its muzzle, the foremost tip of the
+                # silhouette, has risen from hip height to shoulder height.
+                height = np.convolve(np.pad(self.tip, 1, mode="edge"), np.ones(3) / 3.0, mode="valid")
+                rest, full = float(height[first]), float(np.percentile(height, 15))
+                if rest - full < 6:
+                    raise ClipError("the weapon is never levelled")
+                level = rest - 0.85 * (rest - full)
+                raised = next((index for index in range(first, count) if height[index] <= level), None)
+                if raised is None:
+                    raise ClipError("the weapon is never levelled")
+                aim = (raised, min(count - 6, raised + 8))
+                shot = aim[1] + 1
+            if aim[1] - aim[0] < 2:
+                raise ClipError("the weapon is fired before it is aimed")
+            if rule == "raise":
+                return first, aim[0] + 1
+            if rule == "aim":
+                return aim
+            return shot - 1, min(count, shot + 5)
+        raise ClipError(f"unknown pick rule {rule!r}")
+
+    def gait_cycle(self, shortest: int, longest: int) -> tuple[int, int, float, float]:
+        """(first, last, stride px per sprite frame, frames per step) of one full stride cycle:
+        a left and a right step.
+
+        shortest..longest is how many frames ONE step may take. The near and the far leg are
+        drawn differently, so the pictures only truly repeat after two steps: the cycle is found
+        directly as that repeat, and a step is half of it.
         """
         legs = [np.asarray(Image.fromarray(cell[44:]).convert("RGBA").resize((16, 13), Image.BOX)).astype(np.float32)
                 for cell in self.cells]
@@ -164,43 +378,149 @@ class Clip:
         def mismatch(a: int, b: int) -> float:
             return float(np.abs(legs[a] - legs[b]).mean() + np.abs(legs[a + 1] - legs[b + 1]).mean())
 
+        def level(period: int) -> float:
+            begin = min(6, max(0, count - period - 8))      # skip the first step out of the stand
+            return float(np.mean([mismatch(i, i + period) for i in range(begin, count - period - 1)]))
+
         count = len(self.cells)
-        begin = min(6, max(0, count - 2 * longest - 3))     # skip the first step out of the stand
-        # Frames a few apart always look alike, so the step is not the best match overall: it is
-        # the best match after the legs have first moved well away from where they started.
-        curve = {period: float(np.mean([mismatch(i, i + period) for i in range(begin, count - period - 1)]))
-                 for period in range(1, longest + 1)}
-        far = 0.7 * max(curve.values())
-        apart = next((period for period in range(1, longest + 1) if curve[period] >= far), shortest)
-        step = min(range(max(shortest, apart), longest + 1), key=curve.get)
+        low, high = 2 * shortest, min(2 * longest, count - 8)
+        if high < low:
+            raise ClipError("clip is too short to hold a full stride cycle")
+        curve = {period: level(period) for period in range(1, high + 2)}
+        floor = min(curve[period] for period in range(low, high + 1))
+        if floor > 0.6 * max(curve.values()):
+            raise ClipError("the legs never repeat: this is not a steady gait")
+        # A clip can hold two cycles; the shortest repeat that matches about as well as the best is one.
+        period = next((p for p in range(low, high + 1)
+                       if curve[p] <= 1.3 * floor and curve[p] <= curve[p - 1] and curve[p] <= curve[p + 1]),
+                      min(range(low, high + 1), key=curve.get))
+        step = period / 2.0
         best = None
-        for first in range(begin, count - 2 * step - 3):
-            for length in (2 * step - 1, 2 * step, 2 * step + 1):
+        for first in range(min(6, max(0, count - period - 8)), count - period - 2):
+            for length in (period - 1, period, period + 1):
                 if first + length + 1 >= count:
                     continue
                 score = mismatch(first, first + length)
                 if best is None or score < best[0]:
                     best = (score, first, first + length)
         if best is None:
-            raise SystemExit("clip is too short to hold a full stride cycle")
+            raise ClipError("clip is too short to hold a full stride cycle")
         _, first, last = best
-        # How far the floor-contact strip slides back per frame: the shift that best lines one
-        # frame's strip up with the next. The median over the cycle ignores lift-offs and landings.
-        # Measured across a few frames at a time so a slow slide is more than a pixel or two.
+        # Ground speed is how fast the body passes a planted foot. In the picture the foot slides
+        # back while the camera follows the body: the slide is the shift that best lines one
+        # frame's floor contact up with a later frame's (the median over the cycle ignores
+        # lift-offs and landings), and whatever the body drifts in the picture over the same
+        # cycle is added. Measured across a few frames at a time so a slow slide is more than a
+        # pixel or two.
         lag = max(1, round(step / 5))
         most = int(6.0 * lag / self.scale)
         shifts = []
         for index in range(first, last):
             if index + lag >= count:
                 break
-            a, b = self.contact[index], self.contact[index + lag]
+            a, b = self.floor[index], self.floor[index + lag]
             if a.sum() < 4 or b.sum() < 4:
                 continue
             scores = [float((a[shift:] * b[:len(b) - shift]).sum()) for shift in range(0, most)]
             shifts.append(int(np.argmax(scores)) / lag)
         if len(shifts) < (last - first) // 2:
-            raise SystemExit("could not follow a planted foot in the gait cycle")
-        return first, last, float(np.median(shifts)) * self.scale
+            raise ClipError("could not follow a planted foot in the gait cycle")
+        drift = (self.anchor_px[last] - self.anchor_px[first]) / (last - first)
+        return first, last, (float(np.median(shifts)) + drift) * self.scale, step
+
+
+# ---------------------------------------------------------------- one action out of a clip
+
+def _slide(cell: np.ndarray, dx: int) -> np.ndarray:
+    if dx == 0:
+        return cell
+    moved = np.zeros_like(cell)
+    if dx > 0:
+        moved[:, dx:] = cell[:, :-dx]
+    else:
+        moved[:, :dx] = cell[:, -dx:]
+    return moved
+
+
+def cut_action(clip: Clip, entry: dict) -> dict:
+    """The cells and timing of one action, as its spec entry describes it."""
+    count = len(clip.cells)
+    fps = float(entry.get("fps", clip.source_fps))
+    row: dict = {"loop": bool(entry.get("loop", False)), "muzzle": bool(entry.get("muzzle"))}
+    stride = None
+    if entry.get("cycle") or entry.get("gait"):
+        if entry.get("gait"):
+            low, high = GAIT_STEP_S[entry["gait"]]["search"]
+            bounds = (max(2, round(low * clip.source_fps)), max(3, round(high * clip.source_fps)))
+        else:
+            bounds = tuple(entry["cycle"])
+        first, last, stride, step = clip.gait_cycle(*bounds)
+        row["loop"] = True
+        if entry.get("gait") and "fps" not in entry:
+            low, high = GAIT_STEP_S[entry["gait"]]["natural"]
+            seconds = step / fps
+            fps = step / min(max(seconds, low), high)
+            row["pace_corrected"] = not low <= seconds <= high
+    elif entry.get("pick"):
+        first, last = clip.pick(entry["pick"], entry)
+    else:
+        first, last = entry.get("frames", [0, count])
+    last = min(int(last), count)
+    first = max(0, min(int(first), last - 1))
+    cells = clip.cells[first:last]
+    if entry.get("pick") and clip.static:
+        # Each action starts on the spot where the reference pose stands, and says how far from
+        # it the actor has stepped by its end, so the next action can carry on from there.
+        here, home = clip.stand[first], clip.stand[0]
+        if np.isfinite(here) and np.isfinite(home) and abs(here - home) <= 24:
+            cells = [_slide(cell, -int(round(here - home))) for cell in cells]
+            end = clip.stand[last - 1]
+            upright = abs(int(clip.top[last - 1]) - int(clip.top[first])) <= 8
+            if not row["loop"] and np.isfinite(end) and upright and abs(end - here) >= 2:
+                row["end_shift_px"] = int(round(end - here))
+    if entry.get("reverse"):
+        cells = cells[::-1]
+    if entry.get("pingpong") and len(cells) > 2:
+        cells = cells + cells[-2:0:-1]
+    if entry.get("max_s") and len(cells) / fps > float(entry["max_s"]):
+        fps = len(cells) / float(entry["max_s"])
+    # The film has 24 frames a second, and a sheet row should stay a sensible length: past
+    # either limit cells are dropped evenly and the rest play slower, so the action lasts as long.
+    keep = min(len(cells), int(entry.get("most", 40)), max(2, round(len(cells) * FILM_FPS / max(fps, FILM_FPS))))
+    if keep < len(cells):
+        chosen = [int(index * len(cells) / keep) for index in range(keep)]
+        fps *= keep / len(cells)
+        if stride is not None:
+            stride *= len(cells) / keep
+        cells = [cells[index] for index in chosen]
+    if row.get("end_shift_px") and len(cells) > 1:
+        # The player moves an actor evenly along his track. So the step he takes is handed to
+        # the track (end_shift_px, covered evenly over the action) and taken out of the cells by
+        # the same even amount: together they put every frame where the clip had it, and the
+        # next action starts where this one ended without a jump.
+        step = row["end_shift_px"] / (len(cells) - 1)
+        cells = [_slide(cell, -int(round(step * index))) for index, cell in enumerate(cells)]
+    row.update(cells=cells, fps=round(fps, 2))
+    if stride is not None:
+        row["stride_px"] = round(stride, 2)
+    elif "stride_px" in entry:
+        row["stride_px"] = entry["stride_px"]
+    if entry.get("contact"):
+        row["contact_rule"] = entry["contact"]
+    return row
+
+
+def contact_frame(cells: list[np.ndarray], rule: str) -> int:
+    """The frame of an action on which it lands: "front" is where the silhouette reaches furthest
+    forward (a blade at full stretch, a muzzle flash), "away" where it differs most from its start."""
+    masks = [cell[..., 3] > 0 for cell in cells]
+    if rule == "front":
+        scores = [int(np.nonzero(mask.any(0))[0].max()) if mask.any() else 0 for mask in masks]
+    elif rule == "away":
+        scores = [int((mask ^ masks[0]).sum()) for mask in masks]
+    else:
+        raise ClipError(f"unknown contact rule {rule!r}")
+    return int(np.argmax(scores))
 
 
 # ---------------------------------------------------------------- cells -> sheets
@@ -234,6 +554,10 @@ def muzzle_of(cell: np.ndarray) -> list[int]:
     return [tip, int(np.median(ys[xs == tip])) + FOOT[1] - 62]
 
 
+def _resample(cells: list, count: int) -> list:
+    return cells if len(cells) == count else [cells[int(index * len(cells) / count)] for index in range(count)]
+
+
 def build(spec_path: Path, review: Path | None = None) -> Path:
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
     char_id = spec["char_id"]
@@ -251,20 +575,12 @@ def build(spec_path: Path, review: Path | None = None) -> Path:
     for sheet_name, actions in spec["sheets"].items():
         rows = {}
         for action, entry in actions.items():
-            clip = clip_for(entry)
-            meta = {"fps": float(entry.get("fps", clip.source_fps)), "loop": bool(entry.get("loop", False))}
-            if entry.get("cycle"):
-                first, last, stride = clip.gait_cycle(*entry["cycle"])
-                meta.update(loop=True, stride_px=round(stride, 2))
-            else:
-                first, last = entry.get("frames", [0, len(clip.cells)])
-                last = min(last, len(clip.cells))
-                if "stride_px" in entry:
-                    meta["stride_px"] = entry["stride_px"]
-            cells = clip.cells[first:last]
-            if entry.get("reverse"):
-                cells = cells[::-1]
-            rows[action] = {"cells": cells, **meta, "muzzle": bool(entry.get("muzzle"))}
+            try:
+                rows[action] = cut_action(clip_for(entry), entry)
+            except ClipError as exc:
+                if not entry.get("optional"):
+                    raise SystemExit(f"{char_id}: {sheet_name}/{action} from {entry['clip']}: {exc}")
+                print(f"skipped {sheet_name}/{action}: {exc}", file=sys.stderr)
         sheets[sheet_name] = rows
 
     order = [(sheet_name, action) for sheet_name, rows in sheets.items() for action in rows]
@@ -272,48 +588,86 @@ def build(spec_path: Path, review: Path | None = None) -> Path:
     for (sheet_name, action), cells in zip(order, reduced):
         sheets[sheet_name][action]["cells"] = cells
 
+    # The plain sheet has a row for every action of the character. An action that only an armed
+    # sheet draws (a slash, an aimed rifle) borrows that sheet's cells for its row.
+    plain: dict[str, dict] = dict(sheets["base"])
+    for sheet_name, rows in sheets.items():
+        for action, row in rows.items():
+            plain.setdefault(action, row)
+    # The player gives a weapon sheet the plain action's frame count and rate. When the plain
+    # gait is one whose pace had to be corrected (the clip shuffled or crawled) and a weapon
+    # sheet has the same gait at a natural pace, the plain row takes that one's timing instead,
+    # so the good cycle is shown as filmed.
+    for action, row in list(plain.items()):
+        if not row.get("pace_corrected"):
+            continue
+        steady = next((rows[action] for name, rows in sheets.items() if name != "base" and action in rows
+                       and "stride_px" in rows[action] and not rows[action].get("pace_corrected")), None)
+        if steady is not None:
+            count = len(steady["cells"])
+            plain[action] = sheets["base"][action] = {
+                **row, "cells": _resample(row["cells"], count), "fps": steady["fps"], "pace_corrected": False,
+                "stride_px": round(row["stride_px"] * len(row["cells"]) / count, 2)}
+    actions_in_order = list(plain)
+    columns = max(len(row["cells"]) for row in plain.values())
+
     folder = LIBRARY / char_id
     (folder / "variants").mkdir(parents=True, exist_ok=True)
-    base_actions = list(sheets["base"])
-    columns = max(len(row["cells"]) for rows in sheets.values() for row in rows.values())
-    doc_actions = {}
     for sheet_name, rows in sheets.items():
-        # A variant sheet has the base sheet's rows; an action it does not redraw keeps the base cells.
-        image = np.zeros((len(base_actions) * CELL_H, columns * CELL_W, 4), dtype=np.uint8)
-        for row_index, action in enumerate(base_actions):
-            base_count = len(sheets["base"][action]["cells"])
-            cells = (rows.get(action) or sheets["base"][action])["cells"]
-            if len(cells) != base_count:
-                # The player times a variant by the base action, so it gets the same number of frames.
-                cells = [cells[int(index * len(cells) / base_count)] for index in range(base_count)]
+        # A variant sheet has the plain sheet's rows; an action it does not redraw keeps those cells.
+        image = np.zeros((len(actions_in_order) * CELL_H, columns * CELL_W, 4), dtype=np.uint8)
+        for row_index, action in enumerate(actions_in_order):
+            own = plain if sheet_name == "base" else rows
+            # The player times a variant by the plain action, so it gets the same number of frames.
+            cells = _resample((own.get(action) or plain[action])["cells"], len(plain[action]["cells"]))
             for index, cell in enumerate(cells):
                 image[row_index * CELL_H:(row_index + 1) * CELL_H, index * CELL_W:(index + 1) * CELL_W] = cell
         target = folder / "sheet.png" if sheet_name == "base" else folder / "variants" / f"{sheet_name}.png"
         Image.fromarray(image, "RGBA").save(target)
-    for row_index, action in enumerate(base_actions):
-        row = sheets["base"][action]
+
+    doc_actions = {}
+    for row_index, action in enumerate(actions_in_order):
+        row = plain[action]
         count = len(row["cells"])
         view = {"row": row_index, "hand": [[FOOT[0] + 9, FOOT[1] - 38]] * count,
                 "offhand": [[FOOT[0] + 4, FOOT[1] - 40]] * count}
-        armed = next((rows[action] for name, rows in sheets.items() if name != "base" and action in rows), None)
+        armed = [(name, rows[action]) for name, rows in sheets.items() if name != "base" and action in rows]
+        aimed = next((other for _, other in armed if other["muzzle"]), None)
         if row["muzzle"]:
             view["muzzle"] = [muzzle_of(cell) for cell in row["cells"]]
-        elif armed and armed["muzzle"]:
-            tips = [muzzle_of(cell) for cell in armed["cells"]]
-            view["muzzle"] = [tips[int(index * len(tips) / count)] for index in range(count)]
+        elif aimed:
+            view["muzzle"] = _resample([muzzle_of(cell) for cell in aimed["cells"]], count)
         entry = {"frames": count, "fps": row["fps"], "loop": row["loop"],
                  "directions": {"front": dict(view), "side": dict(view), "back": dict(view)},
                  "grounded_frames": list(range(count))}
         if "stride_px" in row:
             entry["stride_px"] = row["stride_px"]
+            # An armed gait is drawn with the plain gait's frame count; its own ground speed is
+            # what one of those frames covers, so the feet still hold the ground.
+            strides = {name: round(other["stride_px"] * len(other["cells"]) / count, 2)
+                       for name, other in armed if "stride_px" in other and other is not row}
+            if strides:
+                entry["variant_stride_px"] = strides
+        if "end_shift_px" in row:
+            entry["end_shift_px"] = row["end_shift_px"]
+        if row.get("contact_rule"):
+            entry["contact"] = contact_frame(row["cells"], row["contact_rule"])
         doc_actions[action] = entry
 
+    variants = [name for name in sheets if name != "base"]
     doc = {"schema_version": 1, "char_id": char_id, **spec.get("meta", {}),
            "cell": [CELL_W, CELL_H], "foot": list(FOOT), "shadow_w": 18,
            "height_px": BODY_H, "body_height_px": BODY_H, "style_tier": "traced_v1",
-           "actions": doc_actions, "variants": [name for name in sheets if name != "base"]}
-    if doc["variants"]:
-        doc["muzzle_prop"] = doc["variants"][0]
+           "actions": doc_actions, "variants": variants}
+    if variants:
+        guns = [name for name in variants if any(row["muzzle"] for row in sheets[name].values())]
+        doc["muzzle_prop"] = spec.get("muzzle_prop") or (guns[0] if guns else variants[0])
+        # Which actions show the weapon in hand, per weapon: the ones its sheet draws, and for a
+        # sheet that only repeats the plain one (a character never seen unarmed) all of them.
+        doc["variant_actions"] = {name: sorted(sheets[name]) or sorted(sheets["base"]) for name in variants}
+    if spec.get("always_holds"):
+        # Never seen without this weapon: the plain sheet already has it in his hand.
+        doc["always_holds"] = spec["always_holds"]
     (folder / "character.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     sheet = Image.open(folder / "sheet.png").convert("RGBA")
     colours = sorted({pixel[:3] for pixel in sheet.getdata() if pixel[3]})
@@ -328,21 +682,64 @@ def build(spec_path: Path, review: Path | None = None) -> Path:
         "license": "generated_internal",
     }, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     if review:
-        image = Image.open(folder / "sheet.png").convert("RGBA")
-        board = Image.new("RGB", image.size, (96, 100, 116))
-        board.paste(image, (0, 0), image)
-        board.save(review)
-    summary = {action: (entry["frames"], entry["fps"], entry.get("stride_px")) for action, entry in doc_actions.items()}
+        review_sheet(folder, review)
+    summary = {action: [entry["frames"], entry["fps"]]
+               + [entry[key] for key in ("stride_px", "contact", "end_shift_px") if key in entry]
+               for action, entry in doc_actions.items()}
     print(json.dumps({"char_id": char_id, "actions": summary, "variants": doc["variants"]}, ensure_ascii=False))
     return folder
 
 
+def review_sheet(folder: Path, out: Path) -> None:
+    """Every sheet of the character on a grey board, one under the other, for a human to look over."""
+    names = [folder / "sheet.png"] + sorted((folder / "variants").glob("*.png"))
+    images = [Image.open(path).convert("RGBA") for path in names]
+    board = Image.new("RGB", (max(image.width for image in images), sum(image.height + 6 for image in images)),
+                      (96, 100, 116))
+    y = 0
+    for image in images:
+        board.paste(image, (0, y), image)
+        y += image.height + 6
+    out.parent.mkdir(parents=True, exist_ok=True)
+    board.save(out)
+
+
+def probe(path: Path, static: bool) -> None:
+    """Print what every pick rule would take from one clip."""
+    clip = Clip(path, find_ffmpeg(), static=static)
+    report: dict = {"frames": len(clip.cells), "fps": clip.source_fps, "problems": clip.problems()}
+    if static:
+        for rule in ("rest", "burst", "flinch", "recover", "collapse", "settled", "dip", "after_dip", "raise", "aim", "fire"):
+            try:
+                report[rule] = list(clip.pick(rule, {}))
+            except ClipError as exc:
+                report[rule] = f"- {exc}"
+    else:
+        for gait, steps in GAIT_STEP_S.items():
+            low, high = steps["search"]
+            try:
+                first, last, stride, step = clip.gait_cycle(max(2, round(low * clip.source_fps)),
+                                                            max(3, round(high * clip.source_fps)))
+                report[gait] = {"cycle": [first, last], "stride_px": round(stride, 2), "step_frames": step,
+                                "step_s": round(step / clip.source_fps, 2)}
+            except ClipError as exc:
+                report[gait] = f"- {exc}"
+    print(json.dumps(report, ensure_ascii=False))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("spec", type=Path)
+    parser.add_argument("spec", type=Path, nargs="?")
     parser.add_argument("--review", type=Path)
+    parser.add_argument("--probe", type=Path, help="print the automatic frame picks for one clip")
+    parser.add_argument("--moving", action="store_true", help="with --probe: the clip is a walk or run")
     args = parser.parse_args()
-    build(args.spec, args.review)
+    if args.probe:
+        probe(args.probe, static=not args.moving)
+    elif args.spec:
+        build(args.spec, args.review)
+    else:
+        parser.error("give a spec or --probe")
 
 
 if __name__ == "__main__":

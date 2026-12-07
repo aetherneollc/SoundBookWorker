@@ -52,7 +52,7 @@ V2_OPTIONAL = {
     "alert_idle", "look_around", "turn_side", "walk_start", "walk_stop", "run_stop",
     "crouch_cover", "gesture_point", "nod", "pickup_low", "door_open", "car_enter",
     "car_exit", "draw_weapon", "reload", "probe_step", "parry", "dodge_back",
-    "slash_heavy", "stagger",
+    "slash_heavy", "stagger", "kneel_down",
 }
 V2_ACTIONS = {"idle", "walk", "reach", "use", "react", "sit"} | V2_OPTIONAL
 OUTPUT_MODES = {"production", "demo", "debug"}
@@ -373,8 +373,13 @@ def _check_stride(action: str, spec: dict, start: int, end: int, origin: list, d
     require(type(stride) in (int, float) and not isinstance(stride, bool) and stride > 0, "stride_px must be positive")
     require(type(action_fps) in (int, float) and not isinstance(action_fps, bool) and action_fps > 0, "action fps must be positive")
     expected = float(stride) * float(action_fps) * ((end - start) / FPS)
+    # A sheet drawn with a weapon in hand is traced from its own clip and covers its own ground
+    # per frame (variant_stride_px): a track that matches any of the action's strides is in step.
+    armed = [float(value) * float(action_fps) * ((end - start) / FPS)
+             for value in (spec.get("variant_stride_px") or {}).values()
+             if type(value) in (int, float) and not isinstance(value, bool) and value > 0]
     require(
-        expected > 0 and abs(distance - expected) <= expected * 0.25,
+        any(reach > 0 and abs(distance - reach) <= reach * 0.25 for reach in [expected] + armed),
         f"{action} distance {distance:.2f}px differs from stride_px * action_fps * duration_s ({expected:.2f}) by more than 25%",
     )
 
