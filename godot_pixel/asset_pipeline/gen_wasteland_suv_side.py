@@ -11,6 +11,11 @@ moving parts change between frames. The driver is drawn by the character rig
 
 Run from godot_pixel:
     python asset_pipeline/gen_wasteland_suv_side.py [--review PNG]
+    python asset_pipeline/gen_wasteland_suv_side.py --driver <char_id>     # any traced character at the wheel
+
+With --driver the same car is built as library/props/wasteland_suv_side__<char_id>: the driver in
+the door sequence and behind the glass is cut from that character's own sprite sheet, so whoever
+walks up to the door is the person who gets in.
 """
 
 from __future__ import annotations
@@ -346,9 +351,16 @@ def enter_timeline() -> list[dict]:
 class Driver:
     """Renders the hero in a pose, facing left, tinted like the live actor."""
 
+    char_id = HERO_ID
+    cell_w, cell_h, foot_y = rig.CELL_W, rig.CELL_H, rig.FOOT_Y
+    anchor_x = 31           # hip column of the flipped rig cell
+
     def __init__(self) -> None:
         self.spec = rig.prepared_spec(HERO_ID)
         self.tint = np.array(_tint(), dtype=np.int32)
+
+    def timeline(self) -> list[dict]:
+        return enter_timeline()
 
     def layer(self, pose: dict, parts, shade: float = 1.0) -> np.ndarray:
         buf, _ = rig.render_pose(self.spec, pose, "side", parts=parts)
@@ -358,10 +370,85 @@ class Driver:
         return image
 
 
+class SheetDriver:
+    """A traced character at the wheel: his own sprite cells, facing left, tinted like the live actor.
+
+    A traced character has no rig to pose, so getting in is staged with what the sheet has: he
+    stands at the door, reaches for it, steps across into the opening with his upper body first
+    and draws his legs in after it. Seated he is at standing height (the cab is that tall), cut
+    off by the sill and the door.
+    """
+
+    HIP_ABOVE_FEET = 37     # sprite rows from the soles to the hip of a 75 px figure
+
+    def __init__(self, char_id: str) -> None:
+        folder = ROOT / "library" / "characters" / char_id
+        self.char_id = char_id
+        self.doc = json.loads((folder / "character.json").read_text(encoding="utf-8"))
+        self.sheet = np.asarray(Image.open(folder / "sheet.png").convert("RGBA"))
+        self.cell_w, self.cell_h = (int(value) for value in self.doc["cell"])
+        foot_x, self.foot_y = (int(value) for value in self.doc["foot"])
+        self.anchor_x = self.cell_w - 1 - foot_x
+        self.tint = np.array(_tint(), dtype=np.int32)
+
+    def _cell(self, action: str, index: int) -> np.ndarray:
+        spec = self.doc["actions"][action]
+        row = int(spec["directions"]["side"]["row"])
+        index = min(max(0, index), int(spec["frames"]) - 1)
+        cell = self.sheet[row * self.cell_h:(row + 1) * self.cell_h, index * self.cell_w:(index + 1) * self.cell_w]
+        return cell[:, ::-1].copy()
+
+    def timeline(self) -> list[dict]:
+        """One entry per 12 fps frame, in the shape enter_timeline() gives for the rig."""
+        actions = self.doc["actions"]
+        stand = ("idle", 0, 1.0)
+        reach = ("use", int(actions["use"]["frames"]) - 1, 1.0) if "use" in actions else stand
+        frames: list[dict] = []
+
+        def add(pose, x=STAND_X, door=0.0, inside=()):
+            frames.append({"pose": pose, "x": float(x), "door": float(door), "inside": frozenset(inside)})
+
+        everything = ("far_leg", "near_leg", "body")
+        add(stand)
+        add(stand)
+        for _ in range(3):
+            add(reach)
+        for step in (1, 2):
+            add(reach, door=20.0 * _ease(step / 2))
+        for step in range(1, 5):
+            add(stand, door=20.0 + (DOOR_OPEN_DEG - 20.0) * _ease(step / 4))
+        for step in range(1, 4):       # the upper body crosses into the opening, the feet come off the ground
+            add(("idle", 0, 1.0 - 0.3 * step), x=STAND_X + (SEAT_X - STAND_X) * _ease(step / 3),
+                door=DOOR_OPEN_DEG, inside=("body",))
+        for _ in range(4):
+            add(stand, x=SEAT_X, door=DOOR_OPEN_DEG, inside=everything)
+        for step in range(1, 5):
+            add(stand, x=SEAT_X, door=DOOR_OPEN_DEG * (1.0 - _ease(step / 4)), inside=everything)
+        for _ in range(4):
+            add(stand, x=SEAT_X, inside=everything)
+        return frames
+
+    def layer(self, pose, parts, shade: float = 1.0) -> np.ndarray:
+        action, index, legs = pose
+        parts = {parts} if isinstance(parts, str) else set(parts)
+        image = self._cell(action, index)
+        hip = self.foot_y - self.HIP_ABOVE_FEET
+        if "body" not in parts:
+            image[:hip] = 0
+        if "near_leg" not in parts:
+            image[hip:] = 0
+        else:
+            # A leg being lifted in is shown shorter: its lower part is already out of sight.
+            image[hip + int(round(self.HIP_ABOVE_FEET * max(0.0, min(1.0, legs)))) + 1:] = 0
+        rgb = image[..., :3].astype(np.int32) * self.tint // 255
+        image[..., :3] = np.clip(rgb * shade, 0, 255).astype(np.uint8)
+        return image
+
+
 # ---------------------------------------------------------------- compositing
 
 class Compositor:
-    def __init__(self) -> None:
+    def __init__(self, driver=None) -> None:
         self.body = load_body()
         self.door_mask = _poly_mask(DOOR_POLY)
         self.glass = _glass_mask(self.body, self.door_mask)
@@ -370,21 +457,21 @@ class Compositor:
         door[self.glass] = 0
         self.door_rgba = door[:, DOOR_X0:DOOR_X1 + 1].copy()
         self.door_glass = self.glass[:, DOOR_X0:DOOR_X1 + 1].copy()
-        self.driver = Driver()
+        self.driver = driver or Driver()
         self.wheels = wheel_frames()
         self.wheel_mask = _wheel_mask()
         rows = np.arange(SPRITE_H)[:, None]
         self.cabin_clip = self.door_mask & (rows <= SILL_Y)
 
     def _paste_hero(self, cell: np.ndarray, image: np.ndarray, hip_x: float, clip: np.ndarray | None) -> None:
-        """Rig cell (64x96, anchor column 31 after the flip, sole row 92) onto the vehicle cell."""
-        left = OFF_X + int(round(hip_x)) - 31
-        top = OFF_Y + GROUND - rig.FOOT_Y
-        for y in range(rig.CELL_H):
+        """The driver's cell (flipped to face left, anchored on his hip column and soles) onto the vehicle cell."""
+        left = OFF_X + int(round(hip_x)) - self.driver.anchor_x
+        top = OFF_Y + GROUND - self.driver.foot_y
+        for y in range(self.driver.cell_h):
             cy = top + y
             if not 0 <= cy < CELL_H:
                 continue
-            for x in range(rig.CELL_W):
+            for x in range(self.driver.cell_w):
                 if image[y, x, 3] == 0:
                     continue
                 cx = left + x
@@ -444,9 +531,11 @@ def beam_spec() -> dict:
 
 # ---------------------------------------------------------------- sheet
 
-def build(out_root: Path = LIBRARY, review: Path | None = None) -> Path:
-    comp = Compositor()
-    timeline = enter_timeline()
+def build(out_root: Path = LIBRARY, review: Path | None = None, driver_id: str | None = None) -> Path:
+    driver = SheetDriver(driver_id) if driver_id else Driver()
+    prop_id = f"{PROP_ID}__{driver_id}" if driver_id else PROP_ID
+    comp = Compositor(driver)
+    timeline = driver.timeline()
     seated = timeline[-1]
     enter = [comp.frame(door=entry["door"], entry=entry) for entry in timeline]
     rows = [
@@ -469,7 +558,7 @@ def build(out_root: Path = LIBRARY, review: Path | None = None) -> Path:
         states[name] = {"row": row, "frames": len(frames), "fps": fps, "loop": loop}
         if name in lit:
             states[name]["beam"] = beam_spec()
-    folder = out_root / PROP_ID
+    folder = out_root / prop_id
     folder.mkdir(parents=True, exist_ok=True)
     sheet_path = folder / "sheet.png"
     Image.fromarray(sheet, "RGBA").save(sheet_path)
@@ -483,7 +572,7 @@ def build(out_root: Path = LIBRARY, review: Path | None = None) -> Path:
     wheels = [cell_point(x, GROUND) for x, _ in _wheel_centers()]
     doc = {
         "schema_version": 1,
-        "prop_id": PROP_ID,
+        "prop_id": prop_id,
         "title": "废土越野车侧视（可开门上下车）",
         "role": "vehicle",
         "era": "post_apoc",
@@ -507,7 +596,7 @@ def build(out_root: Path = LIBRARY, review: Path | None = None) -> Path:
         # The driver in enter_seq / exit_seq is baked from this character's rig. While either
         # state plays, leave the live actor out of the shot; frame 0 of enter_seq is his idle pose.
         "door_sequence": {
-            "actor": HERO_ID,
+            "actor": driver.char_id,
             "enter_state": "enter_seq",
             "exit_state": "exit_seq",
             "frames": len(enter),
@@ -573,8 +662,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=LIBRARY)
     parser.add_argument("--review", type=Path, default=None, help="Also write a tripled contact sheet of every frame.")
+    parser.add_argument("--driver", help="A traced character to put at the wheel; builds <prop>__<char_id>.")
     args = parser.parse_args()
-    print(f"built {build(args.out, args.review)}")
+    print(f"built {build(args.out, args.review, args.driver)}")
     return 0
 
 

@@ -1,0 +1,13 @@
+{
+  "origin": "ai_reference_pixelized",
+  "provider": "siliconflow",
+  "model": "Kwai-Kolors/Kolors",
+  "prompt": "2D横版像素赛车游戏纯侧面车辆贴图，Pixel Car Racer风格，纯平正侧面视角，绝对90度水平侧影轮廓。一辆末日废土哑光橄榄绿与沙土色方盒子经典硬派越野SUV纯侧面（类似切诺基/路虎发现/老款兰德酷路泽侧影），水平朝右。方正平直长车顶，黑色金属车顶行李架紧贴稳固安装在车顶上方，两个正圆形厚实越野大轮胎，方正深色侧车窗与两扇侧门，哑光橄榄绿与土黄色双色做旧车身，厚实前后保险杠侧面轮廓。精美16位像素艺术光影与深色像素轮廓线，孤立在纯平单一亮绿色#00FF00绿幕正中央。",
+  "seed": 7702,
+  "cost_usd": 0.0,
+  "license": "generated_internal",
+  "author": "soundbook_pipeline",
+  "source_url": "godot_pixel/asset_pipeline/gen_wasteland_suv_side.py",
+  "input_hash": "04b0136ddf444617",
+  "created_at": "2026-12-08T00:00:00Z"
+}
