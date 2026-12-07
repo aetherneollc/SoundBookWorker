@@ -554,10 +554,10 @@
   ],
   "draw_overlay_wheel": false,
   "rearview_mirror_rect": [
-    128,
-    40,
-    64,
-    38
+    141,
+    63,
+    34,
+    9
   ],
   "left_mirror_rect": [
     1,
