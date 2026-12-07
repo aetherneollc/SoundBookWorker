@@ -794,7 +794,8 @@ static func _paint_traffic(im: Image, max_y: int, horizon: int, vp_x: float, cam
 		if bool(item.get("struct", false)):
 			_draw_milepost(im, max_y, horizon, vp_x, cam_x_m, focal_px, cam_h, k, float(item["d"]), desert, str(item.get("kind", "gantry")))
 			continue
-		if str(spec.get("mode", "")) == "suv_chase":
+		# "traffic": false is an empty road: mileposts stay, the civilian cars do not.
+		if str(spec.get("mode", "")) == "suv_chase" or not bool(spec.get("traffic", true)):
 			continue
 		var d := float(item["d"])
 		if d < 2.0:
@@ -809,6 +810,28 @@ static func _paint_traffic(im: Image, max_y: int, horizon: int, vp_x: float, cam
 		if spr != null and not spr.is_empty() and spr.get_width() > 0:
 			th = maxi(1, roundi(float(tw) * float(spr.get_height()) / float(spr.get_width())))
 		_draw_traffic_car(im, cx, cy, tw, th, spr, bool(item["oncoming"]), max_y)
+
+
+static func _paint_lead_car(im: Image, max_y: int, horizon: int, vp_x: float, cam_x_m: float, focal_px: float, cam_h: float, k: float, spec: Dictionary, frame_index: int, traffic_pack: Dictionary) -> void:
+	# The one vehicle this shot is about, ahead in the lane:
+	# spec.lead_car = {sprite, x_m, w_m, ahead_m | ahead_keyframes [{frame, value}]}.
+	var lead = spec.get("lead_car", {})
+	if not (lead is Dictionary) or lead.is_empty():
+		return
+	var d := float(lead.get("ahead_m", 30.0))
+	var keys = lead.get("ahead_keyframes", [])
+	if keys is Array and not keys.is_empty():
+		d = _keyframes_value(keys, frame_index, d)
+	if d < 2.0:
+		return
+	var spr: Image = _pack_image(traffic_pack, str(lead.get("sprite", "suv_rear")))
+	if spr == null or spr.is_empty() or spr.get_width() <= 0:
+		return
+	var cx := roundi(_screen_x(vp_x, float(lead.get("x_m", LANE_INNER_M)), cam_x_m, k, d, focal_px))
+	var cy := _y_of_d(horizon, focal_px, cam_h, d)
+	var tw := maxi(1, roundi(float(lead.get("w_m", 1.95)) * focal_px / d))
+	var th := maxi(1, roundi(float(tw) * float(spr.get_height()) / float(spr.get_width())))
+	_draw_traffic_car(im, cx, cy, tw, th, spr, false, max_y)
 
 
 static func _rear_frame_count(vehicle_pack: Dictionary, sheet: Image) -> int:
@@ -1707,7 +1730,7 @@ static func _paint_mirror_plate(im: Image, x: int, y: int, w: int, h: int, bias:
 	# exterior shot uses.
 	if bool(view.get("chase_active", false)):
 		_paint_mirror_chase(plate, ix, iy, iw, ih, horizon_m, vp, focal, cam_x, k_back, view)
-	else:
+	elif bool(view.get("traffic_on", true)):
 		var cars: Array = _collect_traffic(float(view.get("cyc", 0.0)), s_ego, desert, traffic)
 		for car in cars:
 			var dcar := float(car.get("d", 0.0))
@@ -1937,6 +1960,7 @@ static func paint(
 	_paint_guardrails(world, wvx, wvw, wmax_y, whorizon, road_vp, cam_x_m, proj_focal, proj_cam_h, k, s_ego)
 	_paint_poles(world, wvx, wvw, wmax_y, whorizon, road_vp, cam_x_m, proj_focal, proj_cam_h, k, s_ego, desert)
 	_paint_traffic(world, wmax_y, whorizon, road_vp, cam_x_m, proj_focal, proj_cam_h, k, s_ego, cyc, desert, traffic_pack, spec)
+	_paint_lead_car(world, wmax_y, whorizon, road_vp, cam_x_m, proj_focal, proj_cam_h, k, spec, frame_index, traffic_pack)
 	if roll_world:
 		_blit_rolled_world(im, world, vx, vy, vw, vh, cam_roll_deg, overscan)
 
@@ -1997,6 +2021,7 @@ static func paint(
 			"cyc": cyc,
 			"flow": road_flow,
 			"traffic": traffic_pack,
+			"traffic_on": bool(spec.get("traffic", true)),
 			"cabin_dx": cab_dx,
 			"cabin_dy": vib + sus + cab_dy,
 			"column_dx": col_dx,

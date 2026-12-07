@@ -247,6 +247,9 @@ func _sample_track(actor: Dictionary, index: int) -> Dictionary:
 		"start": start,
 		"end": end,
 		"scale": _scale_of(track, actor),
+		# Film frames the animation is already into when the track starts, so a pose reached in
+		# the previous shot (a body on the ground) is held instead of being played again.
+		"anim_offset": maxi(0, int(track.get("anim_offset", 0))),
 	}
 
 func _prop_runtime(shot: Dictionary, index: int) -> Array:
@@ -574,6 +577,11 @@ func _prepare_traffic() -> Dictionary:
 		return traffic_sprites
 	for name in ["sedan_rear", "suv_rear", "van_rear", "sedan_front"]:
 		var p := library.path_join("vehicles/traffic").path_join(name + ".png").replace("\\", "/")
+		if FileAccess.file_exists(p):
+			traffic_sprites[name] = _load_image(p, false)
+	# Story vehicles a drive shot can put ahead as its lead_car.
+	for name in ["wasteland_suv_rear", "raider_moto_rear"]:
+		var p := library.path_join("vehicles/chase").path_join(name + ".png").replace("\\", "/")
 		if FileAccess.file_exists(p):
 			traffic_sprites[name] = _load_image(p, false)
 	return traffic_sprites
@@ -2473,7 +2481,7 @@ func _draw_actor(scene: Dictionary, sample: Dictionary, actor_id: String, prop_i
 	if riding and not side_vehicle and actor.frames.has("ride"):
 		action = "ride"
 	var spec: Dictionary = actor.actions.get(action, {})
-	var index := _anim_index(local, spec)
+	var index := _anim_index(local + int(sample.get("anim_offset", 0)), spec)
 	var facing := int(sample.facing)
 	if facing == 0:
 		facing = 1
@@ -2895,9 +2903,18 @@ func _paint_effects(scene: Dictionary, shot: Dictionary, index: int, cam: Dictio
 		elif kind != "screen_shake" and kind != "hit_stop" and kind != "hit_flash":
 			_draw_effect(kind, _clamp_rect(rect), index, ev.get("period", null), scene_data)
 
+func _night_grade(rect: Rect2i) -> void:
+	# A plate painted in daylight, shown at night: pull every pixel towards a cold dark blue.
+	# List it before rain in the shot's events so the streaks stay bright on top.
+	for y in range(rect.position.y, rect.position.y + rect.size.y):
+		for x in range(rect.position.x, rect.position.x + rect.size.x):
+			var p := master.get_pixel(x, y)
+			master.set_pixel(x, y, Color(p.r * 0.34 + 0.01, p.g * 0.43 + 0.02, p.b * 0.62 + 0.05, p.a))
+
+
 func _fallback_rect(kind: String, weather: Rect2i) -> Rect2i:
 	match kind:
-		"snow", "rain", "petals", "dust_haze", "embers":
+		"snow", "rain", "petals", "dust_haze", "embers", "night_grade":
 			return weather
 		"steam":
 			return Rect2i(weather.position.x + int(weather.size.x / 2.0) - 12, weather.position.y + weather.size.y - 28, 24, 20)
@@ -2928,6 +2945,8 @@ func _draw_effect(kind: String, rect: Rect2i, index: int, period, scene_data: Di
 			_rain(rect, index, scene_data)
 		"dust_haze":
 			_dust_haze(rect, index)
+		"night_grade":
+			_night_grade(rect)
 		"embers":
 			_embers(rect, index)
 		"petals":

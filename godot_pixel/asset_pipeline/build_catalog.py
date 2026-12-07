@@ -21,7 +21,7 @@ ACTIONS = {
 }
 # Present on newer combat sheets only. Old characters keep working without them.
 COMBAT_OPTIONAL = ["aim", "aim_rifle", "shoot", "shoot_rifle", "slash", "hit", "die"]
-VEHICLE_SKIP_UNLESS_JSON = {"traffic", "iso_units"}
+VEHICLE_SKIP_UNLESS_JSON = {"traffic", "iso_units", "chase"}
 EFFECTS = ["snow", "rain", "petals", "steam", "flicker", "neon_blink", "window_glow"]
 CARDS = ["phone", "sms", "notice", "title"]
 DEFAULT_LANES = {"far": 204, "mid": 222, "near": 240}

@@ -1,0 +1,9 @@
+{
+  "origin": "authored",
+  "source_url": "godot_pixel/asset_pipeline/gen_chase_targets.py",
+  "license": "generated_internal",
+  "files": {
+    "wasteland_suv_rear.png": "drawn procedurally to match props/wasteland_suv_side",
+    "raider_moto_rear.png": "copy of vehicles/sport_moto/rear.png"
+  }
+}

@@ -43,7 +43,7 @@ V2_EFFECTS = {
     "snow", "rain", "petals", "steam", "flicker", "neon_blink", "window_glow",
     "muzzle_flash", "shell_eject", "hit_sparks", "explosion", "slash_arc",
     "speed_lines", "screen_shake", "hit_stop", "hit_flash",
-    "parry_sparks", "wall_ricochet", "armor_chips", "dust_haze", "embers",
+    "parry_sparks", "wall_ricochet", "armor_chips", "dust_haze", "embers", "night_grade",
 }
 V2_CARDS = {"phone", "sms", "notice", "title"}
 V2_OPTIONAL = {
@@ -2168,6 +2168,8 @@ def _asset_file_hashes(stage: dict, shot: dict, source_root: Path) -> list[dict]
         if isinstance(vehicle_id, str) and vehicle_id.strip():
             _queue_asset_folder(folders, seen_folders, library / "vehicles" / vehicle_id.strip())
         _queue_asset_folder(folders, seen_folders, library / "vehicles" / "traffic")
+        if isinstance(fpv.get("lead_car"), dict):
+            _queue_asset_folder(folders, seen_folders, library / "vehicles" / "chase")
     if isinstance(scene_meta.get("iso_battlefield"), dict):
         _queue_asset_folder(folders, seen_folders, library / "vehicles" / "iso_units")
     files = []
