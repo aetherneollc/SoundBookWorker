@@ -74,18 +74,37 @@ def image_to_video(model: str, prompt: str, image, *, seconds: int = 5, out, tag
         return out
 
     key = fal_client.load_fal_key()
-    quote = fal_client._money(price_per_second(model) * int(seconds))
-    fal_client._ensure_budget(quote)
-    payload = {"prompt": prompt, "image_url": uri, "duration": str(int(seconds)), **options}
-    submitted = fal_client._request("POST", QUEUE_URL + model, key=key, json_body=payload, timeout=120.0).json()
-    status_url, response_url = submitted.get("status_url"), submitted.get("response_url")
-    if not status_url or not response_url:
-        raise fal_client.FalClientError("fal queue did not return status and response URLs")
-    # Once the job is queued it is billed, whether or not the result is fetched.
-    fal_client._append_spend(model=model, tag=tag, size=(0, 0), megapixels=Decimal("0"), cost=quote, digest=digest)
+    # A queued job is billed whether or not its result is fetched, so its URLs are written down
+    # at once: a run that dies while waiting picks the same job up again instead of paying twice.
+    job_file = fal_client.cache_dir() / f"{digest}.job.json"
+    if job_file.is_file():
+        job = json.loads(job_file.read_text(encoding="utf-8"))
+        quote = fal_client._money(job.get("cost_usd", "0"))
+    else:
+        quote = fal_client._money(price_per_second(model) * int(seconds))
+        fal_client._ensure_budget(quote)
+        payload = {"prompt": prompt, "image_url": uri, "duration": str(int(seconds)), **options}
+        submitted = fal_client._request("POST", QUEUE_URL + model, key=key, json_body=payload, timeout=120.0).json()
+        job = {"status_url": submitted.get("status_url"), "response_url": submitted.get("response_url"),
+               "request_id": submitted.get("request_id"), "cost_usd": str(quote)}
+        if not job["status_url"] or not job["response_url"]:
+            raise fal_client.FalClientError("fal queue did not return status and response URLs")
+        job_file.parent.mkdir(parents=True, exist_ok=True)
+        job_file.write_text(json.dumps(job, indent=2) + "\n", encoding="utf-8")
+        fal_client._append_spend(model=model, tag=tag, size=(0, 0), megapixels=Decimal("0"), cost=quote, digest=digest)
     deadline = time.monotonic() + TIMEOUT_SECONDS
+    failures = 0
     while True:
-        state = fal_client._request("GET", status_url, key=key, timeout=60.0).json()
+        try:
+            state = fal_client._request("GET", job["status_url"], key=key, timeout=60.0).json()
+            failures = 0
+        except fal_client.FalClientError as exc:
+            # The network drops now and then; the job itself keeps running on fal.
+            failures += 1
+            if exc.status_code is not None or failures > 20:
+                raise
+            time.sleep(POLL_SECONDS)
+            continue
         status = str(state.get("status") or "")
         if status == "COMPLETED":
             break
@@ -94,7 +113,7 @@ def image_to_video(model: str, prompt: str, image, *, seconds: int = 5, out, tag
         if time.monotonic() > deadline:
             raise fal_client.FalClientError("fal video job timed out")
         time.sleep(POLL_SECONDS)
-    result = fal_client._request("GET", response_url, key=key, timeout=120.0).json()
+    result = _fetch_json(job["response_url"], key)
     video = result.get("video") if isinstance(result, dict) else None
     url = video.get("url") if isinstance(video, dict) else None
     if not url:
@@ -109,6 +128,16 @@ def image_to_video(model: str, prompt: str, image, *, seconds: int = 5, out, tag
     shutil.copyfile(cached, out)
     _write_sidecar(out, {**sidecar, "cost_usd": str(quote), "cached": False})
     return out
+
+
+def _fetch_json(url: str, key: str, attempts: int = 6):
+    for attempt in range(attempts):
+        try:
+            return fal_client._request("GET", url, key=key, timeout=120.0).json()
+        except fal_client.FalClientError as exc:
+            if exc.status_code is not None or attempt == attempts - 1:
+                raise
+            time.sleep(POLL_SECONDS)
 
 
 def _write_sidecar(out: Path, data: dict) -> None:
