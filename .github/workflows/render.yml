@@ -68,16 +68,24 @@ jobs:
               sizes={
                   1:{'landscape':(1280,720),'portrait':(720,1280)},
                   2:{'landscape':(1280,720),'portrait':(1080,1920)},
+                  3:{'landscape':(1280,720),'portrait':(1080,1920)},
               }
               orientations=sizes.get(stage_version)
-              version_ok=doc.get('version')==1 if stage_version!=2 else doc.get('version') in (1,None)
+              version_ok=doc.get('version')==1 if stage_version not in (2,3) else doc.get('version') in (1,None)
               if (not version_ok or doc.get('fps')!=24 or orientations is None
                       or orientations.get(doc.get('orientation'))!=(doc.get('width'),doc.get('height'))):
                   raise ValueError('Unsupported Godot Pixel manifest version or canvas')
-              shots=doc.get('shots')
-              if not isinstance(shots,list) or not 1 <= len(shots) <= 300 or any(
-                      not isinstance(shot,dict) or not isinstance(shot.get('pixel'),dict) for shot in shots):
-                  raise ValueError('Godot Pixel requires 1 to 300 directed shots')
+              if stage_version==3:
+                  # Version 3 carries a screenplay; godot_pixel/screenplay.py stages every shot from it.
+                  play=doc.get('screenplay')
+                  if not isinstance(play,dict) or not isinstance(play.get('sequences'),list) or not play['sequences']:
+                      raise ValueError('Godot Pixel version 3 requires a screenplay with sequences')
+                  doc.setdefault('shots',[])
+              else:
+                  shots=doc.get('shots')
+                  if not isinstance(shots,list) or not 1 <= len(shots) <= 300 or any(
+                          not isinstance(shot,dict) or not isinstance(shot.get('pixel'),dict) for shot in shots):
+                      raise ValueError('Godot Pixel requires 1 to 300 directed shots')
           Path('media').mkdir(exist_ok=True)
           n=0
           seen={}

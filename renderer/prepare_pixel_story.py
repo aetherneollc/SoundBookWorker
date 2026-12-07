@@ -103,6 +103,14 @@ def caption_cues(captions, total_frames):
 
 
 def build_pixel_stage(doc, media_root, library_dir=None, stage_path=None):
+    if doc.get("pixel_stage_version") == 3:
+        # A screenplay: who does what where, in words. godot_pixel/screenplay.py directs it.
+        import sys
+        pixel_root = str(Path(__file__).resolve().parent.parent / "godot_pixel")
+        if pixel_root not in sys.path:
+            sys.path.insert(0, pixel_root)
+        from screenplay import stage_from_manifest
+        return stage_from_manifest(doc, Path(media_root), stage_path)
     if doc.get("pixel_stage_version") == 2:
         try:
             from renderer.pixel_stage_v2 import compile_stage_v2
