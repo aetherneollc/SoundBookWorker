@@ -440,10 +440,10 @@ jobs:
           PIXEL_VIDEO_TIER: economy
         run: |
           python -m pip install -q httpx numpy pillow
-          python renderer/pixel_cast.py manifest.json pixel_cast_report.json
+          python renderer/pixel_cast.py manifest.json pixel_cast_report.json 2> >(tee -a pixel_error.log >&2)
       - name: Prepare Godot Pixel stage
         if: ${{ steps.renderer.outputs.mode == 'godot_pixel' }}
-        run: python renderer/prepare_pixel_story.py manifest.json pixel_stage.json
+        run: python renderer/prepare_pixel_story.py manifest.json pixel_stage.json 2> >(tee -a pixel_error.log >&2)
       - name: Render MP4 with Godot Pixel
         if: ${{ steps.renderer.outputs.mode == 'godot_pixel' }}
         env:
@@ -456,7 +456,7 @@ jobs:
           screen='1920x1080x24'
           if [ "$orientation" = 'portrait' ]; then screen='1920x2160x24'; fi
           xvfb-run -a -s "-screen 0 $screen" python godot_pixel/render_pixel_story.py \
-            pixel_stage.json output.mp4 --aspect "$orientation" --godot "$godot" --qc qc.json
+            pixel_stage.json output.mp4 --aspect "$orientation" --godot "$godot" --qc qc.json 2> >(tee -a pixel_error.log >&2)
       - name: Offline QC Godot Pixel
         if: ${{ steps.renderer.outputs.mode == 'godot_pixel' }}
         run: |
