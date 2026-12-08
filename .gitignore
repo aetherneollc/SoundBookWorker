@@ -37,6 +37,22 @@ assets/purchased/*
 outputs/
 
 
+# Media is not kept in git. Pictures, sound, music and fonts live in the media store (R2 with
+# Google Drive behind it) and are fetched by `python godot_pixel/library_store.py pull`;
+# godot_pixel/library.lock.json names what this revision needs. After making or changing media:
+# `python godot_pixel/library_store.py push`, then commit the lock.
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.wav
+*.ogg
+*.mp3
+*.mp4
+*.ttf
+*.otf
+
 # Godot pixel local render outputs
 godot_pixel/**/output/
 godot_pixel/asset_pipeline/_experiments/

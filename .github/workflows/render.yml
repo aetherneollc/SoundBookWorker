@@ -424,6 +424,19 @@ jobs:
       - name: Render MP4 with Godot 3D
         if: ${{ steps.renderer.outputs.mode == 'godot3d' }}
         run: bash scripts/render_godot3d.sh stage3d.json output.mp4
+      # The pixel library's pictures, sound, music and fonts are not in git. library.lock.json
+      # names the packs of them this revision needs; they come from the media store (R2, or
+      # through the panel when R2 has let a pack go and it has to be read back from Drive).
+      - name: Fetch the pixel media library
+        if: ${{ steps.renderer.outputs.mode == 'godot_pixel' }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          CALLBACK_URL: ${{ secrets.CALLBACK_URL }}
+          CALLBACK_TOKEN: ${{ secrets.CALLBACK_TOKEN }}
+        run: python godot_pixel/library_store.py pull 2> >(tee pixel_error.log >&2)
       # A screenplay may cast a character this checkout does not have: one made for an earlier
       # film is fetched from the media store, one that is only described is made now and stored.
       - name: Cast pixel characters

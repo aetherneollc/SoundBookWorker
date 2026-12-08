@@ -56,7 +56,11 @@ screenplay line to its track by text and cuts every shot to the length of what i
 
 Drive views: `cockpit` (through the windscreen), `mirror` (a pursuer appears in the mirror),
 `brake` (the driver brakes, the pursuer shoots past), `road` (landmarks go by), `pursuer` and
-`pursuer_again` (from behind the chasing motorcycle), `saddle` (the rider's own view).
+`pursuer_again` (from behind the chasing motorcycle), `saddle` (the rider's own view). The
+pursuer rides one machine: the bike seen from behind, the one whose bars the saddle view looks
+over and the one that passes the car are the same sport bike. The road is empty, so nobody
+changes lane or shows an indicator; the road's own landmarks (a sign bridge, an overpass, a
+tunnel mouth) go by where they stand on it.
 
 A new `scene` sequence starts with an empty place: bring people in with `arrive`, `enter` or
 `present`.
@@ -82,8 +86,20 @@ makes) or, for `say`, a `line`. `meanwhile` says what others do during the beat:
 | `shoot` | `who`, `at` (a role or a thing), `result` (`miss`, `dodge`, `hit`, `kill`), `shots`, `kills`, `where`, `reaction` | Gunfire. Shooting a thing (a barrel) blows it up and kills the roles in `kills`. `where` is the part of the body a hit lands on (`arm`, `shoulder`, `chest`, `belly`, `leg`, `head`). `reaction` is what the other does when it misses: `cover`, `run`, `duck` or `stand`; left out, the director picks. |
 | `strike` | `who`, `at`, `result` (`parry`, `dodge`, `hit`, `kill`, `behead`, `sever`, `cleave`), `where` | One blow with a blade: the attacker closes to reach and cuts. |
 | `duel` | `who`, `with`, `rounds`, `result` (`break`, `hit`, `kill`, `behead`, `sever`, `cleave`), `winner`, `pass`, `where`, `wide` | Blades at length: the two trade `rounds` cuts (parried, slipped, answered with a riposte, locked blade on blade) and it ends as `result` says. `winner` lands the last one (default `who`). `pass: true` makes it a cut delivered at a run, past the other man. |
-| `place` | `thing`, `asset`, `at` or `near` | A prop stands in the street from now on. No screen time. |
-| anything else | `who` | An activity where the role stands: `look`, `search`, `pickup`, `use`, `refuel`, `kneel`, `draw`, `draw_gun`, `draw_blade`, `holster`, `aim`, `cover`, `stand`, `turn`, `reel`, `wait`. |
+| `place` | `thing`, `asset`, `at` or `near`, `state` | A prop stands in the street from now on, in the `state` given. A fixture (a prop whose `prop.json` says `"stands": "back"`, like the bar of a gate) is put at the foot of what stands behind the street, exactly at the landmark `at` names. No screen time. |
+| anything else | `who`, `at`, `thing`, `state`, `then`, `leaves`, `short` | An activity: `look`, `search`, `pickup`, `use`, `refuel`, `kneel`, `draw`, `draw_gun`, `draw_blade`, `holster`, `aim`, `cover`, `stand`, `turn`, `reel`, `wait`. Where the role stands, or `at` a place, in which case he goes there first. With `thing` it is done to that placed thing, and `state` is how the thing is left: it changes when his hands are on it. `then` is a second activity straight after, `leaves` the thing's state after that one. |
+
+What the words say is done somewhere must be done there. "He picks up the broken bar and sets it
+back across the gate" is a bar placed at the gate and a beat at it:
+
+```json
+{"do": "place", "thing": "bar", "asset": "ming_gate_bar", "at": "city_gate", "state": "fallen"},
+{"do": "pickup", "who": "hero", "thing": "bar", "state": "taken", "then": "use", "leaves": "default"}
+```
+
+He walks to the gate (to the far lane, right in front of it: a thing at the foot of the wall is
+reached from there), stoops, the bar is gone from the ground, and as he works at the doors it
+is across them, where it stays for the rest of the film.
 
 Places are named, never measured: `to` and `at` take a landmark of the scene (see `landmarks` in
 its `scene.json`), `car_door`, `cover`, another role, a placed thing, or a share of the street's
@@ -140,9 +156,27 @@ width between 0 and 1.
   all of it at once and throws whoever stood beside it. How hard each kind of blow lands is
   the `IMPACT` table in `screenplay.py`.
 - **Duels.** A `duel` is shown whole, from far enough back to hold everywhere the two go, in
-  shots of about four seconds with the last blow in a shot of its own. The attacker lunges into
-  reach with after-images behind him instead of walking up; the exchanges are blocks, slips,
-  ripostes, flurries (a second cut on the heels of the first) and a bind.
+  shots of about four seconds with the last blow in a shot of its own. It is fought in runs of
+  quick cuts: of each cut only the frames around the one it lands on are played, so blade meets
+  blade about three times a second, the attacker coming on a step with every cut and the other
+  man giving ground, each meeting with its sparks, its knock of the camera and its instant of
+  held picture, the last of a run harder. A round of the screenplay is one such phrase: a run,
+  a longer run, a run answered by a run that drives the fight back the way it came, a spring
+  back out of a full cut and straight in again, or a bind (the last cut is not drawn back: the
+  two stand blade on blade, straining, until one is thrown off). The blow that settles it
+  comes at the end of a combination. Nobody stands waiting for the narrator: when the words
+  over a shot run longer than what was staged, the blades go on meeting until they end.
+- **Cars.** A side-view car's driving frames are one full turn of its wheels, and the frame
+  shown is how far the car has rolled (`roll_px` in the state: the ground one frame of the turn
+  covers), so the tyres hold the road while it pulls away and as it stops; above a speed the
+  blurred set of the state is shown (`fast`), a wheel that turns too far between two pictures
+  to be drawn sharp. Only what goes round is turned (tread, rim, bolts); the shadow of the arch
+  stays on the tyre where it falls. The driver climbs in: front foot up on the step, head
+  ducked, hips across to the seat, the other leg drawn in, the door pulled shut; a traced
+  character does it with his own upper body and legs drawn to match.
+- **Rendering.** A render window that is minimised draws nothing while the movie writer goes on
+  saving the last picture; the player notices, puts the window back, and the renderer runs
+  those frames again, so a film never stands still for the rest of a shot.
 - **Music.** Every world has recorded cues in `library/music/<set>/` (calm, tension, battle,
   chase, aftermath; made once by `asset_pipeline/make_music.py` from the descriptions in
   `asset_pipeline/music/sets.json`). `godot_pixel/music.py` lays them under the whole film by
@@ -169,6 +203,25 @@ width between 0 and 1.
 A screenplay that asks for something the place does not have (an unknown landmark, a person who
 has not entered, a weapon the role does not carry) is refused with a message that names it.
 Three shots of the same kind in a row (three close-ups, three windscreen views) are refused too.
+
+## Where the media is
+
+Pictures, sound, music and fonts are not in git. They are in the media store (Cloudflare R2
+with Google Drive behind it, the store the panel keeps everything else in) as one zip pack per
+folder of `godot_pixel/library/`, and `godot_pixel/library.lock.json`, which is in git, names
+the packs this revision of the code needs and lists every file in them with its hash. The
+descriptions (`character.json`, `scene.json`, `prop.json`, `music.json`) stay in git.
+
+```
+python godot_pixel/library_store.py pull      # a new clone, or after pulling someone's lock
+python godot_pixel/library_store.py status    # what differs here from the lock
+python godot_pixel/library_store.py push      # after making or changing media; then commit the lock
+```
+
+The store is reached with what the environment has: R2 keys (the render workflow), or the panel
+(`SOUNDBOOK_PANEL` with `SBMCP_TOKEN`), which also reads a pack back from Drive when R2 has let
+it go. The render workflow pulls before it renders. Characters the panel makes for a story are
+stored one by one under `pixel_library/characters/`, as before.
 
 ## New characters
 
