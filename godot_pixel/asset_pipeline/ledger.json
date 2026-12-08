@@ -1885,6 +1885,84 @@
       "estimated_cost_usd": 0.010322,
       "input_hash": "7fb5d50507bf514220fd4977ea132277ee195a78ffbe6e1cc3b6ea84a493e849",
       "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-08T00:29:58Z",
+      "model": "fal-ai/minimax/hailuo-02-fast/image-to-video",
+      "tag": "economy-test-ming_soldier_v3-stride",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.102,
+      "input_hash": "ce89dd5140e3f77fcafa7207624033822797280ecfe73e6bbaf64fdcb4dd4a88",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-08T00:31:28Z",
+      "model": "fal-ai/minimax/hailuo-02-fast/image-to-video",
+      "tag": "economy-test-ming_soldier_v3-ming_saber.slash",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.102,
+      "input_hash": "cbc3c0e92afd6e401a64bc0babb77d135c1e09fe0aa5bc9ee1d25beacdd70a1a",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-08T00:46:00Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "still-test-apoc_raider_v3-assault_rifle.kneel",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.010322,
+      "input_hash": "2b0f4bdba34c439794b8194b390ce18786c37d7a5cf7f3a3ebea91f433ca3a53",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-08T00:46:04Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "still-test-apoc_raider_v3-assault_rifle.kneel",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.010322,
+      "input_hash": "9c42f274183612db911a743ebb50877a8610faffaf6e78ae96b368808cc891e3",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-08T00:46:55Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "still-test-apoc_raider_v3-assault_rifle.kneel",
+      "size": [
+        1088,
+        1024
+      ],
+      "megapixels": 1.114112,
+      "estimated_cost_usd": 0.011141,
+      "input_hash": "90b8444b9017fe23a94d1ccf81ee8e3a6d36ddc3ea29382867e9c0334f581591",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-08T00:47:00Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "still-test-apoc_raider_v3-assault_rifle.kneel",
+      "size": [
+        1088,
+        1024
+      ],
+      "megapixels": 1.114112,
+      "estimated_cost_usd": 0.011141,
+      "input_hash": "5523614533015cf135698962bb7632eb74fadd4d01521947172a6c8c730e956c",
+      "status": "COMPLETED"
     }
   ]
 }

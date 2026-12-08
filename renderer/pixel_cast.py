@@ -126,6 +126,8 @@ def pack_source(char_id: str, out: Path) -> Path:
     was filmed from, the clips that were kept and the notes on them. Rejected takes are left out."""
     cache = PIPELINE / ".cache" / "traced" / char_id
     files = [(path, f"clips/{path.name}") for path in sorted(cache.glob("*")) if path.is_file()]
+    # A pose drawn as one picture is traced against the picture it was drawn from.
+    files += [(path, f"clips/start/{path.name}") for path in sorted((cache / "start").glob("*.pose.png"))]
     for path, name in ((PIPELINE / "casting" / f"{char_id}.json", "casting.json"),
                        (PIPELINE / "traced" / f"{char_id}.json", "traced.json")):
         if path.is_file():
