@@ -26,7 +26,10 @@ ROOT = PIPELINE.parent
 CACHE = PIPELINE / ".cache" / "vehicles_v8"
 OUT = ROOT / "library" / "vehicles" / "wasteland_suv"
 SIZE = (320, 180)
-CELL = (248, 132)                       # the steering layer's cell; its bottom edge is the frame's
+CELL = (248, 132)                       # the part of the steering layer's cell that is inside the frame
+EXTRA = 16                              # rows of it below the frame's bottom edge: the player moves the
+                                        # layer a little with the suspension and the driver's head, and
+                                        # the wrists must not end in a cut when it moves up
 TURNS = (-6.0, -3.0, 0.0, 3.0, 6.0)     # drawn rotation of the five steering frames, degrees
 COLOURS = 56
 DIFF = 44.0                             # colour distance that counts as "the wheel is here"
@@ -67,6 +70,35 @@ def components(mask: np.ndarray, least: int, largest_only: bool = False) -> np.n
     return keep
 
 
+def mirror_glass(plate: np.ndarray, rect: list[int], taken: np.ndarray) -> np.ndarray:
+    """The glass of one mirror on the plate: the given rect, grown over the light slivers of
+    painted glass that touch it (up to three pixels out) and stopping at the dark housing. The
+    player shows the road behind through this shape, so nothing of the painted reflection is
+    left as a bright edge around the view."""
+    x, y, w, h = rect
+    light = (plate.astype(np.float32).max(-1) / 255.0 > 0.32) & ~taken
+    pane = np.zeros(light.shape, dtype=bool)
+    pane[y: y + h, x: x + w] = True
+    for _ in range(3):
+        grown = pane.copy()
+        grown[1:] |= pane[:-1]
+        grown[:-1] |= pane[1:]
+        grown[:, 1:] |= pane[:, :-1]
+        grown[:, :-1] |= pane[:, 1:]
+        pane |= grown & light
+    return pane
+
+
+def despill(rgb: np.ndarray) -> np.ndarray:
+    """Take the green screen's cast out of pixels that are kept: green is held to the level of
+    the stronger of red and blue."""
+    out = rgb.astype(np.float32)
+    ceiling = np.maximum(out[..., 0], out[..., 2]) * 1.06
+    spill = (out[..., 1] > ceiling) & (out[..., 1] > 70)
+    out[..., 1] = np.where(spill, ceiling, out[..., 1])
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
 def build(review: Path | None = None) -> Path:
     full_raw = Image.open(CACHE / "wasteland_suv_cockpit_full.png").convert("RGB")
     empty_raw = Image.open(CACHE / "wasteland_suv_cockpit_empty.png").convert("RGB").resize(full_raw.size)
@@ -76,6 +108,19 @@ def build(review: Path | None = None) -> Path:
 
     glass = green(empty)
     glass = np.asarray(Image.fromarray((glass * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3))) > 127
+    mirrors = {}
+    bezel = np.zeros_like(glass)
+    for key, rough in MIRRORS.items():
+        pane = mirror_glass(empty, rough, glass)
+        rows, columns = np.nonzero(pane)
+        mirrors[key] = [int(columns.min()), int(rows.min()), int(columns.max() - columns.min() + 1),
+                        int(rows.max() - rows.min() + 1)]
+        # A one-pixel frame all the way round the glass. The housing's own outline is thinner than
+        # the key's edge in places and would leave the view hanging in the air there.
+        ring = np.asarray(Image.fromarray((pane * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3))) > 127
+        bezel |= ring & ~pane
+        glass |= pane
+    glass &= ~bezel
 
     # The steering layer: where the two pictures disagree, minus specks from the edit drifting.
     distance = np.sqrt(((full.astype(np.float32) - empty.astype(np.float32)) ** 2).sum(-1))
@@ -127,7 +172,7 @@ def build(review: Path | None = None) -> Path:
 
     # One palette for the plate and every steering frame.
     big_mask = Image.fromarray((layer * 255).astype(np.uint8)).resize(full_raw.size, Image.NEAREST)
-    pad = 80
+    pad = 160
     canvas = Image.new("RGBA", (full_raw.width, full_raw.height + pad), (0, 0, 0, 0))
     cut = full_raw.convert("RGBA")
     cut.putalpha(big_mask)
@@ -135,30 +180,35 @@ def build(review: Path | None = None) -> Path:
     last_row = cut.crop((0, cut.height - 1, cut.width, cut.height)).resize((cut.width, pad))
     canvas.paste(last_row, (0, cut.height))      # sleeves continue below the frame so a turn opens no gap
     frames = []
+    tall = SIZE[1] + EXTRA
     for degrees in TURNS:
         turned = canvas.rotate(-degrees, resample=Image.BICUBIC, center=(cx * ratio, cy * ratio))
-        turned = turned.crop((0, 0, full_raw.width, full_raw.height))
+        turned = turned.crop((0, 0, full_raw.width, round(tall * ratio)))
         data = np.asarray(turned).astype(np.float32) / 255.0
         data[..., :3] *= data[..., 3:4]
-        small = np.asarray(Image.fromarray((data * 255).astype(np.uint8), "RGBA").resize(SIZE, Image.BOX)).astype(np.float32)
+        small = np.asarray(Image.fromarray((data * 255).astype(np.uint8), "RGBA").resize((SIZE[0], tall), Image.BOX)).astype(np.float32)
         alpha = small[..., 3] / 255.0
         colour = np.where(alpha[..., None] > 1e-3, small[..., :3] / np.maximum(alpha[..., None], 1e-3), 0.0)
-        frames.append(np.dstack([np.clip(colour, 0, 255), (alpha >= 0.5) * 255.0]).astype(np.uint8))
+        frames.append(np.dstack([despill(np.clip(colour, 0, 255)), (alpha >= 0.5) * 255.0]).astype(np.uint8))
 
-    strip = np.concatenate([np.dstack([empty, np.full(SIZE[::-1], 255, np.uint8)])] + frames, axis=1)
+    under = np.zeros((tall, SIZE[0], 4), dtype=np.uint8)
+    under[:SIZE[1]] = np.dstack([despill(empty), np.where(glass, 0, 255).astype(np.uint8)])
+    strip = np.concatenate([under] + frames, axis=1)
     opaque = strip[..., 3] > 0
     flat = Image.fromarray(strip[..., :3] * opaque[..., None].astype(np.uint8), "RGB")
     reduced = np.asarray(flat.quantize(COLOURS, method=Image.MEDIANCUT, dither=Image.NONE).convert("RGB"))
-    plate = np.dstack([reduced[:, :SIZE[0]], np.where(glass, 0, 255).astype(np.uint8)])
+    plate = np.dstack([reduced[:SIZE[1], :SIZE[0]], np.where(glass, 0, 255).astype(np.uint8)])
+    plate[bezel] = (16, 20, 22, 255)
     OUT.mkdir(parents=True, exist_ok=True)
     Image.fromarray(plate, "RGBA").save(OUT / "cockpit.png")
 
     left = int(round(cx)) - CELL[0] // 2
     upper = SIZE[1] - CELL[1]
-    sheet = Image.new("RGBA", (CELL[0] * len(frames), CELL[1]), (0, 0, 0, 0))
+    cell_h = CELL[1] + EXTRA
+    sheet = Image.new("RGBA", (CELL[0] * len(frames), cell_h), (0, 0, 0, 0))
     for index, frame in enumerate(frames):
         coloured = np.dstack([reduced[:, SIZE[0] * (index + 1):SIZE[0] * (index + 2)], frame[..., 3]])
-        cell = Image.fromarray(coloured, "RGBA").crop((left, upper, left + CELL[0], upper + CELL[1]))
+        cell = Image.fromarray(coloured, "RGBA").crop((left, upper, left + CELL[0], upper + cell_h))
         sheet.paste(cell, (index * CELL[0], 0))
     sheet.save(OUT / "wheel_hands_rot_sheet.png")
 
@@ -184,14 +234,16 @@ def build(review: Path | None = None) -> Path:
         "wheel_radius_px": round(radius, 1),
         "wheel_angles": [-10.0, -5.0, 0.0, 5.0, 10.0],
         "wheel_hands_sheet": "wheel_hands_rot_sheet.png",
-        "wheel_hands_pos": [left + CELL[0] // 2, upper + CELL[1] // 2],
-        "wheel_hands_cell": list(CELL),
+        "wheel_hands_pos": [left + CELL[0] // 2, upper + cell_h // 2],
+        "wheel_hands_cell": [CELL[0], cell_h],
         "wheel_hands_frames": len(frames),
         "hands_style": "bare_car",
         "hands_angles": [-10.0, -5.0, 0.0, 5.0, 10.0],
         "dials": [],
         "draw_overlay_wheel": False,
-        **MIRRORS,
+        # The mirrors' glass is cut out of the plate; the player paints the view behind under it.
+        "mirror_glass_keyed": True,
+        **mirrors,
     }
     (OUT / "vehicle.json").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     (OUT / "source.json").write_text(json.dumps({
@@ -212,7 +264,7 @@ def build(review: Path | None = None) -> Path:
     return OUT
 
 
-# Mirror glass measured on the 320x180 plate (x, y, w, h).
+# Roughly where each mirror's glass is on the 320x180 plate (x, y, w, h); mirror_glass finds its outline.
 MIRRORS = {
     "rearview_mirror_rect": [181, 32, 51, 13],
     "left_mirror_rect": [2, 84, 17, 40],

@@ -32,11 +32,11 @@
   "wheel_hands_sheet": "wheel_hands_rot_sheet.png",
   "wheel_hands_pos": [
     110,
-    114
+    122
   ],
   "wheel_hands_cell": [
     248,
-    132
+    148
   ],
   "wheel_hands_frames": 5,
   "hands_style": "bare_car",
@@ -49,16 +49,17 @@
   ],
   "dials": [],
   "draw_overlay_wheel": false,
+  "mirror_glass_keyed": true,
   "rearview_mirror_rect": [
-    181,
-    32,
-    51,
-    13
+    178,
+    30,
+    54,
+    16
   ],
   "left_mirror_rect": [
-    2,
-    84,
-    17,
-    40
+    0,
+    81,
+    19,
+    45
   ]
 }

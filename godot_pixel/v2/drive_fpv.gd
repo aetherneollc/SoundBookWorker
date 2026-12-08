@@ -1660,79 +1660,40 @@ static func _paint_suv_chase_pair(im: Image, max_y: int, horizon: int, vp_x: flo
 
 
 static func _paint_mirror_plate(im: Image, x: int, y: int, w: int, h: int, bias: float, view: Dictionary) -> void:
-	var plate := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
+	# The road behind, painted by the same painters as the road ahead at three times the size of
+	# the glass and brought down into it: the mirror shows the world the windshield shows, going
+	# away. With "glass_keyed" the cockpit plate has the glass cut out of it and is drawn over
+	# this, so the view takes the shape of the mirror; otherwise it gets a bezel of its own.
+	var scale := 3
+	var ww := w * scale
+	var wh := h * scale
+	var world := Image.create_empty(ww, wh, false, Image.FORMAT_RGBA8)
 	var desert := bool(view.get("desert", false))
+	world.fill(Color8(186, 118, 72, 255) if desert else Color8(15, 22, 38, 255))
 	var k := float(view.get("k", 0.0))
 	var k_back := -k
-	var ix := 1 if w > 5 else 0
-	var iy := 1 if h > 5 else 0
-	var iw := w - ix * 2
-	var ih := h - iy * 2
-	if iw < 2 or ih < 2:
-		ix = 0
-		iy = 0
-		iw = w
-		ih = h
-	var sky_c := Color8(214, 142, 86, 255) if desert else Color8(16, 26, 46, 255)
-	var sky_h := maxi(1, ih / 3)
-	_rect(plate, ix, iy, iw, sky_h, sky_c)
-	if desert:
-		_rect(plate, ix, iy + maxi(0, sky_h - 1), iw, 1, Color8(236, 186, 130, 255))
-	else:
-		_rect(plate, ix, iy + maxi(0, sky_h - 1), iw, 1, Color8(48, 70, 102, 255))
-	var horizon_m := iy + sky_h
-	var vp := float(ix) + float(iw) * (0.5 + bias)
-	# Rear glass is short, so the center mirror is zoomed enough that a bike
-	# behind the bumper stays a shape you can point at. Side mirrors stay wider.
-	var mirror_key := str(view.get("mirror_key", ""))
-	var zoom := 2.8 if mirror_key == "rearview_mirror_rect" else 1.45
-	var focal := maxf(16.0, float(maxi(iw, ih)) * zoom)
+	var centre := str(view.get("mirror_key", "")) == "rearview_mirror_rect"
+	# The rear window is short, so the centre mirror is a long lens: a bike behind the bumper
+	# stays a shape you can point at. The side mirrors see wider.
+	var focal := maxf(16.0, float(maxi(w, h)) * (2.8 if centre else 1.45)) * float(scale)
+	var horizon := roundi(float(wh) * (0.38 if centre else 0.34))
+	var vp := float(ww) * (0.5 + bias)
 	var cam_h := 1.15
 	var cam_x := float(view.get("cam_x_m", LANE_OUTER_M))
 	var s_ego := float(view.get("s_ego", 0.0))
 	var flow := float(view.get("flow", 1.0))
-	for yy in range(horizon_m, iy + ih):
-		var denom := float(yy - horizon_m)
-		if denom < 1.0:
-			denom = 1.0
-		var d_back := (focal * cam_h) / denom
-		var d_signed := -d_back
-		var band := int(floor((s_ego * flow + d_signed) / 6.0))
-		var stripe := posmod(band, 2) == 0
-		var road_c := Color8(52, 50, 54, 255) if desert else Color8(24, 28, 38, 255)
-		if not stripe:
-			road_c = Color8(58, 56, 60, 255) if desert else Color8(30, 34, 44, 255)
-		_rect(plate, ix, yy, iw, 1, road_c)
-		_world_span(plate, yy, vp, cam_x, k_back, d_back, focal, -7.0, -6.82, ix, iw, Color8(230, 234, 240, 255))
-		_world_span(plate, yy, vp, cam_x, k_back, d_back, focal, 6.82, 7.0, ix, iw, Color8(230, 234, 240, 255))
-		_world_span(plate, yy, vp, cam_x, k_back, d_back, focal, -0.18, -0.06, ix, iw, Color8(246, 206, 72, 255))
-		_world_span(plate, yy, vp, cam_x, k_back, d_back, focal, 0.06, 0.18, ix, iw, Color8(246, 206, 72, 255))
-	var rail := Color8(176, 182, 190, 255)
-	var base := int(floor(s_ego / GUARD_EVERY_M))
-	for step in range(-8, 1):
-		var s_post := float(base + step) * GUARD_EVERY_M
-		var d_rail := s_ego - s_post
-		if d_rail < 4.0 or d_rail > 55.0:
-			continue
-		var gy := horizon_m + roundi(focal * cam_h / d_rail)
-		if gy <= horizon_m or gy >= iy + ih:
-			continue
-		for side in [-1.0, 1.0]:
-			var px := roundi(_screen_x(vp, side * POLE_X_M, cam_x, k_back, d_rail, focal))
-			if px <= ix or px >= ix + iw - 1:
-				continue
-			var ph := maxi(2, roundi(4.0 * focal / d_rail))
-			ph = mini(ph, gy - horizon_m)
-			_rect(plate, px, gy - ph, 1, ph, rail)
+	_paint_sky(world, 0, 0, ww, horizon, k_back, desert, 0)
+	_paint_road(world, 0, ww, wh, horizon, vp, cam_x, cam_h, focal, k_back, -s_ego, desert, flow)
+	_paint_guardrails(world, 0, ww, wh, horizon, vp, cam_x, focal, cam_h, k_back, -s_ego)
+	_paint_poles(world, 0, ww, wh, horizon, vp, cam_x, focal, cam_h, k_back, -s_ego, desert)
 	var traffic: Dictionary = {}
 	var raw_t = view.get("traffic", {})
 	if raw_t is Dictionary:
 		traffic = raw_t
-	# A scripted chase replaces the generic "something behind" sprites so the
-	# mirror shows that one motorcycle, in the lane and at the distance the
-	# exterior shot uses.
+	# A scripted chase replaces the generic "something behind" sprites so the mirror shows that
+	# one motorcycle, in the lane and at the distance the exterior shot uses.
 	if bool(view.get("chase_active", false)):
-		_paint_mirror_chase(plate, ix, iy, iw, ih, horizon_m, vp, focal, cam_x, k_back, view)
+		_paint_mirror_chase(world, 0, 0, ww, wh, horizon, vp, focal, cam_x, k_back, view)
 	elif bool(view.get("traffic_on", true)):
 		var cars: Array = _collect_traffic(float(view.get("cyc", 0.0)), s_ego, desert, traffic)
 		for car in cars:
@@ -1741,34 +1702,47 @@ static func _paint_mirror_plate(im: Image, x: int, y: int, w: int, h: int, bias:
 				continue
 			var d_car := -dcar
 			var cx := roundi(_screen_x(vp, float(car.get("x", LANE_OUTER_M)), cam_x, k_back, d_car, focal))
-			var cy := horizon_m + roundi(focal * cam_h / maxf(d_car, 0.4))
-			cy = mini(cy, iy + ih - 1)
-			var tw := mini(iw, maxi(2, roundi(float(car.get("w", 1.8)) * focal / maxf(d_car, 0.4))))
+			var cy := mini(horizon + roundi(focal * cam_h / maxf(d_car, 0.4)), wh - 1)
+			var tw := mini(ww, maxi(2, roundi(float(car.get("w", 1.8)) * focal / maxf(d_car, 0.4))))
 			var spr: Image = car.get("spr", null)
 			var th := maxi(2, roundi(float(tw) * 0.62))
 			if spr != null and not spr.is_empty() and spr.get_width() > 0:
 				th = maxi(2, roundi(float(tw) * float(spr.get_height()) / float(maxi(1, spr.get_width()))))
-			th = mini(th, ih)
-			_draw_traffic_car(plate, cx, cy, tw, th, spr, false, iy + ih)
-	_tint_glass(plate, ix, iy, iw, ih, desert)
-	_specular_streak(plate, ix, iy, iw, ih)
-	var bezel := Color8(10, 12, 16, 255)
-	_rect(plate, 0, 0, w, 1, bezel)
-	_rect(plate, 0, h - 1, w, 1, bezel)
-	_rect(plate, 0, 0, 1, h, bezel)
-	_rect(plate, w - 1, 0, 1, h, bezel)
+			_draw_traffic_car(world, cx, cy, tw, mini(th, wh), spr, false, wh)
+	var plate := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
+	var cells := float(scale * scale)
+	for py in h:
+		for px in w:
+			var red := 0.0
+			var green := 0.0
+			var blue := 0.0
+			for sy in scale:
+				for sx in scale:
+					var c := world.get_pixel(px * scale + sx, py * scale + sy)
+					red += c.r
+					green += c.g
+					blue += c.b
+			plate.set_pixel(px, py, Color(red / cells, green / cells, blue / cells, 1.0))
+	_tint_glass(plate, 0, 0, w, h, desert)
+	_specular_streak(plate, 0, 0, w, h)
+	if not bool(view.get("glass_keyed", false)):
+		var bezel := Color8(10, 12, 16, 255)
+		_rect(plate, 0, 0, w, 1, bezel)
+		_rect(plate, 0, h - 1, w, 1, bezel)
+		_rect(plate, 0, 0, 1, h, bezel)
+		_rect(plate, w - 1, 0, 1, h, bezel)
 	var dest_x := x
 	var dest_y := y
-	var sx := 0
-	var sy := 0
+	var sx0 := 0
+	var sy0 := 0
 	var bw := w
 	var bh := h
 	if dest_x < 0:
-		sx -= dest_x
+		sx0 -= dest_x
 		bw += dest_x
 		dest_x = 0
 	if dest_y < 0:
-		sy -= dest_y
+		sy0 -= dest_y
 		bh += dest_y
 		dest_y = 0
 	if bw < 1 or bh < 1 or dest_x >= im.get_width() or dest_y >= im.get_height():
@@ -1777,7 +1751,7 @@ static func _paint_mirror_plate(im: Image, x: int, y: int, w: int, h: int, bias:
 	bh = mini(bh, im.get_height() - dest_y)
 	if bw < 1 or bh < 1:
 		return
-	im.blit_rect(plate, Rect2i(sx, sy, bw, bh), Vector2i(dest_x, dest_y))
+	im.blit_rect(plate, Rect2i(sx0, sy0, bw, bh), Vector2i(dest_x, dest_y))
 
 
 static func _paint_live_mirrors(im: Image, vehicle_pack: Dictionary, origin_x: int, origin_y: int, view: Dictionary) -> void:
@@ -1795,6 +1769,7 @@ static func _paint_live_mirrors(im: Image, vehicle_pack: Dictionary, origin_x: i
 		elif str(key) == "right_mirror_rect":
 			bias = 0.28
 		view["mirror_key"] = str(key)
+		view["glass_keyed"] = bool(vehicle_pack.get("mirror_glass_keyed", false))
 		_paint_mirror_plate(im, origin_x + int(rect[0]), origin_y + int(rect[1]), rw, rh, bias, view)
 
 
@@ -1808,8 +1783,11 @@ static func _paint_portrait_photo(im: Image, cockpit_img: Image, vehicle_pack: D
 	var cdy := int(view.get("cabin_dy", 0))
 	var colx := int(view.get("column_dx", cdx))
 	var coly := int(view.get("column_dy", cdy))
+	var keyed := bool(vehicle_pack.get("mirror_glass_keyed", false))
+	if keyed and view.has("k"):
+		_paint_live_mirrors(plate, vehicle_pack, cdx, cdy, view)
 	_blend_clipped(plate, cockpit_img, Rect2i(0, 0, cw, ch), Vector2i(cdx, cdy))
-	if view.has("k"):
+	if not keyed and view.has("k"):
 		_paint_live_mirrors(plate, vehicle_pack, cdx, cdy, view)
 	_paint_photo_hud(plate, vehicle_pack, mode, colx, coly, frame_index, signal_dir, steer_deg, rpm_norm, speed_norm, kmh, 0, 0)
 	var src_w := mini(cw, vw)
@@ -2036,8 +2014,13 @@ static func paint(
 		if portrait:
 			_paint_portrait_photo(im, cockpit_img, vehicle_pack, mode, vx, vy, vw, vh, frame_index, signal_dir, steer_deg, rpm_norm, speed_norm, kmh, lean_dx, vib, mirror_view)
 		else:
+			# A plate with the mirrors' glass cut out goes over the mirror views; any other under them.
+			var keyed := bool(vehicle_pack.get("mirror_glass_keyed", false))
+			if keyed:
+				_paint_live_mirrors(im, vehicle_pack, cabin_x, cabin_y, mirror_view)
 			_blend_clipped(im, cockpit_img, Rect2i(0, 0, cw, ch), Vector2i(cabin_x, cabin_y))
-			_paint_live_mirrors(im, vehicle_pack, cabin_x, cabin_y, mirror_view)
+			if not keyed:
+				_paint_live_mirrors(im, vehicle_pack, cabin_x, cabin_y, mirror_view)
 			_paint_photo_hud(im, vehicle_pack, mode, column_x, column_y, frame_index, signal_dir, steer_deg, rpm_norm, speed_norm, kmh, 0, 0)
 		return
 
