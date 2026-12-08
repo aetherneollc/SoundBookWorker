@@ -51,17 +51,19 @@ def test_what_reaches_the_edge_of_the_working_cell_is_reported():
     assert tracer.fit_cell([cell])[3] == ["front"]
 
 
-def test_one_smeared_frame_is_replaced_by_the_frame_before_it():
-    def frame(extra: int) -> np.ndarray:
-        cell = _standing()
-        if extra:
-            cell[20:20 + extra // 40, 100:140] = (250, 250, 250, 255)
-        return cell
-
-    cells = [frame(0), frame(0), frame(600), frame(0), frame(80)]
-    cleaned = tracer.without_smears(cells)
-    assert cleaned[2] is cells[1], "half again as much silhouette for one frame is a smear, not a pose"
-    assert cleaned[3] is cells[3] and cleaned[4] is cells[4], "a blade coming out is not"
+def test_frames_a_video_model_painted_over_are_replaced_by_the_frame_before():
+    # Two pictures of a streak (a clip often holds each picture twice), then a blade that comes
+    # out and stays, then four frames of something pale between clean ones.
+    area = [1.0, 1.0, 1.6, 1.6, 1.0, 1.1, 1.3, 1.3, 1.3, 1.3, 1.3, 1.3, 1.3, 1.3, 1.3]
+    foreign = [0.0, 0.0, 0.03, 0.03, 0.0, 0.0, 0.0, 0.0, 0.09, 0.09, 0.08, 0.09, 0.0, 0.0, 0.0]
+    bad = tracer.smeared(area, foreign)
+    assert list(np.nonzero(bad)[0]) == [2, 3, 8, 9, 10, 11]
+    assert not tracer.smeared(area).any() or list(np.nonzero(tracer.smeared(area))[0]) == [2, 3]
+    cells = [np.full((2, 2, 4), index, dtype=np.uint8) for index in range(len(area))]
+    cleaned = tracer.without_smears(cells, bad)
+    assert [int(cell[0, 0, 0]) for cell in cleaned] == [0, 1, 1, 1, 4, 5, 6, 7, 7, 7, 7, 7, 12, 13, 14]
+    # Something foreign for the whole clip is not a passing smear: the clip itself is at fault.
+    assert not tracer.smeared([1.0] * 12, [0.2] * 12).any()
 
 
 def test_no_library_sprite_is_cut_off_by_its_cell():

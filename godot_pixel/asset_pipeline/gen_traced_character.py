@@ -573,18 +573,54 @@ def _slide(cell: np.ndarray, dx: int) -> np.ndarray:
     return moved
 
 
-def without_smears(cells: list[np.ndarray]) -> list[np.ndarray]:
-    """A video model now and then paints one frame of a fast move as a smear: the blade drawn
-    out into a long streak, a burst of light around the hand. Such a frame has a quarter more
-    silhouette than the frames on both sides of it; no real pose does that for a single frame.
-    It is replaced by the frame before it."""
-    if len(cells) < 3:
+def smeared(area, foreign=None) -> np.ndarray:
+    """Which frames of a clip a video model painted over, from each frame's silhouette area and
+    (when given) the share of it that is not the actor's own colours (Clip.area, Clip.foreign).
+
+    A fast move is now and then drawn for a picture or two as a smear: the blade pulled out into
+    a long streak, a burst of light at the hand. Those frames have a quarter more silhouette
+    than the frames on both sides of them; no real pose comes and goes like that. And a blow
+    may be given a few frames of something pale that is not there before or after (a flare, a
+    scrap of white): a short run of foreign colour between clean frames."""
+    area = np.asarray(area, dtype=np.float64)
+    count = len(area)
+    bad = np.zeros(count, dtype=bool)
+    for length in (1, 2, 3):
+        for first in range(1, count - length):
+            around = max(area[first - 1], area[first + length], 1e-9)
+            if float(area[first:first + length].min()) > 1.25 * around:
+                bad[first:first + length] = True
+    if foreign is not None:
+        foreign = np.asarray(foreign, dtype=np.float64)
+        first = 0
+        while first < count:
+            if foreign[first] <= 0.05:
+                first += 1
+                continue
+            last = first
+            while last < count and foreign[last] > 0.05:
+                last += 1
+            clean_before = first == 0 or foreign[first - 1] < 0.03
+            clean_after = last == count or foreign[last] < 0.03
+            if last - first <= 6 and clean_before and clean_after:
+                bad[first:last] = True
+            first = last
+    return bad
+
+
+def without_smears(cells: list[np.ndarray], bad) -> list[np.ndarray]:
+    """The cells with every painted-over one replaced by the nearest good frame before it (or,
+    at the very start, after it)."""
+    good = [index for index in range(len(cells)) if not bad[index]]
+    if not good or len(good) == len(cells):
         return cells
-    area = [int((cell[..., 3] > 0).sum()) for cell in cells]
-    out = list(cells)
-    for index in range(1, len(cells) - 1):
-        if area[index] > 1.25 * max(area[index - 1], area[index + 1], 1):
-            out[index] = out[index - 1]
+    out = []
+    for index, cell in enumerate(cells):
+        if not bad[index]:
+            out.append(cell)
+            continue
+        earlier = [at for at in good if at < index]
+        out.append(cells[earlier[-1] if earlier else good[0]])
     return out
 
 
@@ -613,7 +649,11 @@ def cut_action(clip: Clip, entry: dict) -> dict:
         first, last = entry.get("frames", [0, count])
     last = min(int(last), count)
     first = max(0, min(int(first), last - 1))
-    cells = without_smears(clip.cells[first:last]) if clip.static else clip.cells[first:last]
+    cells = clip.cells[first:last]
+    if clip.static:
+        # Gunfire is foreign colour that belongs in a gun clip (and is cut out of it elsewhere).
+        bad = smeared(clip.area, None if clip.gun else clip.foreign)
+        cells = without_smears(cells, bad[first:last])
     if entry.get("pick") and clip.static:
         # Each action starts on the spot where the reference pose stands, and says how far from
         # it the actor has stepped by its end, so the next action can carry on from there.
