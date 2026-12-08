@@ -38,8 +38,13 @@ from render_night_stop import find_ffmpeg  # noqa: E402
 
 LIBRARY = ROOT / "library" / "characters"
 CACHE = PIPELINE / ".cache" / "traced"
-CELL_W, CELL_H = 112, 96      # wide enough for a body on the ground or a levelled rifle
-FOOT = (56, 92)
+# A clip is traced into a working cell with room for a blade at full stretch, one raised overhead
+# and a body lying flat. The sheet is then given the smallest cell that holds every frame of the
+# character (fit_cell), never smaller than MIN_CELL, so nothing a sprite holds is cut off at the
+# edge of its cell and a character with nothing long in hand keeps a small sheet.
+CELL_W, CELL_H = 240, 140
+FOOT = (120, 136)
+MIN_CELL, MIN_FOOT = (112, 96), (56, 92)
 BODY_H = 75
 OUTLINE = (24, 18, 30)
 KEY_DISTANCE = 70.0       # how far from the backdrop colour a pixel must be to count as the actor
@@ -498,8 +503,8 @@ class Clip:
         drawn differently, so the pictures only truly repeat after two steps: the cycle is found
         directly as that repeat, and a step is half of it.
         """
-        legs = [np.asarray(Image.fromarray(cell[44:]).convert("RGBA").resize((16, 13), Image.BOX)).astype(np.float32)
-                for cell in self.cells]
+        legs = [np.asarray(Image.fromarray(cell[FOOT[1] - 48:FOOT[1] + 4]).convert("RGBA")
+                           .resize((CELL_W // 7, 13), Image.BOX)).astype(np.float32) for cell in self.cells]
 
         def mismatch(a: int, b: int) -> float:
             return float(np.abs(legs[a] - legs[b]).mean() + np.abs(legs[a + 1] - legs[b + 1]).mean())
@@ -568,6 +573,21 @@ def _slide(cell: np.ndarray, dx: int) -> np.ndarray:
     return moved
 
 
+def without_smears(cells: list[np.ndarray]) -> list[np.ndarray]:
+    """A video model now and then paints one frame of a fast move as a smear: the blade drawn
+    out into a long streak, a burst of light around the hand. Such a frame has a quarter more
+    silhouette than the frames on both sides of it; no real pose does that for a single frame.
+    It is replaced by the frame before it."""
+    if len(cells) < 3:
+        return cells
+    area = [int((cell[..., 3] > 0).sum()) for cell in cells]
+    out = list(cells)
+    for index in range(1, len(cells) - 1):
+        if area[index] > 1.25 * max(area[index - 1], area[index + 1], 1):
+            out[index] = out[index - 1]
+    return out
+
+
 def cut_action(clip: Clip, entry: dict) -> dict:
     """The cells and timing of one action, as its spec entry describes it."""
     count = len(clip.cells)
@@ -593,7 +613,7 @@ def cut_action(clip: Clip, entry: dict) -> dict:
         first, last = entry.get("frames", [0, count])
     last = min(int(last), count)
     first = max(0, min(int(first), last - 1))
-    cells = clip.cells[first:last]
+    cells = without_smears(clip.cells[first:last]) if clip.static else clip.cells[first:last]
     if entry.get("pick") and clip.static:
         # Each action starts on the spot where the reference pose stands, and says how far from
         # it the actor has stepped by its end, so the next action can carry on from there.
@@ -750,14 +770,42 @@ def shared_palette(groups: list[list[np.ndarray]], colours: int) -> list[list[np
     return out
 
 
-def muzzle_of(cell: np.ndarray) -> list[int]:
+def muzzle_of(cell: np.ndarray, foot: tuple[int, int] = FOOT) -> list[int]:
     """Front tip of a shouldered weapon: the furthest forward pixel between chest and eye height."""
-    band = cell[FOOT[1] - 62:FOOT[1] - 38, :, 3] > 0
+    band = cell[foot[1] - 62:foot[1] - 38, :, 3] > 0
     ys, xs = np.nonzero(band)
     if not len(xs):
-        return [FOOT[0] + 20, FOOT[1] - 50]
+        return [foot[0] + 20, foot[1] - 50]
     tip = int(xs.max())
-    return [tip, int(np.median(ys[xs == tip])) + FOOT[1] - 62]
+    return [tip, int(np.median(ys[xs == tip])) + foot[1] - 62]
+
+
+def fit_cell(cells: list[np.ndarray]) -> tuple[int, int, tuple[int, int], list[str]]:
+    """(width, height, foot, clipped) of the sheet cell that holds every one of these working
+    cells' pixels with the feet on one spot. It grows from MIN_CELL in steps of 8 pixels. `clipped`
+    lists the sides on which something still reaches the edge of the working cell itself."""
+    least = (MIN_FOOT[0], MIN_CELL[0] - MIN_FOOT[0], MIN_FOOT[1])
+    back, front, up = least
+    clipped: set[str] = set()
+    for cell in cells:
+        solid = cell[..., 3] > 0
+        columns, rows = np.nonzero(solid.any(0))[0], np.nonzero(solid.any(1))[0]
+        if not len(columns):
+            continue
+        back = max(back, FOOT[0] - int(columns.min()) + 1)
+        front = max(front, int(columns.max()) - FOOT[0] + 2)
+        up = max(up, FOOT[1] - int(rows.min()) + 1)
+        clipped |= {side for side, at_edge in (
+            ("back", columns.min() == 0), ("front", columns.max() == CELL_W - 1), ("top", rows.min() == 0)) if at_edge}
+    back, front, up = (floor + -(-(value - floor) // 8) * 8 for value, floor in zip((back, front, up), least))
+    back, front, up = min(back, FOOT[0]), min(front, CELL_W - FOOT[0]), min(up, FOOT[1])
+    return back + front, up + MIN_CELL[1] - MIN_FOOT[1], (back, up), sorted(clipped)
+
+
+def reach_of(cell: np.ndarray, foot: tuple[int, int]) -> int:
+    """How far ahead of the feet the sprite reaches in this frame: the tip of a blade, a muzzle."""
+    columns = np.nonzero((cell[..., 3] > 0).any(0))[0]
+    return int(columns.max()) - foot[0] if len(columns) else 0
 
 
 def _resample(cells: list, count: int) -> list:
@@ -800,8 +848,13 @@ def build(spec_path: Path, review: Path | None = None) -> Path:
 
     order = [(sheet_name, action) for sheet_name, rows in sheets.items() for action in rows]
     reduced = shared_palette([sheets[s][a]["cells"] for s, a in order], int(spec.get("colours", 32)))
+    # Every sheet of the character gets one cell, cut out of the working cell around the feet.
+    cell_w, cell_h, foot, clipped = fit_cell([cell for cells in reduced for cell in cells])
+    if clipped:
+        print(f"{char_id}: something still reaches the {', '.join(clipped)} edge of the working cell", file=sys.stderr)
+    left, upper = FOOT[0] - foot[0], FOOT[1] - foot[1]
     for (sheet_name, action), cells in zip(order, reduced):
-        sheets[sheet_name][action]["cells"] = cells
+        sheets[sheet_name][action]["cells"] = [cell[upper:upper + cell_h, left:left + cell_w] for cell in cells]
 
     # The plain sheet has a row for every action of the character. An action that only an armed
     # sheet draws (a slash, an aimed rifle) borrows that sheet's cells for its row.
@@ -830,13 +883,13 @@ def build(spec_path: Path, review: Path | None = None) -> Path:
     (folder / "variants").mkdir(parents=True, exist_ok=True)
     for sheet_name, rows in sheets.items():
         # A variant sheet has the plain sheet's rows; an action it does not redraw keeps those cells.
-        image = np.zeros((len(actions_in_order) * CELL_H, columns * CELL_W, 4), dtype=np.uint8)
+        image = np.zeros((len(actions_in_order) * cell_h, columns * cell_w, 4), dtype=np.uint8)
         for row_index, action in enumerate(actions_in_order):
             own = plain if sheet_name == "base" else rows
             # The player times a variant by the plain action, so it gets the same number of frames.
             cells = _resample((own.get(action) or plain[action])["cells"], len(plain[action]["cells"]))
             for index, cell in enumerate(cells):
-                image[row_index * CELL_H:(row_index + 1) * CELL_H, index * CELL_W:(index + 1) * CELL_W] = cell
+                image[row_index * cell_h:(row_index + 1) * cell_h, index * cell_w:(index + 1) * cell_w] = cell
         target = folder / "sheet.png" if sheet_name == "base" else folder / "variants" / f"{sheet_name}.png"
         Image.fromarray(image, "RGBA").save(target)
 
@@ -844,14 +897,14 @@ def build(spec_path: Path, review: Path | None = None) -> Path:
     for row_index, action in enumerate(actions_in_order):
         row = plain[action]
         count = len(row["cells"])
-        view = {"row": row_index, "hand": [[FOOT[0] + 9, FOOT[1] - 38]] * count,
-                "offhand": [[FOOT[0] + 4, FOOT[1] - 40]] * count}
+        view = {"row": row_index, "hand": [[foot[0] + 9, foot[1] - 38]] * count,
+                "offhand": [[foot[0] + 4, foot[1] - 40]] * count}
         armed = [(name, rows[action]) for name, rows in sheets.items() if name != "base" and action in rows]
         aimed = next((other for _, other in armed if other["muzzle"]), None)
         if row["muzzle"]:
-            view["muzzle"] = [muzzle_of(cell) for cell in row["cells"]]
+            view["muzzle"] = [muzzle_of(cell, foot) for cell in row["cells"]]
         elif aimed:
-            view["muzzle"] = _resample([muzzle_of(cell) for cell in aimed["cells"]], count)
+            view["muzzle"] = _resample([muzzle_of(cell, foot) for cell in aimed["cells"]], count)
         entry = {"frames": count, "fps": row["fps"], "loop": row["loop"],
                  "directions": {"front": dict(view), "side": dict(view), "back": dict(view)},
                  "grounded_frames": list(range(count))}
@@ -867,11 +920,14 @@ def build(spec_path: Path, review: Path | None = None) -> Path:
             entry["end_shift_px"] = row["end_shift_px"]
         if row.get("contact_rule"):
             entry["contact"] = contact_frame(row["cells"], row["contact_rule"])
+            # How far ahead of the feet the blow reaches on the frame it lands. The director puts
+            # the two fighters this far apart, so a blade's tip lands on the other man, not past him.
+            entry["reach_px"] = reach_of(row["cells"][entry["contact"]], foot)
         doc_actions[action] = entry
 
     variants = [name for name in sheets if name != "base"]
     doc = {"schema_version": 1, "char_id": char_id, **spec.get("meta", {}),
-           "cell": [CELL_W, CELL_H], "foot": list(FOOT), "shadow_w": 18,
+           "cell": [cell_w, cell_h], "foot": list(foot), "shadow_w": 18,
            "height_px": BODY_H, "body_height_px": BODY_H, "style_tier": "traced_v1",
            "actions": doc_actions, "variants": variants}
     if variants:
