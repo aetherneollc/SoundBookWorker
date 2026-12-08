@@ -1596,7 +1596,7 @@ class Director:
         whole = attacker.length("slash") if drawn else lead + 1 + FOLLOW
         block = defender.landing("parry", 0.35) if blocks else 0
         block_whole = defender.length("parry") if blocks else 0
-        before = max(2, min(QUICK_IN, lead))
+        before = max(2, min(QUICK_IN, lead))       # a cut that lands on its first frames is still given two to come in on
         # He starts a step short of where his blade meets the other's, and makes the first cut stepping in.
         stand = d.x - side * (reach + STRING_STEP)
         gap = (stand - a.x) * side
@@ -1616,7 +1616,7 @@ class Director:
             lands = a.cursor + before
             after = (0 if locked else min(whole - lead - 1, FOLLOW + 2)) if final else QUICK_OUT
             if drawn:
-                a._add("slash", before, to_x=a.x + side * step, anim_offset=lead - before, ghost=2)
+                a._add("slash", before, to_x=a.x + side * step, anim_offset=max(0, lead - before), ghost=2)
                 a._add("slash", 1 + after, anim_offset=lead)
             else:
                 a._add(attacker.act(guard, a.holding), before, to_x=a.x + side * step, ghost=2)
