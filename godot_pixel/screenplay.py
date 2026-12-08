@@ -55,6 +55,7 @@ HURRY = 1.5                 # a walk played this much faster stands in for a run
 LIMP, LIMP_LEG = 0.85, 0.7  # how much slower a wounded man walks
 SHUFFLE = 1.2               # px a frame someone with no walk and no run drawn is moved, standing
 PERSONAL = 44               # how far from someone a person stops who is sent to the very spot he stands on
+KNOCK = 4                   # px a blow moves a man whose flinch was drawn on the spot
 WOUND_UP = {"head": 68, "shoulder": 57, "arm": 54, "chest": 50, "belly": 40, "leg": 22}   # px above the feet
 GORE = {"behead": "head", "sever": "arm", "cleave": "waist"}      # result -> where the body is cut
 # Voices of the speech engines by language: the narrator's, then the ones handed out to the cast.
@@ -219,6 +220,14 @@ class Timeline:
     def turn(self, facing: int) -> "Timeline":
         self.facing = facing
         return self
+
+    def reel(self, away: int) -> "Timeline":
+        """The flinch of someone who is hit; `away` is the way the blow travels. A blow moves a
+        man: when his sheet's flinch is drawn on the spot, the track carries him a few pixels."""
+        if self.role.has("hit") and abs(self.role.end_shift("hit")) < 2:
+            self._add("hit", self.role.length("hit"), to_x=self.x + away * KNOCK)
+            return self
+        return self.play("hit", 8)
 
     def go(self, x: float, pace: str = "walk", y: int | None = None) -> "Timeline":
         """Walk or run to x at the speed the sprites were drawn for. He ends on his lane, or at `y`
@@ -940,7 +949,7 @@ class Director:
             # Wounded. He reels, and from here on he bleeds, drags himself and cannot run. A
             # bullet takes the fight out of a man: he goes down on a knee if he can.
             target.wounds.append(part)
-            victim.play("hit", 8).play("stagger")
+            victim.reel(push).play("stagger")
             if gun and target.has("crouch_cover"):
                 shot.poses[target.id] = "cover"
 
@@ -1220,7 +1229,7 @@ class Director:
                             rect=[middle - 8, place.ground - 52, 16, 16])
             shot.effect(lock, "screen_shake", 14)
             shot.sound(lock + 2, "blade_clash.wav", 0.6)
-            d.play("hit", 8).play("stagger")          # thrown back off the blades
+            d.reel(side).play("stagger")              # thrown back off the blades
             shot.effect(d.cursor - 14, "dust_puff", 10, rect=[round(d.x) - 8, place.ground - 8, 16, 8], facing=side)
             shot.sound(lock + 16, "whoosh.wav", 0.5)
         else:

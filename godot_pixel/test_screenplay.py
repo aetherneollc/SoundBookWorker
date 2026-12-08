@@ -335,3 +335,22 @@ def test_two_people_sent_to_one_spot_stand_a_pace_apart(tmp_path):
     shot = json.loads(path.read_text(encoding="utf-8"))["shots"][0]
     xs = [actor["tracks"][0]["from"][0] for actor in shot["actors"]]
     assert len(xs) == 2 and abs(xs[0] - xs[1]) >= 40, "the screenplay named one spot for both; the director keeps them apart"
+
+
+def test_a_hit_moves_a_man_even_when_his_flinch_is_drawn_on_the_spot():
+    class Still:                # a sheet whose flinch has no step in it
+        wounds: list = []
+
+        def has(self, action):
+            return action == "hit"
+
+        def end_shift(self, action):
+            return 0
+
+        def length(self, action):
+            return 8
+
+    line = screenplay.Timeline(Still(), 100, 140, 1, None)
+    line.reel(-1)
+    track = line.tracks[-1]
+    assert track["action"] == "hit" and track["from"][0] - track["to"][0] >= 2, "the check on a hit is that it knocks him back"
