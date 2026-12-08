@@ -219,8 +219,8 @@
    "sha256": "d4ad2ef6c4b5dc3b825f0f06a2ecc71d845c60753fa83e9f8ad7d8bc67a51e12"
   },
   "library-sfx": {
-   "bytes": 6654167,
-   "digest": "4693eb7e55656889e1b5c1cb0f0102003d0dc833f198da4af24964344d8a302f",
+   "bytes": 6800346,
+   "digest": "0c07ad7ac2040c7d7b56dea8151361cc21816818b66950ecd5175be936bc67e1",
    "files": {
     "godot_pixel/library/sfx/artillery_boom.wav": "dc4a3c2d34d7a4ed29340c5687e8bfad3c41b801611a48f29807d692bfc0713f",
     "godot_pixel/library/sfx/bgm_cyber_night.wav": "cab5a76cb07dace9cce02ae9c8b5100447fd312355e45b006293e8777bf8ccef",
@@ -247,6 +247,7 @@
     "godot_pixel/library/sfx/rifle_burst.wav": "98afa4f27a6cdf297dd980ba50ba2c8664fcb8ed370841a4e8d249b38e0d8266",
     "godot_pixel/library/sfx/rifle_click.wav": "4839b029c2f7f05f30d1f8849a2f0979aea60c5a8d98c594c42e1f9110580d9e",
     "godot_pixel/library/sfx/shell_casing.wav": "fc33291ceece867517eb07486c4b2394051218c20c89276e9a4cfac153184989",
+    "godot_pixel/library/sfx/sniper_shot.wav": "7c14739dc93e9b8ba2314dfd4730a3422f7299ff03eb51f67dca1a01c956f8ff",
     "godot_pixel/library/sfx/suv_v8_loop.wav": "0cb94b0152488c6ded1fc9ed42c4d3d8d0dfd966bf576830f23ef6ea71579e8c",
     "godot_pixel/library/sfx/sword_slash.wav": "85e922eef6d5ba10ba9b25baee8209274213975e3c3c71f5855922aa11cdb101",
     "godot_pixel/library/sfx/tension_hit.wav": "9f44ec7ddf7410cf7178b2241c25638ce2d5a41e6fee69b7a8657830d78eba15",
@@ -255,8 +256,8 @@
     "godot_pixel/library/sfx/wind_ambience.wav": "bdab40481980a7d5682f9aadb2707af6cf9a1a131544a675841129c06407e2a7",
     "godot_pixel/library/sfx/wiper_loop.wav": "9558bd5b1a9ebe194fb46bc634444e2ef79663b69a50e0f1e53bf1924a016dbc"
    },
-   "key": "pixel_library/base/library-sfx-4693eb7e55656889.zip",
-   "sha256": "ee147e5f23250e455c0957adaedc534290ea49bb4e6074a0de177eb5fca1074f"
+   "key": "pixel_library/base/library-sfx-0c07ad7ac2040c7d.zip",
+   "sha256": "e9736e8ef7783f789e2e24413f49593a6a2505177accefb9cf26e6293ce8e267"
   },
   "library-vehicles": {
    "bytes": 3160279,
