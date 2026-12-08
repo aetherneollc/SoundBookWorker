@@ -87,6 +87,8 @@ VOICES = {
     "ja": {"narrator": "Saki", "m": ["Saki"], "f": ["Saki"]},
     "ko": {"narrator": "Junhao", "m": ["Junhao"], "f": ["Xiaoyu"]},
 }
+ENGINE_LOOPS = ("suv_v8_loop", "moto_sport_loop", "moto_cruiser_loop", "jdm_turbo_loop")
+ENGINE_UNDER_SCORE = 0.45   # how much of an engine loop's level is left when the film has a score
 SOFT_ACTIONS = {"talk", "look_around", "alert_idle", "use", "pickup_low", "kneel_down"}
 SHOT_MAX = 192              # the compiler's limit for the calm shot types
 
@@ -1897,6 +1899,11 @@ def finish_stage(stage_path: Path, shots: list[Shot], engine: str, play: dict | 
                              ffmpeg, fps=FPS, level=float(play.get("music_level", 1.0)), named=play.get("music"))
         if scored:
             stage["audio_tracks"] = [track for track in stage["audio_tracks"] if "bgm_" not in str(track.get("file"))]
+            for track in stage["audio_tracks"]:
+                # An engine at full throttle was the whole sound of the road and louder than the
+                # voice. Under a score it is turned down, so the music and the words carry.
+                if any(name in str(track.get("file")) for name in ENGINE_LOOPS):
+                    track["volume"] = round(float(track.get("volume", 1.0)) * ENGINE_UNDER_SCORE, 3)
             stage["audio_tracks"].append({"file": scored["file"], "start_ms": 0, "volume": 1.0, "role": "music"})
             (stage_path.parent / "music.json").write_text(
                 json.dumps(scored["cues"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
