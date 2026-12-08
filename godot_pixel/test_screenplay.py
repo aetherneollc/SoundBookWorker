@@ -320,3 +320,18 @@ def test_a_face_nobody_has_drawn_does_not_stop_the_film(tmp_path):
     scene["beats"][at + 1]["plate"] = "nobody_eyes"
     with pytest.raises(screenplay.ScreenplayError, match="nobody_eyes"):
         screenplay.direct(play, tmp_path / "b", voice="none")
+
+
+def test_two_people_sent_to_one_spot_stand_a_pace_apart(tmp_path):
+    play = _play("ming_ch1")
+    place = next(seq for seq in play["sequences"] if seq.get("type", "scene") == "scene")["place"]
+    first, second = list(play["cast"])[:2]
+    play["sequences"] = [{"type": "scene", "place": place, "beats": [
+        {"do": "present", "who": first, "at": 0.5},
+        {"do": "present", "who": second, "at": 0.5},
+        {"do": "hold", "text": "两个人站在城门下。"},
+    ]}]
+    path, _ = screenplay.direct(play, tmp_path / "a", voice="none")
+    shot = json.loads(path.read_text(encoding="utf-8"))["shots"][0]
+    xs = [actor["tracks"][0]["from"][0] for actor in shot["actors"]]
+    assert len(xs) == 2 and abs(xs[0] - xs[1]) >= 40, "the screenplay named one spot for both; the director keeps them apart"

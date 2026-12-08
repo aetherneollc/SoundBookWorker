@@ -54,6 +54,7 @@ COVER_DY = -4               # and this far up the picture, so the car is drawn i
 HURRY = 1.5                 # a walk played this much faster stands in for a run the sheet does not have
 LIMP, LIMP_LEG = 0.85, 0.7  # how much slower a wounded man walks
 SHUFFLE = 1.2               # px a frame someone with no walk and no run drawn is moved, standing
+PERSONAL = 44               # how far from someone a person stops who is sent to the very spot he stands on
 WOUND_UP = {"head": 68, "shoulder": 57, "arm": 54, "chest": 50, "belly": 40, "leg": 22}   # px above the feet
 GORE = {"behead": "head", "sever": "arm", "cleave": "waist"}      # result -> where the body is cut
 # Voices of the speech engines by language: the narrator's, then the ones handed out to the cast.
@@ -577,7 +578,7 @@ class Director:
         place = self.place
         here = place.spots[role.id]["x"] if role.id in place.spots else 0
         if isinstance(target, (int, float)):
-            return place.clamp(target * place.width if 0 < target <= 1 else target)
+            return self._clear(role, place.clamp(target * place.width if 0 < target <= 1 else target))
         target = str(target)
         if target in place.landmarks:
             x = place.landmarks[target]
@@ -592,7 +593,23 @@ class Director:
         else:
             raise ScreenplayError(f"'{target}' is not a landmark, a person or a thing in {place.scene_id}; "
                                   f"landmarks here: {sorted(place.landmarks)}")
-        return place.clamp(x - (1 if x > here else -1) * short)
+        return self._clear(role, place.clamp(x - (1 if x > here else -1) * short))
+
+    def _clear(self, role: Role, x: int) -> int:
+        """Two people are never stood on one spot. Someone sent to where another already stands
+        (the same landmark, the same share of the street) stops a pace short of him, on the side
+        he comes from; the dead are not in anyone's way."""
+        place = self.place
+        mine = place.spots.get(role.id)
+        for other_id, spot in place.spots.items():
+            if other_id == role.id or spot.get("pose") == "down" or abs(spot["x"] - x) >= PERSONAL - 4:
+                continue
+            if mine is not None and mine["x"] != spot["x"]:
+                side = 1 if mine["x"] > spot["x"] else -1
+            else:
+                side = 1 if spot["x"] < place.width / 2 else -1       # where there is more room
+            return place.clamp(spot["x"] + side * PERSONAL)
+        return x
 
     def _do(self, shot: Shot, role: Role, activity: str, least: int = 0) -> None:
         """Stage one activity for a person who is already where it happens."""
@@ -1165,7 +1182,17 @@ class Director:
         now = max(a.cursor, d.cursor)
         a.turn(side).until(now, guard)
         d.turn(-side).until(now, ward)
-        reach_x = d.x - side * BLADE_REACH
+        # A cut carries the man who makes it (some sheets lunge forward, some end a step back), and
+        # the other is already moving off when he dodges or is jolted by his parry. The attacker
+        # starts from where both put them a blade's reach apart on the frame of the arc.
+        drift = away = 0.0
+        if attacker.has("slash"):
+            drift = attacker.end_shift("slash") * max(0, attacker.landing("slash", 0.4) - 2) / attacker.length("slash")
+        if kind == "dodge" and defender.has("dodge_back"):
+            away = -defender.end_shift("dodge_back") * 3 / defender.length("dodge_back")
+        elif kind in {"parry", "riposte", "bind"} and defender.has("parry"):
+            away = -defender.end_shift("parry") * max(0, defender.landing("parry", 0.35) - 2) / defender.length("parry")
+        reach_x = d.x - side * max(22.0, BLADE_REACH + drift - away)
         gap = (reach_x - a.x) * side
         if gap > 3:
             a.go(reach_x, "run" if gap > 60 else "walk").turn(side)
@@ -1176,7 +1203,7 @@ class Director:
         swing = a.cursor
         lands = swing + (attacker.landing("slash", 0.4) if attacker.has("slash") else 3)
         a.play("slash", 10)
-        middle = round((reach_x + side * 30 + d.x) / 2)
+        middle = round((d.x - side * BLADE_REACH + side * 30 + d.x) / 2)
         shot.effect(lands - 2, "slash_arc", 6, rect=[middle - 18, place.ground - 50, 36, 42], facing=side)
         shot.sound(max(swing, lands - 6), "sword_slash.wav", 0.9)
         shot.sound(max(swing, lands - 9), "whoosh.wav", 0.5)
