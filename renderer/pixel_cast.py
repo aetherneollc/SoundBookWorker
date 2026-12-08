@@ -29,7 +29,9 @@ import json
 import os
 import shutil
 import sys
+import time
 import urllib.request
+import uuid
 import zipfile
 from pathlib import Path
 
@@ -38,6 +40,11 @@ PIXEL = ROOT / "godot_pixel"
 LIBRARY = PIXEL / "library"
 PIPELINE = PIXEL / "asset_pipeline"
 STORE_PREFIX = "pixel_library/characters"
+# A film is rendered once per picture format, side by side. Whichever render claims a new
+# character first makes it; the other waits for the package instead of paying for it again.
+CLAIM_SECONDS = 50 * 60     # a making that has run this long has died: the claim no longer holds
+CLAIM_SETTLE = 4.0          # two claims written in the same moment: the later write stands
+CLAIM_POLL = 30.0
 
 # How a casting describes each weapon prop to the picture and video models.
 WEAPONS = {
@@ -101,6 +108,72 @@ class Store:
             shutil.copyfile(source, target)
         elif self.client:
             self.client.upload_file(str(source), self.bucket, key, ExtraArgs={"ContentType": "application/zip"})
+
+    def read(self, key: str) -> bytes | None:
+        """A small object's bytes, or None when the store has no such object."""
+        if self.folder:
+            source = self.folder / key
+            return source.read_bytes() if source.is_file() else None
+        if not self.client:
+            return None
+        try:
+            return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+        except Exception as exc:
+            code = str(getattr(exc, "response", {}).get("Error", {}).get("Code", ""))
+            if code in {"404", "NoSuchKey", "NotFound"}:
+                return None
+            raise
+
+    def write(self, key: str, data: bytes) -> None:
+        if self.folder:
+            target = self.folder / key
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        elif self.client:
+            self.client.put_object(Bucket=self.bucket, Key=key, Body=data, ContentType="application/json")
+
+    def delete(self, key: str) -> None:
+        if self.folder:
+            (self.folder / key).unlink(missing_ok=True)
+        elif self.client:
+            self.client.delete_object(Bucket=self.bucket, Key=key)
+
+
+def _claim_key(char_id: str) -> str:
+    return f"{STORE_PREFIX}/{char_id}/making.json"
+
+
+def _claim_of(store: Store, char_id: str) -> dict | None:
+    data = store.read(_claim_key(char_id))
+    try:
+        return json.loads(data.decode("utf-8")) if data else None
+    except ValueError:
+        return None
+
+
+def claim(store: Store, char_id: str) -> bool:
+    """Say "this render is making the character". True when the claim is ours, False when
+    another render holds one that is still fresh."""
+    held = _claim_of(store, char_id)
+    if held and time.time() - float(held.get("at", 0)) < CLAIM_SECONDS:
+        return False
+    token = uuid.uuid4().hex
+    store.write(_claim_key(char_id), json.dumps({"token": token, "at": time.time(),
+                                                 "job": os.environ.get("JOB_ID", "")}).encode("utf-8"))
+    time.sleep(CLAIM_SETTLE)
+    return (_claim_of(store, char_id) or {}).get("token") == token
+
+
+def wait_for(store: Store, key: str, dest: Path, char_id: str) -> bool:
+    """Wait for the render that claimed the character to store it. False when that render
+    withdrew its claim (it failed) or the claim grew stale."""
+    while True:
+        if store.get(key, dest):
+            return True
+        held = _claim_of(store, char_id)
+        if not held or time.time() - float(held.get("at", 0)) >= CLAIM_SECONDS:
+            return False
+        time.sleep(CLAIM_POLL)
 
 
 def _zip(out: Path, files: list[tuple[Path, str]]) -> Path:
@@ -277,12 +350,27 @@ def ensure(doc: dict, work: Path) -> dict:
                 report["fetched"].append(char_id)
                 print(f"pixel cast: {char_id} fetched from the store", flush=True)
             elif isinstance(entry.get("casting"), dict):
+                if store.usable and not claim(store, char_id):
+                    print(f"pixel cast: another render is making {char_id}; waiting for it", flush=True)
+                    if wait_for(store, library_key(char_id), package, char_id):
+                        unpack_library(package)
+                        register(char_id)
+                        report["fetched"].append(char_id)
+                        car_for(entry)
+                        continue
+                    if not claim(store, char_id):
+                        raise SystemExit(f"cast {role_id!r}: {char_id} is being made by another render and did not arrive")
                 print(f"pixel cast: making {char_id}", flush=True)
-                made = make(role_id, entry, play)
-                car_for(entry)
-                if store.usable:
-                    store.put(pack_library(char_id, package), made["library_key"])
-                    store.put(pack_source(char_id, work / f"{char_id}.source.zip"), made["source_key"])
+                try:
+                    made = make(role_id, entry, play)
+                    car_for(entry)
+                    if store.usable:
+                        store.put(pack_library(char_id, package), made["library_key"])
+                        store.put(pack_source(char_id, work / f"{char_id}.source.zip"), made["source_key"])
+                finally:
+                    # Made or failed, the claim is done with: a failure leaves the way open to try again.
+                    if store.usable:
+                        store.delete(_claim_key(char_id))
                 report["made"].append(made)
             else:
                 raise SystemExit(f"cast {role_id!r}: no character {char_id!r} in the library or the store, "

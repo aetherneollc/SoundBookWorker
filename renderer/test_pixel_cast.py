@@ -33,6 +33,7 @@ def bare_library(tmp_path, monkeypatch):
     monkeypatch.setattr(pixel_cast, "register", lambda char_id: None)
     monkeypatch.setattr(pixel_cast, "car_for", lambda entry: None)
     monkeypatch.setenv("PIXEL_LIBRARY_STORE", str(store))
+    monkeypatch.setattr(pixel_cast, "CLAIM_SETTLE", 0.0)
     return library, store
 
 
@@ -116,6 +117,44 @@ def test_someone_new_is_made_once_and_put_in_the_store(bare_library, tmp_path, m
     shutil.rmtree(library / "characters" / "apoc_scout_x1")          # the next film runs on a fresh checkout
     second = pixel_cast.ensure(_manifest(cast), tmp_path / "work2")
     assert second["fetched"] == ["apoc_scout_x1"] and made_calls == ["apoc_scout_x1"], "it is not paid for twice"
+
+
+def test_two_renders_of_one_film_make_a_character_once(bare_library, tmp_path, monkeypatch):
+    library, store_folder = bare_library
+    real = ROOT / "godot_pixel" / "library" / "characters" / "apoc_raider_v3"
+    monkeypatch.setattr(pixel_cast, "CLAIM_SETTLE", 0.0)
+    monkeypatch.setattr(pixel_cast, "CLAIM_POLL", 0.0)
+    store = pixel_cast.Store()
+    assert pixel_cast.claim(store, "apoc_scout_x1"), "the landscape render claims the new character"
+    assert not pixel_cast.claim(store, "apoc_scout_x1"), "the portrait render finds it claimed"
+
+    # While the portrait render waits, the landscape render stores the package.
+    polls = []
+
+    def arrive(_seconds):
+        polls.append(1)
+        shutil.copytree(real, library / "characters" / "apoc_scout_x1")
+        store.put(pixel_cast.pack_library("apoc_scout_x1", tmp_path / "made.zip"), pixel_cast.library_key("apoc_scout_x1"))
+        shutil.rmtree(library / "characters" / "apoc_scout_x1")
+
+    monkeypatch.setattr(pixel_cast.time, "sleep", arrive)
+    monkeypatch.setattr(pixel_cast, "make", lambda *args: pytest.fail("the waiting render must not make it too"))
+    cast = {"scout": {"char": "apoc_scout_x1", "name": "少年", "casting": {"appearance": "A thin boy."}}}
+    report = pixel_cast.ensure(_manifest(cast), tmp_path / "work")
+    assert report["fetched"] == ["apoc_scout_x1"] and report["made"] == [] and polls
+
+
+def test_a_making_that_fails_gives_up_its_claim(bare_library, tmp_path, monkeypatch):
+    monkeypatch.setattr(pixel_cast, "CLAIM_SETTLE", 0.0)
+
+    def broken(*args):
+        raise SystemExit("no usable reference picture")
+
+    monkeypatch.setattr(pixel_cast, "make", broken)
+    cast = {"scout": {"char": "apoc_scout_x1", "name": "少年", "casting": {"appearance": "A thin boy."}}}
+    with pytest.raises(SystemExit, match="reference picture"):
+        pixel_cast.ensure(_manifest(cast), tmp_path / "work")
+    assert pixel_cast.claim(pixel_cast.Store(), "apoc_scout_x1"), "the next render may try again at once"
 
 
 def test_a_character_nobody_has_and_nobody_describes_is_refused(bare_library, tmp_path):
