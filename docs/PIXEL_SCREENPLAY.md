@@ -167,13 +167,19 @@ prepared, `renderer/pixel_cast.py` completes the cast:
 | The cast entry has | What happens |
 | --- | --- |
 | `char` that is in `library/characters/` | Nothing. |
-| `library_key`, or a package in the store under `pixel_library/characters/<char>/library.zip` | The package is downloaded and unpacked. |
+| `library_key`, or a package in the store under `pixel_library/characters/<char>/library.zip` | The package is downloaded and unpacked. If this screenplay has the character do something no film before did (`needs.json` in its folder lists what it was filmed for), `source.zip` (`source_key`) is downloaded too, only the clips it lacks are filmed from the same reference pictures, and both packages are stored again. |
 | `casting` (`appearance` in English, `gender`, `grade`) | The character is made now, with the weapons the entry lists and only the actions the screenplay uses, then packed and uploaded: `library.zip` (what the player needs) and `source.zip` (description, reference pictures, clips, so actions can be added later). |
 
 The store is the R2 bucket the workflow already uses; the panel copies it to Google Drive and puts
 objects back before a render that names them, so `pixel_library/` there is the one place made
 characters live. The workflow's callback tells the panel what was made, and the panel casts those
 characters again: a story's own people in every later episode, extras in any story.
+
+A film is rendered once per picture format, side by side, and both renders complete the same cast.
+The first to write `pixel_library/characters/<char>/making.json` makes the character (and renews
+that claim every two minutes while it works); the other waits for the package and downloads it.
+A claim that is withdrawn (the making failed) or not renewed for ten minutes (the render died)
+lets the waiting render make the character itself.
 
 Making a character needs `FAL_KEY`. The workflow has none of its own: `pixel_cast.py` asks the
 panel for it (`/api/worker-keys`, authorised by the callback token) and masks it in the log. A job

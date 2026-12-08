@@ -13,6 +13,10 @@ A cast entry names a character (`char`). When this checkout's library has no suc
                 godot_pixel/asset_pipeline/make_character.py, filming only the actions this
                 screenplay uses, then packed and uploaded to the store, so the next film that
                 casts it only downloads it.
+  more actions  A stored character was filmed doing only what the films so far had it do
+                (needs.json in its folder says what). When this screenplay has it do something
+                else, its source package comes back from the store, the clips it lacks are
+                filmed, and both packages are stored again.
 
 The report lists what was fetched and what was made, with the store keys and the cost. The workflow
 hands it to the panel, which offers the new characters to later stories.
@@ -29,6 +33,7 @@ import json
 import os
 import shutil
 import sys
+import threading
 import time
 import urllib.request
 import uuid
@@ -42,9 +47,12 @@ PIPELINE = PIXEL / "asset_pipeline"
 STORE_PREFIX = "pixel_library/characters"
 # A film is rendered once per picture format, side by side. Whichever render claims a new
 # character first makes it; the other waits for the package instead of paying for it again.
-CLAIM_SECONDS = 50 * 60     # a making that has run this long has died: the claim no longer holds
+CLAIM_SECONDS = 10 * 60     # a claim not renewed for this long was left by a render that died
+CLAIM_RENEW = 120.0         # the render that holds a claim renews it this often while it works
 CLAIM_SETTLE = 4.0          # two claims written in the same moment: the later write stands
 CLAIM_POLL = 30.0
+# In a character's library folder: the story actions it has been filmed for so far.
+NEEDS_FILE = "needs.json"
 
 # How a casting describes each weapon prop to the picture and video models.
 WEAPONS = {
@@ -151,28 +159,56 @@ def _claim_of(store: Store, char_id: str) -> dict | None:
         return None
 
 
-def claim(store: Store, char_id: str) -> bool:
-    """Say "this render is making the character". True when the claim is ours, False when
+def _write_claim(store: Store, char_id: str, token: str) -> None:
+    store.write(_claim_key(char_id), json.dumps({"token": token, "at": time.time(),
+                                                 "job": os.environ.get("JOB_ID", "")}).encode("utf-8"))
+
+
+def claim(store: Store, char_id: str) -> str:
+    """Say "this render is making the character". The claim's token when it is ours, "" when
     another render holds one that is still fresh."""
     held = _claim_of(store, char_id)
     if held and time.time() - float(held.get("at", 0)) < CLAIM_SECONDS:
-        return False
+        return ""
     token = uuid.uuid4().hex
-    store.write(_claim_key(char_id), json.dumps({"token": token, "at": time.time(),
-                                                 "job": os.environ.get("JOB_ID", "")}).encode("utf-8"))
+    _write_claim(store, char_id, token)
     time.sleep(CLAIM_SETTLE)
-    return (_claim_of(store, char_id) or {}).get("token") == token
+    return token if (_claim_of(store, char_id) or {}).get("token") == token else ""
 
 
-def wait_for(store: Store, key: str, dest: Path, char_id: str) -> bool:
-    """Wait for the render that claimed the character to store it. False when that render
-    withdrew its claim (it failed) or the claim grew stale."""
+def keep_claim(store: Store, char_id: str, token: str):
+    """Renew a claim for as long as the work takes, so the render waiting for it does not take
+    a long making for a dead one. Returns what to call when the work is over, done or failed:
+    it stops the renewing and withdraws the claim."""
+    over = threading.Event()
+
+    def renew() -> None:
+        while not over.wait(CLAIM_RENEW):
+            try:
+                _write_claim(store, char_id, token)
+            except Exception as exc:      # the store hiccuped; the next round writes it again
+                print(f"pixel cast: could not renew the claim on {char_id}: {exc}", flush=True)
+
+    thread = threading.Thread(target=renew, daemon=True)
+    thread.start()
+
+    def release() -> None:
+        over.set()
+        thread.join(timeout=30)
+        store.delete(_claim_key(char_id))
+
+    return release
+
+
+def wait_out(store: Store, char_id: str, arrived=None) -> None:
+    """Wait while another render holds a fresh claim on the character, or until `arrived` says
+    that what was waited for is in the store."""
     while True:
-        if store.get(key, dest):
-            return True
+        if arrived and arrived():
+            return
         held = _claim_of(store, char_id)
         if not held or time.time() - float(held.get("at", 0)) >= CLAIM_SECONDS:
-            return False
+            return
         time.sleep(CLAIM_POLL)
 
 
@@ -221,6 +257,42 @@ def unpack_library(archive: Path) -> list[str]:
             target.write_bytes(bundle.read(name))
             brought.add("/".join(parts[:2]))
     return sorted(brought)
+
+
+def unpack_source(archive: Path, char_id: str) -> None:
+    """Put a source package back where make_character works: the clips and pictures in the
+    tracer's cache, the casting and the tracing notes beside the others."""
+    cache = PIPELINE / ".cache" / "traced" / char_id
+    with zipfile.ZipFile(archive) as bundle:
+        for name in bundle.namelist():
+            parts = Path(name).parts
+            if name == "casting.json":
+                target = PIPELINE / "casting" / f"{char_id}.json"
+            elif name == "traced.json":
+                target = PIPELINE / "traced" / f"{char_id}.json"
+            elif parts[:1] == ("clips",) and ".." not in parts and (
+                    len(parts) == 2 or (len(parts) == 3 and parts[1] == "start")):
+                target = cache.joinpath(*parts[1:])
+            else:
+                raise SystemExit(f"{archive.name}: unexpected entry {name!r}")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(bundle.read(name))
+
+
+def note_needs(char_id: str, needs: list[str] | None) -> None:
+    """Write down what the character has been filmed for; None when it was filmed doing everything."""
+    body = {"all": True} if needs is None else {"needs": sorted(needs)}
+    (LIBRARY / "characters" / char_id / NEEDS_FILE).write_text(json.dumps(body, indent=1) + "\n", encoding="utf-8")
+
+
+def lacks(char_id: str, wanted: set[str]) -> bool:
+    """Whether a stored character may still have to be filmed doing something this film uses.
+    One stored before this was written down has to be looked at."""
+    note = LIBRARY / "characters" / char_id / NEEDS_FILE
+    if not note.is_file():
+        return True
+    filmed = json.loads(note.read_text(encoding="utf-8"))
+    return not filmed.get("all") and not wanted <= set(filmed.get("needs") or [])
 
 
 def register(char_id: str) -> None:
@@ -293,6 +365,20 @@ def casting_for(role_id: str, entry: dict, play: dict) -> dict:
     }
 
 
+def _told(casting: dict, result: dict) -> dict:
+    """What the panel should know about a character that has just been made or added to."""
+    char_id = casting["char_id"]
+    document = json.loads((LIBRARY / "characters" / char_id / "character.json").read_text(encoding="utf-8"))
+    meta = casting.get("meta") or {}
+    return {"char_id": char_id, "name": meta.get("name") or char_id, "world": meta.get("world") or "",
+            "era": meta.get("era") or "", "tags": meta.get("tags") or [], "gender": casting.get("gender", "m"),
+            "grade": casting.get("grade", "support"), "unarmed": bool(casting.get("unarmed", True)),
+            "weapons": [loadout["prop"] for loadout in casting.get("loadouts", [])],
+            "actions": sorted(document.get("actions") or {}), "appearance": casting.get("appearance", ""),
+            "clips_rejected": sorted(result.get("clips_rejected") or {}),
+            "library_key": library_key(char_id), "source_key": source_key(char_id)}
+
+
 def make(role_id: str, entry: dict, play: dict) -> dict:
     """Make the character a cast entry describes. Returns what the panel should know about it."""
     sys.path.insert(0, str(PIPELINE))
@@ -303,14 +389,48 @@ def make(role_id: str, entry: dict, play: dict) -> dict:
     path = PIPELINE / "casting" / f"{casting['char_id']}.json"
     path.write_text(json.dumps(casting, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     result = make_character.make(path)
-    document = json.loads((LIBRARY / "characters" / casting["char_id"] / "character.json").read_text(encoding="utf-8"))
-    return {"char_id": casting["char_id"], "name": casting["meta"]["name"], "world": casting["meta"]["world"],
-            "era": casting["meta"]["era"], "tags": casting["meta"]["tags"], "gender": casting["gender"],
-            "grade": casting["grade"], "unarmed": casting["unarmed"],
-            "weapons": [loadout["prop"] for loadout in casting["loadouts"]],
-            "actions": sorted(document.get("actions") or {}), "appearance": casting["appearance"],
-            "clips_rejected": sorted(result.get("clips_rejected") or {}),
-            "library_key": library_key(casting["char_id"]), "source_key": source_key(casting["char_id"])}
+    note_needs(casting["char_id"], casting["needs"])
+    return _told(casting, result)
+
+
+def add_actions(role_id: str, entry: dict, play: dict, store: Store, work: Path) -> dict | None:
+    """Film what this screenplay has a stored character do that no film before it did. The clips
+    and pictures it was made from come back from the store, so only the new clips are paid for
+    and the new actions are the same person. Returns what the panel should know, or None when
+    there was nothing to film."""
+    sys.path.insert(0, str(PIXEL))
+    sys.path.insert(0, str(PIPELINE))
+    import make_character
+    import screenplay
+
+    char_id = str(entry["char"])
+    path = PIPELINE / "casting" / f"{char_id}.json"
+    source = work / f"{char_id}.source.zip"
+    if store.usable and store.get(str(entry.get("source_key") or source_key(char_id)), source):
+        unpack_source(source, char_id)
+    if not path.is_file():
+        print(f"pixel cast: {char_id} has no source package; it keeps the actions it has", flush=True)
+        return None
+    casting = json.loads(path.read_text(encoding="utf-8"))
+    if casting.get("needs") is None:
+        note_needs(char_id, None)
+        return None
+    casting["needs"] = sorted(set(casting["needs"]) | screenplay.needs(play, role_id))
+    # The new clips start from the pictures the old ones started from.
+    casting["keep_pictures"] = True
+    casting["video"] = os.environ.get("PIXEL_VIDEO_TIER") or casting.get("video") or "economy"
+    cache = PIPELINE / ".cache" / "traced" / char_id
+    todo = [job["file"] for job in make_character.wanted_clips(casting)
+            if not (cache / job["file"]).is_file() and not (job.get("picture") and (cache / job["picture"]).is_file())]
+    if not todo:
+        note_needs(char_id, casting["needs"])
+        return None
+    print(f"pixel cast: {char_id} is filmed doing {len(todo)} more: {', '.join(todo)}", flush=True)
+    fal_key()
+    path.write_text(json.dumps(casting, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    result = make_character.make(path)
+    note_needs(char_id, casting["needs"])
+    return {**_told(casting, result), "added": sorted(todo)}
 
 
 def car_for(entry: dict) -> None:
@@ -333,7 +453,11 @@ def spent() -> float:
 
 
 def ensure(doc: dict, work: Path) -> dict:
-    """Fetch or make every cast character the library lacks. Returns the report."""
+    """Fetch or make every cast character the library lacks, and have a character that was made
+    for an earlier film filmed doing what this one adds. Returns the report."""
+    sys.path.insert(0, str(PIXEL))
+    import screenplay
+
     play = doc.get("screenplay") if isinstance(doc.get("screenplay"), dict) else {}
     report: dict = {"fetched": [], "made": [], "cost_usd": 0.0}
     store = Store()
@@ -342,39 +466,53 @@ def ensure(doc: dict, work: Path) -> dict:
         char_id = str(entry.get("char") or "")
         if not char_id:
             raise SystemExit(f"cast {role_id!r} names no character")
-        if not (LIBRARY / "characters" / char_id / "character.json").is_file():
-            package = work / f"{char_id}.library.zip"
-            if store.usable and store.get(str(entry.get("library_key") or library_key(char_id)), package):
+        described = isinstance(entry.get("casting"), dict)
+        # A character a render made lives in the store and can be given more actions; one of the
+        # checkout's own library is complete as it is.
+        stored = described or bool(entry.get("library_key"))
+        wanted = screenplay.needs(play, role_id) if stored else set()
+        key = str(entry.get("library_key") or library_key(char_id))
+        package = work / f"{char_id}.library.zip"
+        sheet = LIBRARY / "characters" / char_id / "character.json"
+        again = False       # another render was working on it: what it stored replaces what is here
+        while True:
+            if (again or not sheet.is_file()) and store.usable and store.get(key, package):
                 unpack_library(package)
                 register(char_id)
-                report["fetched"].append(char_id)
-                print(f"pixel cast: {char_id} fetched from the store", flush=True)
-            elif isinstance(entry.get("casting"), dict):
-                if store.usable and not claim(store, char_id):
-                    print(f"pixel cast: another render is making {char_id}; waiting for it", flush=True)
-                    if wait_for(store, library_key(char_id), package, char_id):
-                        unpack_library(package)
-                        register(char_id)
-                        report["fetched"].append(char_id)
-                        car_for(entry)
-                        continue
-                    if not claim(store, char_id):
-                        raise SystemExit(f"cast {role_id!r}: {char_id} is being made by another render and did not arrive")
-                print(f"pixel cast: making {char_id}", flush=True)
-                try:
-                    made = make(role_id, entry, play)
-                    car_for(entry)
-                    if store.usable:
-                        store.put(pack_library(char_id, package), made["library_key"])
-                        store.put(pack_source(char_id, work / f"{char_id}.source.zip"), made["source_key"])
-                finally:
-                    # Made or failed, the claim is done with: a failure leaves the way open to try again.
-                    if store.usable:
-                        store.delete(_claim_key(char_id))
-                report["made"].append(made)
-            else:
+                if char_id not in report["fetched"]:
+                    report["fetched"].append(char_id)
+                    print(f"pixel cast: {char_id} fetched from the store", flush=True)
+            have = sheet.is_file()
+            if not have and not described:
                 raise SystemExit(f"cast {role_id!r}: no character {char_id!r} in the library or the store, "
                                  f"and no casting to make one from")
+            if have and not (stored and lacks(char_id, wanted)):
+                break
+            token = claim(store, char_id) if store.usable else ""
+            if store.usable and not token:
+                print(f"pixel cast: another render is working on {char_id}; waiting for it", flush=True)
+                wait_out(store, char_id, None if have else (lambda: store.get(key, package)))
+                again = True
+                continue
+            release = keep_claim(store, char_id, token) if token else None
+            try:
+                if have:
+                    made = add_actions(role_id, entry, play, store, work)
+                else:
+                    print(f"pixel cast: making {char_id}", flush=True)
+                    made = make(role_id, entry, play)
+                car_for(entry)
+                if store.usable:
+                    store.put(pack_library(char_id, package), library_key(char_id))
+                    if made:
+                        store.put(pack_source(char_id, work / f"{char_id}.source.zip"), source_key(char_id))
+            finally:
+                # Done or failed, the claim is over: a failure leaves the way open to try again.
+                if release:
+                    release()
+            if made:
+                report["made"].append(made)
+            break
         car_for(entry)
     report["cost_usd"] = round(spent() - before, 2)
     return report

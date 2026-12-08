@@ -37,6 +37,16 @@ def bare_library(tmp_path, monkeypatch):
     return library, store
 
 
+@pytest.fixture()
+def workshop(tmp_path, monkeypatch):
+    """Where make_character keeps its work (castings, tracing notes, the clip cache), empty."""
+    pipeline = tmp_path / "pipeline"
+    for name in ("casting", "traced"):
+        (pipeline / name).mkdir(parents=True)
+    monkeypatch.setattr(pixel_cast, "PIPELINE", pipeline)
+    return pipeline
+
+
 def _manifest(cast: dict) -> dict:
     return {"renderer": "godot_pixel", "pixel_stage_version": 3, "screenplay": {**PLAY, "cast": cast}}
 
@@ -128,20 +138,40 @@ def test_two_renders_of_one_film_make_a_character_once(bare_library, tmp_path, m
     assert pixel_cast.claim(store, "apoc_scout_x1"), "the landscape render claims the new character"
     assert not pixel_cast.claim(store, "apoc_scout_x1"), "the portrait render finds it claimed"
 
-    # While the portrait render waits, the landscape render stores the package.
+    # While the portrait render waits, the landscape render stores the package and gives up its claim.
     polls = []
 
     def arrive(_seconds):
         polls.append(1)
         shutil.copytree(real, library / "characters" / "apoc_scout_x1")
+        pixel_cast.note_needs("apoc_scout_x1", [])
         store.put(pixel_cast.pack_library("apoc_scout_x1", tmp_path / "made.zip"), pixel_cast.library_key("apoc_scout_x1"))
         shutil.rmtree(library / "characters" / "apoc_scout_x1")
+        store.delete(pixel_cast._claim_key("apoc_scout_x1"))
 
     monkeypatch.setattr(pixel_cast.time, "sleep", arrive)
     monkeypatch.setattr(pixel_cast, "make", lambda *args: pytest.fail("the waiting render must not make it too"))
     cast = {"scout": {"char": "apoc_scout_x1", "name": "少年", "casting": {"appearance": "A thin boy."}}}
     report = pixel_cast.ensure(_manifest(cast), tmp_path / "work")
     assert report["fetched"] == ["apoc_scout_x1"] and report["made"] == [] and polls
+
+
+def test_a_long_making_keeps_its_claim_fresh(bare_library, monkeypatch):
+    monkeypatch.setattr(pixel_cast, "CLAIM_RENEW", 0.01)
+    store = pixel_cast.Store()
+    token = pixel_cast.claim(store, "apoc_scout_x1")
+    written = pixel_cast._claim_of(store, "apoc_scout_x1")["at"]
+    release = pixel_cast.keep_claim(store, "apoc_scout_x1", token)
+    latest = written
+    for _ in range(300):
+        held = pixel_cast._claim_of(store, "apoc_scout_x1")      # None while it is being rewritten
+        latest = max(latest, held["at"] if held else latest)
+        if latest > written:
+            break
+        pixel_cast.time.sleep(0.01)
+    release()
+    assert latest > written, "the claim is renewed while the work goes on"
+    assert pixel_cast._claim_of(store, "apoc_scout_x1") is None, "and withdrawn when it is over"
 
 
 def test_a_making_that_fails_gives_up_its_claim(bare_library, tmp_path, monkeypatch):
@@ -182,3 +212,78 @@ def test_the_callback_tells_the_panel_about_new_characters(tmp_path, monkeypatch
     failed = callback_body.body("failed", report)
     assert failed["status"] == "failed" and failed["pixel_characters"], "a character is reported even if the render failed"
     assert "pixel_characters" not in callback_body.body("succeeded", tmp_path / "none.json")
+
+
+def test_a_later_film_adds_only_the_actions_it_uses(bare_library, workshop, tmp_path, monkeypatch):
+    library, _ = bare_library
+    real = ROOT / "godot_pixel" / "library" / "characters" / "apoc_raider_v3"
+    store, char = pixel_cast.Store(), "apoc_scout_x1"
+    # The first film had the scout stand guard and shoot, nothing else: that is all he was filmed doing.
+    casting = {"char_id": char, "appearance": "A thin boy.", "gender": "m", "grade": "support", "unarmed": False,
+               "meta": {"name": "少年", "world": "apocalypse", "era": "post_apoc", "tags": []},
+               "loadouts": [{"prop": "assault_rifle", **pixel_cast.WEAPONS["assault_rifle"]}], "needs": []}
+    cache = workshop / ".cache" / "traced" / char
+    cache.mkdir(parents=True)
+    first = [job["file"] for job in make_character.wanted_clips(casting)]
+    for name in first + ["reference.png", "reference.assault_rifle.png"]:
+        (cache / name).write_bytes(b"x")
+    (workshop / "casting" / f"{char}.json").write_text(json.dumps(casting), encoding="utf-8")
+    shutil.copytree(real, library / "characters" / char)
+    pixel_cast.note_needs(char, [])
+    store.put(pixel_cast.pack_library(char, tmp_path / "lib.zip"), pixel_cast.library_key(char))
+    store.put(pixel_cast.pack_source(char, tmp_path / "src.zip"), pixel_cast.source_key(char))
+    # The next film runs on a fresh checkout: no character, no clips, no casting.
+    shutil.rmtree(library / "characters" / char)
+    shutil.rmtree(workshop / ".cache")
+    (workshop / "casting" / f"{char}.json").unlink()
+
+    filmed = []
+
+    def fake_make(casting_path):
+        again = json.loads(Path(casting_path).read_text(encoding="utf-8"))
+        assert again["keep_pictures"], "the new clips start from the pictures the old ones started from"
+        assert (cache / "reference.assault_rifle.png").is_file(), "and those pictures are back"
+        for job in make_character.wanted_clips(again):
+            if not (cache / job["file"]).is_file():
+                filmed.append(job["file"])
+                (cache / job["file"]).write_bytes(b"x")
+        return {"char_id": char, "clips_rejected": {}}
+
+    monkeypatch.setattr(make_character, "make", fake_make)
+    monkeypatch.setattr(pixel_cast, "fal_key", lambda: "key")
+    # In this film he is shot at: he has to run for cover and stay low.
+    cast = {"raider": {"char": char, "name": "少年", "weapon": "assault_rifle",
+                       "library_key": pixel_cast.library_key(char), "source_key": pixel_cast.source_key(char)}}
+    report = pixel_cast.ensure(_manifest(cast), tmp_path / "work")
+
+    assert filmed and not set(filmed) & set(first), "what he already has is not filmed again"
+    assert set(filmed) <= {"assault_rifle.run.mp4", "assault_rifle.kneel.mp4"}
+    assert report["fetched"] == [char] and report["made"][0]["added"] == sorted(filmed)
+    assert report["made"][0]["library_key"] == pixel_cast.library_key(char), "the panel is told what he can do now"
+
+    shutil.rmtree(library / "characters" / char)                     # and the film after that
+    filmed.clear()
+    after = pixel_cast.ensure(_manifest(cast), tmp_path / "work2")
+    assert after["fetched"] == [char] and after["made"] == [] and not filmed, "nothing is filmed twice"
+    assert not pixel_cast.lacks(char, screenplay.needs(PLAY, "raider"))
+
+
+def test_a_character_of_the_library_itself_is_left_as_it_is(bare_library, workshop, tmp_path, monkeypatch):
+    library, _ = bare_library
+    shutil.copytree(ROOT / "godot_pixel" / "library" / "characters" / "apoc_raider_v3", library / "characters" / "apoc_raider_v3")
+    monkeypatch.setattr(pixel_cast, "add_actions", lambda *args: pytest.fail("it has no source and needs none"))
+    report = pixel_cast.ensure(_manifest({"raider": {"char": "apoc_raider_v3", "weapon": "assault_rifle"}}), tmp_path / "work")
+    assert report == {"fetched": [], "made": [], "cost_usd": 0.0}
+
+
+def test_a_source_package_cannot_write_outside_the_workshop(workshop, tmp_path):
+    import zipfile
+    bad = tmp_path / "bad.zip"
+    with zipfile.ZipFile(bad, "w") as archive:
+        archive.writestr("clips/../../evil.txt", "x")
+    with pytest.raises(SystemExit, match="unexpected entry"):
+        pixel_cast.unpack_source(bad, "x")
+    with zipfile.ZipFile(bad, "w") as archive:
+        archive.writestr("casting/other.json", "x")
+    with pytest.raises(SystemExit, match="unexpected entry"):
+        pixel_cast.unpack_source(bad, "x")
