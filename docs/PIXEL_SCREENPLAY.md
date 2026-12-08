@@ -74,7 +74,7 @@ makes) or, for `say`, a `line`. `meanwhile` says what others do during the beat:
 | `arrive` | `who`, `at` (landmark, optional) | The role's car rolls in from the right and stops; the driver gets out. |
 | `leave` | `who` | The driver walks to the door, gets in, and the car pulls away. Two shots. |
 | `present` | `who`, `at`, `facing`, `armed`, `aiming` | The role is already standing there when the sequence opens. No screen time. |
-| `enter` | `who`, `from` (`left`/`right`), `toward` + `apart`, or `to`; `armed`, `aiming`, `pace` | The role walks in from the edge of the frame and stops. `toward` stops at gun range (or blade range) from that person. |
+| `enter` | `who`, `from` (`left`/`right`), `toward` + `apart`, or `to`; `armed`, `aiming`, `pace` | The role walks in from the edge of the frame and stops. `toward` stops where what he carries is used from: a gun at its kind's range (`weapons.json`), a blade a few paces off. `apart` overrides it and is rarely needed. |
 | `walk` | `who`, `to` or `by`, `then`, `pace`, `short` | Walk to a landmark, `car_door`, `cover` (behind the car), another role, a share of the street (`0.68`) or `by` so many pixels; then optionally an activity. |
 | `say` | `who`, `line`, `wide` | The role speaks. A tight two-shot when the listener is near. |
 | `hold` | `close`, `wide` | Nobody moves. With `mood: aftermath` weapons come down. |
@@ -92,8 +92,19 @@ width between 0 and 1.
 ## What the director decides
 
 - **Staging.** People stand where the place and the others put them: beside the car door, behind
-  the car's tail for cover, at gun range (170 px) or blade range (96 px) from an opponent, 35 px
-  apart when a blade lands. Positions carry over from shot to shot; nobody jumps.
+  the car's tail for cover, and at the distance their weapon is used from. Positions carry over
+  from shot to shot; nobody jumps.
+- **Weapons.** `godot_pixel/weapons.json` says how each kind of weapon is fought with: for a
+  gun the nearest, usual and furthest distance it is fired from (a rifle 220 px, a pistol 130,
+  a shotgun 90, a musket 200; a wide shot shows 320), how hard it kicks the picture and how far
+  it knocks back a man it hits or kills; for a blade its reach and how far it knocks. A prop is
+  given a kind by its name (`assault_rifle` is a rifle, `ming_saber` a sword) or names one in
+  its own `prop.json` under `weapon`. Someone who threatens with a gun stops at its usual
+  distance; someone further off than it carries walks up before he fires. A blade lands from
+  where the character's own sheet has its tip on the frame of the cut (`reach_px`, measured when
+  the sheet is traced), so a long lunge lands from further off than a short chop, and a cut
+  that is going to be blocked is thrown from a little further still, so the blades meet between
+  the two instead of the two men standing in each other.
 - **Timing.** An action lasts exactly as long as its animation in the character's sprite sheet.
   A shot lasts as long as its action and the line spoken over it. A map shot whose line runs past
   eight seconds becomes two pans.
@@ -117,8 +128,30 @@ width between 0 and 1.
   the shots that follow. `behead`, `sever` (the sword arm) and `cleave` (at the waist) cut the
   body apart where it stands: what is cut off flies clear and the rest falls as one piece. It
   needs no art of its own, so it works for every character.
-- **Duels.** A `duel` is cut into shots of about four seconds, alternately tight on the two and
-  wide, with the last blow in a shot of its own.
+- **Impact.** A blow that lands is felt, not only shown. On its frame every figure is held
+  still for a few frames (a real hold: the action carries on afterwards from where it stopped),
+  the camera is knocked the way the blow travels and settles, a burst is thrown from the point
+  of contact, the struck figure goes white and then red, and he is driven back across the
+  ground with dust at his heels. A blocked cut gets a short hold, steel-coloured sparks and a
+  flash of light, and still shoves the man who blocked it back. The blow that ends a fight gets
+  the longest hold, two or three frames of black-and-white impact frame with the camera brought
+  in on it, and throws the body off its feet before it falls. A gunshot kicks the camera back,
+  throws light over the street for a frame and draws the line of the bullet; an explosion does
+  all of it at once and throws whoever stood beside it. How hard each kind of blow lands is
+  the `IMPACT` table in `screenplay.py`.
+- **Duels.** A `duel` is shown whole, from far enough back to hold everywhere the two go, in
+  shots of about four seconds with the last blow in a shot of its own. The attacker lunges into
+  reach with after-images behind him instead of walking up; the exchanges are blocks, slips,
+  ripostes, flurries (a second cut on the heels of the first) and a bind.
+- **Music.** Every world has recorded cues in `library/music/<set>/` (calm, tension, battle,
+  chase, aftermath; made once by `asset_pipeline/make_music.py` from the descriptions in
+  `asset_pipeline/music/sets.json`). `godot_pixel/music.py` lays them under the whole film by
+  what each shot is: a fight plays the battle cue and keeps it through the close-ups and lines
+  between two bouts, the road plays the chase, what follows a fight plays the aftermath. Cues
+  cross-fade (a fight comes in at once), carry on from where they last stopped, and drop under
+  every spoken line. A screenplay may name a set (`"music": "ming"`), set its level
+  (`"music_level": 0.8`) or turn it off (`"music": "none"`); a world with no set of its own
+  gets the default one.
 - **Voices.** The narrator and every member of the cast who speaks get different voices, picked
   by the character's sex (`voice` in the cast names one outright). In the subtitles a spoken
   line carries the speaker's name and a warmer colour than the narration.

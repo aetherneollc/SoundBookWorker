@@ -168,6 +168,33 @@ def tension_hit(rng) -> np.ndarray:
     return thump + 0.5 * drone + air
 
 
+def hit_heavy(rng) -> np.ndarray:
+    """The blow that ends it: a dry crack, the thwack of the body taking it, and a drop underneath."""
+    seconds = 0.75
+    t = _t(seconds)
+    noise = rng.standard_normal(len(t))
+    crack = _highpass(noise, 2000.0) * np.exp(-t * 380.0)
+    thwack = _highpass(_lowpass(noise, 1800.0), 300.0) * np.exp(-t * 34.0) * 1.3
+    knock = _sweep(seconds, 230.0, 70.0) * np.exp(-t * 18.0)
+    sub = _sweep(seconds, 92.0, 38.0) * np.exp(-t * 6.5) * 1.2
+    return np.tanh(2.2 * (crack + thwack + knock + sub))
+
+
+def blade_flesh(rng) -> np.ndarray:
+    """A blade going through cloth and what is under it: a bright slice, then something wet and dull."""
+    seconds = 0.5
+    t = _t(seconds)
+    noise = rng.standard_normal(len(t))
+    slice_ = _highpass(noise, 3000.0) * np.clip(t / 0.02, 0.0, 1.0) * np.exp(-t * 45.0)
+    ring = (np.sin(2.0 * np.pi * 3200.0 * t) + 0.6 * np.sin(2.0 * np.pi * 4700.0 * t)) * np.exp(-t * 30.0) * 0.25
+    wet = np.zeros(len(t))
+    start = int(SR * 0.015)
+    tail = t[:len(t) - start]
+    wet[start:] = _lowpass(rng.standard_normal(len(tail)), 500.0) * np.exp(-tail * 25.0) * 3.0 \
+        + _sweep(seconds, 140.0, 60.0)[:len(tail)] * np.exp(-tail * 16.0)
+    return np.tanh(1.5 * (slice_ * 0.8 + ring + wet))
+
+
 SOUNDS = {
     "impact_boom.wav": (impact_boom, 0.92),
     "whoosh.wav": (whoosh, 0.8),
@@ -178,6 +205,8 @@ SOUNDS = {
     "blade_draw.wav": (blade_draw, 0.75),
     "rifle_click.wav": (rifle_click, 0.75),
     "tension_hit.wav": (tension_hit, 0.85),
+    "hit_heavy.wav": (hit_heavy, 0.95),
+    "blade_flesh.wav": (blade_flesh, 0.85),
 }
 
 

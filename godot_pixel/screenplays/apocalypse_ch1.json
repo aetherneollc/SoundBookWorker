@@ -43,11 +43,11 @@
     ]},
 
     {"type": "scene", "place": "apoc_ruined_street", "beats": [
-      {"do": "place", "thing": "barrel", "asset": "explosive_barrel", "at": 0.86},
+      {"do": "place", "thing": "barrel", "asset": "explosive_barrel", "at": 0.975},
       {"do": "arrive", "who": "hero", "text": "旧镇只剩下几只烧着的油桶。他把车横在街心，下了车。"},
       {"do": "walk", "who": "hero", "to": "cover", "then": "look", "text": "引擎声跟进了街口。那个人没有放弃。"},
       {"do": "closeup", "plate": "apoc_trigger_hand", "text": "他把步枪从肩上摘下来，重新顶上了火。"},
-      {"do": "enter", "who": "raider", "from": "right", "toward": "hero", "apart": 145, "armed": true, "meanwhile": {"hero": "draw"},
+      {"do": "enter", "who": "raider", "from": "right", "toward": "hero", "armed": true, "meanwhile": {"hero": "draw"},
        "text": "摩托的大灯灭了。那人拖着一条胳膊走进火光里，枪口却没有抖。"},
       {"do": "say", "who": "raider", "line": "车留下，油留下。你可以走着离开。"},
       {"do": "say", "who": "hero", "wide": true, "line": "你肩膀上的血，还没干呢。"},

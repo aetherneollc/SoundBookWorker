@@ -1,0 +1,45 @@
+{
+  "about": [
+    "How each kind of weapon is fought with. The director (screenplay.py) reads this; a screenplay never does.",
+    "Distances are scene pixels, feet to feet; a standing figure is 75 px tall and a wide shot shows 320 px.",
+    "A prop is matched to a kind by the first pattern its id contains (match). A prop may also name its kind,",
+    "or change any value, in its own prop.json under \"weapon\".",
+    "guns   range [nearest it is fired from on purpose, where its user stands to fire, furthest it is fired from]:",
+    "       someone who comes in to threaten with it stops at the middle value; someone further off than the",
+    "       last walks up to the middle value before he fires. burst: rounds in one pull of the trigger.",
+    "       gap: frames between the rounds of a burst. reload: frames before the next pull. kick: how hard the",
+    "       picture is knocked when it fires. knock: how far a hit drives a man back. throw: how far a kill does.",
+    "blades reach: feet to feet at which a blow lands, used when the character's sheet does not measure its own",
+    "       (reach_px). standoff: how much further apart two fighters stand between blows.",
+    "       knock, throw: as for guns."
+  ],
+  "kinds": {
+    "pistol":  {"type": "gun", "range": [40, 130, 190], "burst": 1, "gap": 0, "reload": 16, "kick": 2, "knock": 8,  "throw": 14, "sound": "gunshot_heavy.wav"},
+    "smg":     {"type": "gun", "range": [50, 150, 210], "burst": 4, "gap": 4, "reload": 22, "kick": 2, "knock": 8,  "throw": 14, "sound": "rifle_burst.wav"},
+    "shotgun": {"type": "gun", "range": [30, 90, 140],  "burst": 1, "gap": 0, "reload": 30, "kick": 5, "knock": 20, "throw": 36, "sound": "gunshot_heavy.wav"},
+    "rifle":   {"type": "gun", "range": [70, 220, 250], "burst": 1, "gap": 0, "reload": 20, "kick": 3, "knock": 10, "throw": 18, "sound": "gunshot_heavy.wav"},
+    "musket":  {"type": "gun", "range": [60, 200, 250], "burst": 1, "gap": 0, "reload": 480, "kick": 4, "knock": 14, "throw": 24, "sound": "gunshot_heavy.wav", "smoke": true},
+    "bow":     {"type": "gun", "range": [60, 180, 250], "burst": 1, "gap": 0, "reload": 30, "kick": 0, "knock": 6,  "throw": 12, "sound": "whoosh.wav", "silent": true},
+    "sniper":  {"type": "gun", "range": [120, 250, 250], "burst": 1, "gap": 0, "reload": 40, "kick": 5, "knock": 16, "throw": 30, "sound": "gunshot_heavy.wav"},
+    "fist":    {"type": "blade", "reach": 24, "standoff": 26, "knock": 8,  "throw": 18, "blunt": true},
+    "knife":   {"type": "blade", "reach": 28, "standoff": 30, "knock": 8,  "throw": 16},
+    "club":    {"type": "blade", "reach": 34, "standoff": 34, "knock": 16, "throw": 30, "blunt": true},
+    "sword":   {"type": "blade", "reach": 35, "standoff": 30, "knock": 14, "throw": 26},
+    "polearm": {"type": "blade", "reach": 58, "standoff": 40, "knock": 16, "throw": 30}
+  },
+  "match": [
+    ["sniper", "sniper"],
+    ["shotgun", "shotgun"],
+    ["smg|uzi|submachine|machine_pistol", "smg"],
+    ["pistol|revolver|handgun", "pistol"],
+    ["matchlock|musket|flintlock|arquebus|blunderbuss", "musket"],
+    ["crossbow|bow", "bow"],
+    ["rifle|carbine|gun", "rifle"],
+    ["spear|halberd|pike|lance|glaive|staff|trident", "polearm"],
+    ["knife|dagger|shiv", "knife"],
+    ["club|bat|hammer|mace|axe|pipe|wrench", "club"],
+    ["fist|unarmed|gauntlet", "fist"],
+    ["saber|sabre|sword|blade|katana|machete|dao|cutlass|rapier", "sword"]
+  ],
+  "fallback": "sword"
+}

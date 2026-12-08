@@ -58,8 +58,11 @@ VIDEO_TIERS = {
 DEFAULT_TIER = "economy"
 # Raised when the checks on a clip or the wording of the clips change. A clip looked over under
 # an older number is looked over again the next time its character is made or added to: one
-# that today's checks refuse is filmed again, once, with today's wording.
-CHECKS = 2
+# that today's checks refuse is filmed again, once, with today's wording. It is also how a
+# stored character gets sheets traced the way sheets are traced today: going over it again
+# builds them anew from the clips it already has (3: the cell fits what the sprite holds, and
+# the sheet measures how far its blade reaches).
+CHECKS = 3
 # Clips a character has whatever the story (a body that can stand, walk, fight with what it
 # carries, be hit and fall), and the engine actions the others give: with "needs" in the casting
 # an optional clip is filmed only when the story uses one of its actions.

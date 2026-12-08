@@ -104,18 +104,38 @@ def test_nobody_jumps_between_shots_in_the_same_place(apocalypse, ming):
 
 
 def test_one_shot_actions_run_exactly_as_long_as_their_animation(apocalypse, ming):
+    """An action may be cut into tracks end to end (the frames it is held on as a blow lands, a
+    block that is shoved back half-way through): what is played of it, the held frames apart,
+    is its whole animation. A cut may be broken off early when the next move follows at once,
+    but never before it has landed."""
     once = {"hit", "stagger", "draw_weapon", "slash", "parry", "dodge_back", "pickup_low", "kneel_down"}
     checked = 0
     for stage in (apocalypse, ming):
         sheets = {role: _character(entry["char_id"])["actions"] for role, entry in stage["cast"].items()}
         for shot in stage["shots"]:
             for actor in shot["actors"]:
-                for track in actor["tracks"]:
+                tracks = actor["tracks"]
+                for index, track in enumerate(tracks):
                     action = track["action"]
-                    if action in once and track["end_frame"] < shot["end_frame"]:
-                        spec = sheets[actor["id"]][action]
-                        assert track["end_frame"] - track["start_frame"] == round(spec["frames"] * FPS / spec["fps"])
-                        checked += 1
+                    if action not in once or (index and tracks[index - 1]["action"] == action):
+                        continue
+                    run = [track]
+                    while index + len(run) < len(tracks) and tracks[index + len(run)]["action"] == action:
+                        run.append(tracks[index + len(run)])
+                    if run[-1]["end_frame"] >= shot["end_frame"]:
+                        continue
+                    spec = sheets[actor["id"]][action]
+                    whole = round(spec["frames"] * FPS / spec["fps"])
+                    played = sum(part["end_frame"] - part["start_frame"] for part in run if part.get("rate", 1) != 0)
+                    if action == "slash":
+                        lands = round(spec["contact"] * FPS / spec["fps"])
+                        assert lands < played <= whole
+                    elif action in {"hit", "stagger"}:
+                        # In a combination the next cut lands while he is still reeling from the last.
+                        assert 0.4 * whole <= played <= whole
+                    else:
+                        assert played == whole
+                    checked += 1
     assert checked >= 12
 
 
@@ -148,8 +168,9 @@ def test_a_blade_lands_on_the_frame_the_other_answers(ming):
             slash = next(track for track in attacker["tracks"] if track["action"] == "slash"
                          and track["start_frame"] < spark["frame"] < track["end_frame"])
             assert slash["start_frame"] < spark["frame"] < slash["end_frame"]
+            arc = next(event for event in _effects(shot, "slash_arc") if 0 <= spark["frame"] - event["frame"] <= 3)
             gap = abs(_x_at(attacker, spark["frame"]) - _x_at(defender, spark["frame"]))
-            assert 24 <= gap <= 42, "they are within reach on the frame the blade lands"
+            assert abs(gap - arc["reach"]) <= 12, "the blade reaches the other man on the frame it lands, and no further"
     assert clashes >= 2
 
 
@@ -281,7 +302,8 @@ def test_a_duel_is_many_exchanges_not_one_blow(ming):
         for arc in _effects(shot, "slash_arc"):
             hero, foe = (next(actor for actor in shot["actors"] if actor["id"] == name) for name in ("hero", "foe"))
             gap = abs(_x_at(hero, arc["frame"]) - _x_at(foe, arc["frame"]))
-            assert 24 <= gap <= 42, "every cut is made within reach"
+            assert abs(gap - arc["reach"]) <= 12, "every cut is made from where the attacker's own blade reaches"
+            assert gap >= 40, "and the two do not stand in each other"
         assert shot["end_frame"] - shot["start_frame"] <= 200, "a fight is cut into shots, not played in one"
 
 
@@ -354,3 +376,85 @@ def test_a_hit_moves_a_man_even_when_his_flinch_is_drawn_on_the_spot():
     line.reel(-1)
     track = line.tracks[-1]
     assert track["action"] == "hit" and track["from"][0] - track["to"][0] >= 2, "the check on a hit is that it knocks him back"
+
+
+def test_a_blow_that_lands_holds_everyone_still(apocalypse, ming):
+    """Hit-stop is real: for its frames every figure in the shot shows one still frame of what it
+    was doing (a track at rate 0), unless it is in the middle of a stride or coming apart."""
+    stops = 0
+    for stage in (apocalypse, ming):
+        for shot in stage["shots"]:
+            for stop in _effects(shot, "hit_stop"):
+                stops += 1
+                held = range(stop["frame"] + 1, stop["frame"] + 1 + stop["frames"])
+                for actor in shot["actors"]:
+                    during = [track for track in actor["tracks"]
+                              if track["start_frame"] < held.stop and track["end_frame"] > held.start]
+                    assert all(track.get("rate") == 0 or track["action"] in {"walk", "run"} or track.get("gore")
+                               or track.get("hop") for track in during), f"{shot['id']}/{actor['id']} moves through a hold"
+                    assert all(track["from"] == track["to"] for track in during if track.get("rate") == 0)
+    assert stops >= 8
+
+
+def test_a_held_blow_carries_on_from_where_it_stopped():
+    class Fighter:
+        wounds: list = []
+
+        def has(self, action):
+            return True
+
+        def end_shift(self, action):
+            return 0
+
+        def length(self, action):
+            return 20
+
+        def act(self, action, holding):
+            return action
+
+    line = screenplay.Timeline(Fighter(), 100, 140, 1, None)
+    line.hold("aim", 10)._add("slash", 20, to_x=119)
+    line.hold("aim", 6)
+    line.freeze(17, 5)
+    spans = [(track["start_frame"], track["end_frame"], track["action"], track.get("rate", 1), track.get("anim_offset", 0))
+             for track in line.tracks]
+    assert spans == [(0, 10, "aim", 1, 0), (10, 18, "slash", 1, 0), (18, 23, "slash", 0, 7), (23, 35, "slash", 1, 8),
+                     (35, 41, "aim", 1, 0)]
+    assert line.tracks[2]["from"] == line.tracks[2]["to"] == line.tracks[1]["to"] == line.tracks[3]["from"]
+    assert line.tracks[3]["to"] == [119, 140] and line.cursor == 41
+
+
+def test_a_gun_is_fired_from_its_range_and_a_blade_from_its_reach(apocalypse, ming):
+    assert screenplay.arms_of("assault_rifle")["kind"] == "rifle"
+    assert screenplay.arms_of("matchlock_gun")["kind"] == "musket"
+    assert screenplay.arms_of("ming_saber")["kind"] == "sword" and not screenplay.Role.is_gun("ming_saber")
+    _, usual, far = screenplay.Role.range("assault_rifle")
+    shot = next(shot for shot in apocalypse["shots"] if _effects(shot, "muzzle_flash"))
+    flash = _effects(shot, "muzzle_flash")[0]["frame"]
+    hero, raider = (next(actor for actor in shot["actors"] if actor["id"] == name) for name in ("hero", "raider"))
+    gap = abs(_x_at(hero, flash) - _x_at(raider, flash))
+    assert abs(gap - usual) <= 6 and gap <= far, "the raider opens fire from where a rifle is fired from"
+    reaches = {arc["reach"] for shot in ming["shots"] for arc in _effects(shot, "slash_arc")}
+    assert len(reaches) >= 2 and min(reaches) >= 50, "each fighter cuts from where his own blade reaches"
+
+
+def test_the_blow_that_ends_a_fight_stops_the_picture(ming):
+    shot = next(shot for shot in ming["shots"] if _effects(shot, "impact_frame"))
+    struck = _effects(shot, "impact_frame")[0]["frame"]
+    assert any(event["frame"] == struck for event in _effects(shot, "impact_zoom")), "the camera comes in on it"
+    stop = next(event for event in _effects(shot, "hit_stop") if event["frame"] == struck)
+    shake = next(event for event in _effects(shot, "screen_shake") if event["frame"] == struck)
+    assert stop["frames"] >= 6 and shake["amp"] >= 6 and shake["frames"] > stop["frames"]
+    assert any(event["frame"] == struck for event in _effects(shot, "hit_flash"))
+
+
+def test_the_score_follows_the_film():
+    import music
+
+    shots = [(0, 240, "calm", "street"), (240, 300, "tension", "street"), (300, 420, "battle", "street"),
+             (420, 500, "tension", "street"), (500, 620, "battle", "street"), (620, 760, "calm", "street"),
+             (760, 1000, "chase", ""), (1000, 1200, "calm", "town")]
+    assert music.plan(shots) == [(0, 300, "calm"), (300, 620, "battle"), (620, 760, "aftermath"),
+                                 (760, 1000, "chase"), (1000, 1200, "calm")]
+    assert music.cue_of("fight", "fight") == "battle" and music.cue_of("drive", "road") == "chase"
+    assert music.cue_of("closeup", "closeup") == "tension" and music.cue_of("calm", "quiet") == "calm"

@@ -207,6 +207,14 @@ def _air_slash_issues(actors: list, shot: dict, *, melee_lo: int, melee_hi: int)
         for ev in events
         if ev.get("kind") == "slash_arc" and ev.get("frame") is not None
     ]
+    # A cut may say how far its blade reaches ("reach", feet to feet, from the attacker's own
+    # sprite sheet): a long blade lands from further off than a short one. It is checked against
+    # that distance; a cut that does not say is checked against the usual one.
+    reach_at = {
+        int(ev["frame"]): int(ev["reach"])
+        for ev in events
+        if ev.get("kind") == "slash_arc" and ev.get("frame") is not None and isinstance(ev.get("reach"), (int, float))
+    }
     muzzle_frames = [
         int(ev["frame"])
         for ev in events
@@ -236,7 +244,10 @@ def _air_slash_issues(actors: list, shot: dict, *, melee_lo: int, melee_hi: int)
         if measured is None:
             continue
         sep, left_id, right_id = measured
-        if melee_lo <= sep <= melee_hi:
+        low, high = melee_lo, melee_hi
+        if frame in reach_at:
+            low, high = reach_at[frame] - 12, reach_at[frame] + 8
+        if low <= sep <= high:
             continue
         reported.add(frame)
         issues.append({
@@ -244,7 +255,7 @@ def _air_slash_issues(actors: list, shot: dict, *, melee_lo: int, melee_hi: int)
             "frame": frame,
             "detail": (
                 f"隔空砍人 at frame {frame}: |{left_id} - {right_id}|={sep}px "
-                f"not in [{melee_lo}, {melee_hi}]"
+                f"not in [{low}, {high}]"
             ),
         })
     return issues

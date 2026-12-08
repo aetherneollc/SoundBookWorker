@@ -53,12 +53,22 @@ def verify_combat_stage(stage: dict, stage_dir: Path) -> dict:
         for actor in shot.get("actors", []):
             aid = actor["id"]
             cid = cast.get(aid, {}).get("char_id")
-            for tr in actor.get("tracks", []):
+            # One flinch may be several tracks end to end: the frames it is held on as the blow
+            # lands (hit-stop) and then the rest of it. The knockback is measured over all of them.
+            tracks = actor.get("tracks", [])
+            for index, tr in enumerate(tracks):
+                if tr["action"] != "hit" or (index and tracks[index - 1]["action"] == "hit"):
+                    continue
+                last = index
+                while last + 1 < len(tracks) and tracks[last + 1]["action"] == "hit":
+                    last += 1
+                hit_track_count += 1
+                dx = abs(int(tracks[last]["to"][0]) - int(tr["from"][0]))
+                if dx < 2:
+                    issues.append(f"{shot['id']}/{aid}: hit knockback {dx}px < 2px")
+            for tr in tracks:
                 if tr["action"] == "hit":
-                    hit_track_count += 1
-                    dx = abs(int(tr["to"][0]) - int(tr["from"][0]))
-                    if dx < 2:
-                        issues.append(f"{shot['id']}/{aid}: hit knockback {dx}px < 2px")
+                    continue
                 elif tr["action"] == "die":
                     die_track_count += 1
                     if cid:
