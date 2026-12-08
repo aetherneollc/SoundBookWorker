@@ -12,7 +12,8 @@ A cast entry names a character (`char`). When this checkout's library has no suc
   `casting`     A description of someone new. The character is made now with
                 godot_pixel/asset_pipeline/make_character.py, filming only the actions this
                 screenplay uses, then packed and uploaded to the store, so the next film that
-                casts it only downloads it.
+                casts it only downloads it. It also gets a close-up of its face,
+                closeups/<char_id>_eyes, which travels in the same package.
   more actions  A stored character was filmed doing only what the films so far had it do
                 (needs.json in its folder says what). When this screenplay has it do something
                 else, its source package comes back from the store, the clips it lacks are
@@ -220,13 +221,40 @@ def _zip(out: Path, files: list[tuple[Path, str]]) -> Path:
     return out
 
 
+def face_closeup(casting: dict) -> str | None:
+    """The close-up of a made character's face, <char_id>_eyes, drawn from its reference picture
+    (one image edit). A film can do without it, so a failure is told and passed over."""
+    char_id = casting["char_id"]
+    plate = f"{char_id}_eyes"
+    if (LIBRARY / "closeups" / plate / "closeup.json").is_file():
+        return plate
+    sys.path.insert(0, str(PIPELINE))
+    meta = casting.get("meta") or {}
+    try:
+        import gen_character_closeups
+
+        fal_key()
+        gen_character_closeups.build_plate(gen_character_closeups.face_spec(
+            char_id, title=f"{meta.get('name') or char_id}特写", era=str(meta.get("era") or ""),
+            world=str(meta.get("world") or ""), appearance=str(casting.get("appearance") or ""),
+            gender=str(casting.get("gender") or "m")), LIBRARY / "closeups")
+    except (Exception, SystemExit) as exc:
+        print(f"pixel cast: no face close-up for {char_id}: {exc}", flush=True)
+        return None
+    return plate
+
+
 def pack_library(char_id: str, out: Path) -> Path:
-    """What the player needs of a character: its folder, and any car built with it at the wheel."""
+    """What the player needs of a character: its folder, the close-up of its face, and any car
+    built with it at the wheel."""
     files = [(path, f"characters/{char_id}/{path.relative_to(LIBRARY / 'characters' / char_id).as_posix()}")
              for path in sorted((LIBRARY / "characters" / char_id).rglob("*")) if path.is_file()]
     for prop in sorted((LIBRARY / "props").glob(f"*__{char_id}")):
         files += [(path, f"props/{prop.name}/{path.relative_to(prop).as_posix()}")
                   for path in sorted(prop.rglob("*")) if path.is_file()]
+    face = LIBRARY / "closeups" / f"{char_id}_eyes"
+    files += [(path, f"closeups/{face.name}/{path.relative_to(face).as_posix()}")
+              for path in sorted(face.rglob("*")) if path.is_file()]
     return _zip(out, files)
 
 
@@ -250,7 +278,8 @@ def unpack_library(archive: Path) -> list[str]:
     with zipfile.ZipFile(archive) as bundle:
         for name in bundle.namelist():
             parts = Path(name).parts
-            if len(parts) < 3 or parts[0] not in {"characters", "props"} or ".." in parts or Path(name).is_absolute():
+            if (len(parts) < 3 or parts[0] not in {"characters", "props", "closeups"} or ".." in parts
+                    or Path(name).is_absolute()):
                 raise SystemExit(f"{archive.name}: unexpected entry {name!r}")
             target = LIBRARY.joinpath(*parts)
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -279,9 +308,19 @@ def unpack_source(archive: Path, char_id: str) -> None:
             target.write_bytes(bundle.read(name))
 
 
+def _checks() -> int:
+    """The number of the checks a clip is looked over with today (make_character.CHECKS)."""
+    sys.path.insert(0, str(PIPELINE))
+    import make_character
+
+    return int(make_character.CHECKS)
+
+
 def note_needs(char_id: str, needs: list[str] | None) -> None:
-    """Write down what the character has been filmed for; None when it was filmed doing everything."""
+    """Write down what the character has been filmed for (None: for everything) and under which
+    checks its clips were looked over."""
     body = {"all": True} if needs is None else {"needs": sorted(needs)}
+    body["checks"] = _checks()
     (LIBRARY / "characters" / char_id / NEEDS_FILE).write_text(json.dumps(body, indent=1) + "\n", encoding="utf-8")
 
 
@@ -292,6 +331,8 @@ def lacks(char_id: str, wanted: set[str]) -> bool:
     if not note.is_file():
         return True
     filmed = json.loads(note.read_text(encoding="utf-8"))
+    if int(filmed.get("checks", 1)) < _checks():
+        return True         # its clips are due to be looked over again
     return not filmed.get("all") and not wanted <= set(filmed.get("needs") or [])
 
 
@@ -376,6 +417,7 @@ def _told(casting: dict, result: dict) -> dict:
             "weapons": [loadout["prop"] for loadout in casting.get("loadouts", [])],
             "actions": sorted(document.get("actions") or {}), "appearance": casting.get("appearance", ""),
             "clips_rejected": sorted(result.get("clips_rejected") or {}),
+            "closeups": [plate.name for plate in sorted((LIBRARY / "closeups").glob(f"{char_id}_eyes"))],
             "library_key": library_key(char_id), "source_key": source_key(char_id)}
 
 
@@ -390,6 +432,7 @@ def make(role_id: str, entry: dict, play: dict) -> dict:
     path.write_text(json.dumps(casting, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     result = make_character.make(path)
     note_needs(casting["char_id"], casting["needs"])
+    face_closeup(casting)
     return _told(casting, result)
 
 
@@ -412,20 +455,25 @@ def add_actions(role_id: str, entry: dict, play: dict, store: Store, work: Path)
         print(f"pixel cast: {char_id} has no source package; it keeps the actions it has", flush=True)
         return None
     casting = json.loads(path.read_text(encoding="utf-8"))
-    if casting.get("needs") is None:
-        note_needs(char_id, None)
-        return None
-    casting["needs"] = sorted(set(casting["needs"]) | screenplay.needs(play, role_id))
+    face_closeup(casting)       # one made before faces were drawn gets its face now
+    note = LIBRARY / "characters" / char_id / NEEDS_FILE
+    looked = int(json.loads(note.read_text(encoding="utf-8")).get("checks", 1)) if note.is_file() else 1
+    whole = casting.get("needs") is None        # filmed doing everything its kit has
+    if not whole:
+        casting["needs"] = sorted(set(casting["needs"]) | screenplay.needs(play, role_id))
     # The new clips start from the pictures the old ones started from.
     casting["keep_pictures"] = True
     casting["video"] = os.environ.get("PIXEL_VIDEO_TIER") or casting.get("video") or "economy"
     cache = PIPELINE / ".cache" / "traced" / char_id
     todo = [job["file"] for job in make_character.wanted_clips(casting)
             if not (cache / job["file"]).is_file() and not (job.get("picture") and (cache / job["picture"]).is_file())]
-    if not todo:
+    if not todo and looked >= _checks():
         note_needs(char_id, casting["needs"])
         return None
-    print(f"pixel cast: {char_id} is filmed doing {len(todo)} more: {', '.join(todo)}", flush=True)
+    # Something new to film, or clips that were looked over under older checks: make_character
+    # looks those over again and films again what no longer passes.
+    print(f"pixel cast: {char_id} is gone over again" + (f", and filmed doing {len(todo)} more: {', '.join(todo)}" if todo else ""),
+          flush=True)
     fal_key()
     path.write_text(json.dumps(casting, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     result = make_character.make(path)

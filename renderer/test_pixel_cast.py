@@ -32,6 +32,7 @@ def bare_library(tmp_path, monkeypatch):
     monkeypatch.setattr(pixel_cast, "LIBRARY", library)
     monkeypatch.setattr(pixel_cast, "register", lambda char_id: None)
     monkeypatch.setattr(pixel_cast, "car_for", lambda entry: None)
+    monkeypatch.setattr(pixel_cast, "face_closeup", lambda casting: None)
     monkeypatch.setenv("PIXEL_LIBRARY_STORE", str(store))
     monkeypatch.setattr(pixel_cast, "CLAIM_SETTLE", 0.0)
     return library, store
@@ -71,8 +72,14 @@ def test_only_the_clips_the_story_uses_are_filmed():
 
 
 def test_a_first_take_is_cheap_and_a_second_is_the_better_model():
-    cheap, better = make_character.takes_for("economy")
-    assert "hailuo-02-fast" in cheap["model"] and better["model"] == make_character.VIDEO_MODEL
+    cheap, again, better = make_character.takes_for("economy")
+    assert "hailuo-02-fast" in cheap["model"] and again["model"] == cheap["model"] and again["options"] != cheap["options"]
+    assert better["model"] == make_character.VIDEO_MODEL, "the dear model comes last"
+    jobs = {job["file"]: job["essential"] for job in make_character.wanted_clips(
+        {"char_id": "x", "appearance": "a man", "grade": "lead", "unarmed": True,
+         "loadouts": [{"prop": "ming_saber", "kind": "blade", "weapon": "a sabre"}]})}
+    assert jobs["ming_saber.walk.mp4"] and jobs["ming_saber.fall.mp4"] and jobs["look.mp4"], "what every film needs"
+    assert not jobs["talk.mp4"] and not jobs["ming_saber.dodge.mp4"], "what a film can do without gets two takes"
     first, again = make_character.takes_for("standard")
     assert first["model"] == again["model"] == make_character.VIDEO_MODEL
     assert first["options"]["negative_prompt"] and again["options"]["cfg_scale"] == 0.65, "a retake is not the cached take"
@@ -287,3 +294,57 @@ def test_a_source_package_cannot_write_outside_the_workshop(workshop, tmp_path):
         archive.writestr("casting/other.json", "x")
     with pytest.raises(SystemExit, match="unexpected entry"):
         pixel_cast.unpack_source(bad, "x")
+
+
+def test_the_face_of_a_made_character_travels_with_it(bare_library, tmp_path):
+    library, _ = bare_library
+    shutil.copytree(ROOT / "godot_pixel" / "library" / "characters" / "apoc_raider_v3", library / "characters" / "apoc_scout_x1")
+    shutil.copytree(ROOT / "godot_pixel" / "library" / "closeups" / "apoc_trigger_hand", library / "closeups" / "apoc_scout_x1_eyes")
+    shutil.copytree(ROOT / "godot_pixel" / "library" / "closeups" / "apoc_trigger_hand", library / "closeups" / "apoc_scout_x1b_eyes")
+    package = pixel_cast.pack_library("apoc_scout_x1", tmp_path / "out.zip")
+    shutil.rmtree(library / "closeups")
+    assert "closeups/apoc_scout_x1_eyes" in pixel_cast.unpack_library(package)
+    assert (library / "closeups" / "apoc_scout_x1_eyes" / "sheet.png").is_file()
+    assert not (library / "closeups" / "apoc_scout_x1b_eyes").exists(), "someone else's face stays behind"
+
+
+def test_a_failed_render_tells_the_panel_why(tmp_path, monkeypatch):
+    monkeypatch.setenv("JOB_ID", "job-1")
+    log = tmp_path / "pixel_error.log"
+    log.write_text("Traceback (most recent call last):\n  File \"x.py\", line 1\n\n"
+                   "screenplay.ScreenplayError: cast 'role2': the character has no walk\n", encoding="utf-8")
+    failed = callback_body.body("failed", tmp_path / "none.json", log)
+    assert failed["error"].startswith("pixel render failed: ") and failed["error"].endswith("the character has no walk")
+    assert callback_body.body("failed", tmp_path / "none.json", tmp_path / "no.log")["error"].startswith("workflow failed")
+    assert "error" not in callback_body.body("succeeded", tmp_path / "none.json", log)
+
+
+def test_a_character_checked_under_older_checks_is_gone_over_again(bare_library, workshop, tmp_path, monkeypatch):
+    library, _ = bare_library
+    store, char = pixel_cast.Store(), "apoc_scout_x1"
+    casting = {"char_id": char, "appearance": "A thin boy.", "gender": "m", "grade": "support", "unarmed": False,
+               "meta": {"name": "少年", "world": "apocalypse", "era": "post_apoc", "tags": []},
+               "loadouts": [{"prop": "assault_rifle", **pixel_cast.WEAPONS["assault_rifle"]}],
+               "needs": sorted(screenplay.needs(PLAY, "raider"))}
+    cache = workshop / ".cache" / "traced" / char
+    cache.mkdir(parents=True)
+    for job in make_character.wanted_clips(casting):
+        (cache / job["file"]).write_bytes(b"x")
+    (workshop / "casting" / f"{char}.json").write_text(json.dumps(casting), encoding="utf-8")
+    shutil.copytree(ROOT / "godot_pixel" / "library" / "characters" / "apoc_raider_v3", library / "characters" / char)
+    # Everything this film needs was filmed, but the clips were looked over with the checks of an earlier day.
+    (library / "characters" / char / pixel_cast.NEEDS_FILE).write_text(
+        json.dumps({"needs": casting["needs"], "checks": make_character.CHECKS - 1}), encoding="utf-8")
+    store.put(pixel_cast.pack_library(char, tmp_path / "lib.zip"), pixel_cast.library_key(char))
+    store.put(pixel_cast.pack_source(char, tmp_path / "src.zip"), pixel_cast.source_key(char))
+    shutil.rmtree(library / "characters" / char)
+    made = []
+    monkeypatch.setattr(make_character, "make", lambda path: made.append(Path(path).name) or {"clips_rejected": {}})
+    monkeypatch.setattr(pixel_cast, "fal_key", lambda: "key")
+    cast = {"raider": {"char": char, "name": "少年", "weapon": "assault_rifle", "library_key": pixel_cast.library_key(char)}}
+
+    report = pixel_cast.ensure(_manifest(cast), tmp_path / "work")
+    assert made == [f"{char}.json"] and report["made"][0]["added"] == [], "its clips are looked over again; nothing new is asked for"
+    shutil.rmtree(library / "characters" / char)
+    pixel_cast.ensure(_manifest(cast), tmp_path / "work2")
+    assert made == [f"{char}.json"], "once"

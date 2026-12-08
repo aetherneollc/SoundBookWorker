@@ -318,66 +318,110 @@ def _animate_3_frames(base_rgba: np.ndarray, pal: Palette, anim_kind: str) -> li
     return frames
 
 
+# Where the face of a made character is seen: the light and the weather of its world.
+FACE_SETTINGS = {
+    "ming": ("lantern_rain", "Night rain; warm orange lantern light from the left on {his} face, a cold dark wet "
+                             "city wall behind."),
+    "apocalypse": ("dust_dusk", "Warm orange dusk light from the side on {his} face, drifting dust, an "
+                                "out-of-focus desert at sunset behind."),
+}
+FACE_SETTING = ("dust_dusk", "Soft warm light from the left on {his} face, a dark out-of-focus background.")
+
+
+def face_spec(char_id: str, *, title: str, era: str, world: str, appearance: str, gender: str = "m") -> dict:
+    """The close-up of a traced character's face, <char_id>_eyes. It is drawn from the character's
+    own reference picture, so the face in the close-up is the face of the sprite."""
+    his = "her" if str(gender).lower().startswith("f") else "his"
+    anim, setting = FACE_SETTINGS.get(world, FACE_SETTING)
+    return {
+        "closeup_id": f"{char_id}_eyes", "char_id": char_id, "era": era, "world": world, "title": title,
+        "provider": "fal", "from_character": char_id, "size": (1344, 768),
+        "seed": 9000 + int(hashlib.sha256(char_id.encode("utf-8")).hexdigest()[:6], 16) % 900,
+        "anim": anim,
+        "prompt": (
+            "Detailed 16-bit pixel art cutscene close-up for a 2D game, wide 16:9 frame, hard-edged pixel clusters, "
+            "dark outlines, rich shading. Extreme close-up of this exact character's face and shoulders in "
+            f"three-quarter view, the same face, hair, headwear and clothes as in the picture: {appearance.strip()} "
+            f"{his.capitalize()} eyes are narrowed and fixed on something ahead. {setting.format(his=his)} "
+            "No text, no watermark."
+        ),
+        "negative": "",
+    }
+
+
+def build_plate(spec: dict, into: Path | None = None) -> tuple[dict, np.ndarray]:
+    """Build one plate in library/closeups (or `into`). Returns its check figures and its first frame."""
+    cid = spec["closeup_id"]
+    # Every plate is a generated picture reduced to pixel clusters; none is drawn in code.
+    raw = _ensure_raw(spec)
+    base, pal = _stylize_to_plate(raw, cid)
+    frames = _animate_3_frames(base, pal, spec["anim"])
+    strip = np.concatenate(frames, axis=1)  # 960x180
+
+    folder = (into or CLOSEUPS_DIR) / cid
+    folder.mkdir(parents=True, exist_ok=True)
+    sheet_path = folder / "sheet.png"
+    Image.fromarray(strip, "RGBA").save(sheet_path)
+    if cid == "ming_saber_grip":
+        from gen_cinematic_characters import render_native_saber_grip
+        render_native_saber_grip(folder / "sheet_hi.png")
+
+    meta = {
+        "schema_version": 1,
+        "closeup_id": cid,
+        "char_id": spec["char_id"],
+        "title": spec["title"],
+        "era": spec["era"],
+        "world": spec["world"],
+        "style_tier": "production_v2",
+        "size": [W, H],
+        "frames": N_FRAMES,
+        "fps": 4,
+        "loop": True,
+        "file": "sheet.png",
+    }
+    (folder / "closeup.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if spec.get("model"):
+        model = spec["model"]
+    elif spec.get("provider") == "fal":
+        from providers import fal_client
+        model = fal_client.EDIT_MODEL if spec.get("from_character") else fal_client.T2I_MODEL
+    else:
+        model = "Kwai-Kolors/Kolors"
+    source = {
+        "origin": "generated",
+        "provider": spec.get("provider", "siliconflow"),
+        "model": model,
+        "prompt": spec["prompt"],
+        "seed": spec["seed"],
+        "cost_usd": 0.0,
+        "license": "generated_internal",
+        "author": "soundbook_pipeline",
+        "source_url": "godot_pixel/asset_pipeline/gen_character_closeups.py",
+        "input_hash": hashlib.sha256(sheet_path.read_bytes()).hexdigest(),
+        "created_at": "2026-12-07T00:00:00Z",
+    }
+    (folder / "source.json").write_text(json.dumps(source, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    n_colors = len(np.unique(strip[..., :3].reshape(-1, 3), axis=0))
+    return {
+        "closeup_id": cid,
+        "sheet_size": [int(strip.shape[1]), int(strip.shape[0])],
+        "colors": int(n_colors),
+        "alpha_all_255": bool((strip[..., 3] == 255).all()),
+    }, frames[0]
+
+
 def build_all(only: set[str] | None = None) -> list[dict]:
     """Rebuild the close-up plates; `only` limits it to those ids."""
     results = []
     preview_tiles: list[tuple[str, np.ndarray]] = []
     for spec in CLOSEUP_SPECS:
-        cid = spec["closeup_id"]
-        if only and cid not in only:
+        if only and spec["closeup_id"] not in only:
             continue
-        # Every plate is a generated picture reduced to pixel clusters; none is drawn in code.
-        raw = _ensure_raw(spec)
-        base, pal = _stylize_to_plate(raw, cid)
-        frames = _animate_3_frames(base, pal, spec["anim"])
-        strip = np.concatenate(frames, axis=1)  # 960x180
-
-        folder = CLOSEUPS_DIR / cid
-        folder.mkdir(parents=True, exist_ok=True)
-        sheet_path = folder / "sheet.png"
-        Image.fromarray(strip, "RGBA").save(sheet_path)
-        if cid == "ming_saber_grip":
-            from gen_cinematic_characters import render_native_saber_grip
-            render_native_saber_grip(folder / "sheet_hi.png")
-
-        meta = {
-            "schema_version": 1,
-            "closeup_id": cid,
-            "char_id": spec["char_id"],
-            "title": spec["title"],
-            "era": spec["era"],
-            "world": spec["world"],
-            "style_tier": "production_v2",
-            "size": [W, H],
-            "frames": N_FRAMES,
-            "fps": 4,
-            "loop": True,
-            "file": "sheet.png",
-        }
-        (folder / "closeup.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        source = {
-            "origin": "generated",
-            "provider": spec.get("provider", "siliconflow"),
-            "model": spec.get("model", "Kwai-Kolors/Kolors"),
-            "prompt": spec["prompt"],
-            "seed": spec["seed"],
-            "cost_usd": 0.0,
-            "license": "generated_internal",
-            "author": "soundbook_pipeline",
-            "source_url": "godot_pixel/asset_pipeline/gen_character_closeups.py",
-            "input_hash": hashlib.sha256(sheet_path.read_bytes()).hexdigest(),
-            "created_at": "2026-12-07T00:00:00Z",
-        }
-        (folder / "source.json").write_text(json.dumps(source, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
-        n_colors = len(np.unique(strip[..., :3].reshape(-1, 3), axis=0))
-        results.append({
-            "closeup_id": cid,
-            "sheet_size": [int(strip.shape[1]), int(strip.shape[0])],
-            "colors": int(n_colors),
-            "alpha_all_255": bool((strip[..., 3] == 255).all()),
-        })
-        preview_tiles.append((cid, frames[0]))
+        result, first = build_plate(spec)
+        results.append(result)
+        preview_tiles.append((spec["closeup_id"], first))
 
     # 2x contact sheet (2 columns x 3 rows)
     scale = 2

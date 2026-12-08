@@ -126,6 +126,12 @@ width between 0 and 1.
   something up puts the weapon away first; someone pointing a gun does not lower it to gesture.
 - **Sound.** Every landed frame has its sound, and the heavy ones (a hit, a kill, a blast) get a
   low boom under them (`asset_pipeline/gen_impact_sfx.py`).
+- **What a sheet lacks.** A character made by the render workflow may have come out without an
+  action (its clip failed the checks every time). The film is made all the same: with no run he
+  hurries his walk; with no walk he takes his run slowly, and with neither he is moved across
+  as he stands; with no fall drawn, a kill freezes the pose he is in and lays the body over in
+  one piece, the way a body that is cut apart falls; a close-up of a cast member's face that
+  was never drawn (`<char>_eyes`) becomes a tight shot of the people, with the same words.
 
 A screenplay that asks for something the place does not have (an unknown landmark, a person who
 has not entered, a weapon the role does not carry) is refused with a message that names it.
@@ -145,9 +151,18 @@ python asset_pipeline/make_character.py asset_pipeline/casting/<char_id>.json --
 The casting file describes the person in words (`appearance`), the weapons carried (`loadouts`:
 `prop`, `kind` rifle or blade, `weapon` in words) and whether they are a `lead` or `support`.
 The script draws a side-view reference, edits it once per weapon, films each action of the kit
-(5 s each, on a wide flat stage), checks every clip and films a bad one once more, finds the
-frames of each action from the motion, and writes `library/characters/<char_id>/`. Costs are
-recorded in `asset_pipeline/ledger.json`; everything paid for is cached, so a second run is free.
+(on a wide flat stage), checks every clip and films a bad one again, finds the frames of each
+action from the motion, and writes `library/characters/<char_id>/`. Costs are recorded in
+`asset_pipeline/ledger.json`; everything paid for is cached, so a second run is free.
+
+The clips ask for the person alone. Asked for someone "struck by a blow", a video model paints
+the blow as well: the other man's blade, a spear, a burst of light, and all of it is traced into
+the sprite. So a hit, a parry and a fall are described as what the body does ("flinches as if
+something had hit his shoulder"), every standing clip says that nothing else is in the picture,
+and the checks refuse a clip in which something else turns up: light or colours that are not
+the actor's own over a tenth of his body in two frames, a silhouette that more than doubles,
+or anything reaching in from the side of the stage. Gunfire is the exception: it is wanted in
+the clip, to time the shot by, and the tracer takes it out.
 
 A character who drives needs the car built with them at the wheel:
 `python asset_pipeline/gen_wasteland_suv_side.py --driver <char_id>`.
@@ -155,7 +170,9 @@ A character who drives needs the car built with them at the wheel:
 What keeps the price down:
 
 - **`video`** in the casting (or `PIXEL_VIDEO_TIER`): `economy` (the default) films a first take
-  at 512p with the cheapest model and only a take that fails the checks again with `standard`.
+  at 512p with the cheapest model. A take that fails the checks is filmed again with the same
+  model steered differently, and only a clip the character cannot do without (standing, walking,
+  fighting with what it carries, being hit, falling) gets a third take with `standard`.
 - **`needs`** in the casting: the engine actions the story uses (`screenplay.needs(play, role)`
   lists them). Clips for anything else are not filmed. Without `needs` a `lead` gets every clip.
 
@@ -168,7 +185,7 @@ prepared, `renderer/pixel_cast.py` completes the cast:
 | --- | --- |
 | `char` that is in `library/characters/` | Nothing. |
 | `library_key`, or a package in the store under `pixel_library/characters/<char>/library.zip` | The package is downloaded and unpacked. If this screenplay has the character do something no film before did (`needs.json` in its folder lists what it was filmed for), `source.zip` (`source_key`) is downloaded too, only the clips it lacks are filmed from the same reference pictures, and both packages are stored again. |
-| `casting` (`appearance` in English, `gender`, `grade`) | The character is made now, with the weapons the entry lists and only the actions the screenplay uses, then packed and uploaded: `library.zip` (what the player needs) and `source.zip` (description, reference pictures, clips, so actions can be added later). |
+| `casting` (`appearance` in English, `gender`, `grade`) | The character is made now, with the weapons the entry lists and only the actions the screenplay uses, and a close-up of its face (`closeups/<char>_eyes`, one image edit of its reference picture), then packed and uploaded: `library.zip` (what the player needs) and `source.zip` (description, reference pictures, clips, so actions can be added later). |
 
 The store is the R2 bucket the workflow already uses; the panel copies it to Google Drive and puts
 objects back before a render that names them, so `pixel_library/` there is the one place made
@@ -184,3 +201,7 @@ lets the waiting render make the character itself.
 Making a character needs `FAL_KEY`. The workflow has none of its own: `pixel_cast.py` asks the
 panel for it (`/api/worker-keys`, authorised by the callback token) and masks it in the log. A job
 may spend at most `PIXEL_FAL_BUDGET_USD` (6 in the workflow).
+
+When a pixel step fails, the end of what it wrote to stderr goes back to the panel as the job's
+`error` (`renderer/callback_body.py`), so the reason is on the panel and not only in the
+workflow's log.
