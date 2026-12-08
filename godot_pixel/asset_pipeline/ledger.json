@@ -1963,6 +1963,110 @@
       "estimated_cost_usd": 0.011141,
       "input_hash": "5523614533015cf135698962bb7632eb74fadd4d01521947172a6c8c730e956c",
       "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-08T02:47:18Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "closeup-apoc_raider_v3_eyes",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.010322,
+      "input_hash": "302e849e73d8e2f7c87f691b65b6aa4dbefc46b4e35682c42d715cdc581bd906",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-08T02:47:26Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "closeup-qing_bannerman_v3_eyes",
+      "size": [
+        1344,
+        768
+      ],
+      "megapixels": 1.032192,
+      "estimated_cost_usd": 0.010322,
+      "input_hash": "d9bed4c82d748d1350d9005fb74ef64c3012f03ff41c043e232b722bfc9b47d6",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-08T03:04:43Z",
+      "model": "fal-ai/minimax/hailuo-02-fast/image-to-video",
+      "tag": "retake-test-ming_saber.hit",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.102,
+      "input_hash": "6f96b6b2a168ff66e0169e1e26df6a259cf66e4243ea22de150a49e9ca7ca4de",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-08T03:06:04Z",
+      "model": "fal-ai/minimax/hailuo-02-fast/image-to-video",
+      "tag": "retake-test-ming_saber.parry",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.102,
+      "input_hash": "a49bbf3294c27e1e8255c44b49f1e1b6cf741f4a0cb1edbb83ea18744eaceefd",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-08T03:07:34Z",
+      "model": "fal-ai/minimax/hailuo-02-fast/image-to-video",
+      "tag": "retake-test-ming_saber.fall",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.102,
+      "input_hash": "4812be414fc386dedcbe94130fdfb57cc50c2df6ab99414c4a80d21f197fa9ef",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-08T03:19:14Z",
+      "model": "fal-ai/minimax/hailuo-02-fast/image-to-video",
+      "tag": "character-ming_soldier_v3-ming_saber.hit",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.102,
+      "input_hash": "d8d71a721bf84b0d8f763611e11f46d53851ca8c4aacdc53aa4f47b9e71c6bbd",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-08T03:24:32Z",
+      "model": "fal-ai/minimax/hailuo-02-fast/image-to-video",
+      "tag": "character-qing_bannerman_v3-ming_saber.hit",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.102,
+      "input_hash": "f544dabed522becfedff8b2e6577235f330d91eb2aa69daef4bb3f275cbbc9ca",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-08T03:24:32Z",
+      "model": "fal-ai/minimax/hailuo-02-fast/image-to-video",
+      "tag": "character-qing_bannerman_v3-ming_saber.parry",
+      "size": [
+        0,
+        0
+      ],
+      "megapixels": 0.0,
+      "estimated_cost_usd": 0.102,
+      "input_hash": "d9d506761c21028f82c1fc2fcf6b556dccadb4665700755021ed927e9931dfb0",
+      "status": "COMPLETED"
     }
   ]
 }
