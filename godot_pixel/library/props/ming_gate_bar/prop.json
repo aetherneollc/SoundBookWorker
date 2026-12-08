@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "prop_id": "ming_gate_bar",
+  "title": "城门门闩",
+  "role": "prop",
+  "era": "ming_1644",
+  "world": "ming",
+  "style_tier": "production_v2",
+  "allowed_roles": [
+    "prop"
+  ],
+  "deprecated": false,
+  "tags": [
+    "明代",
+    "门闩",
+    "城门",
+    "城防"
+  ],
+  "cell": [
+    64,
+    46
+  ],
+  "foot": [
+    32,
+    45
+  ],
+  "shadow_w": 0,
+  "holdable": false,
+  "stands": "back",
+  "state_titles": {
+    "default": "横在门上（门已闩好）",
+    "fallen": "断在门前的地上",
+    "taken": "被人拿在手里"
+  },
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "fallen": {
+      "row": 1,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "taken": {
+      "row": 2,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

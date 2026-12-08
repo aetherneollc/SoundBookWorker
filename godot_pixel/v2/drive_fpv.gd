@@ -31,6 +31,10 @@ const MILE_GANTRY_M := 120.0
 const MILE_OVERPASS_M := 260.0
 const MILE_TUNNEL_M := 420.0
 
+# spec.lane_change = false: the vehicle keeps its lane, with no overtaking and no indicator.
+# Set once per paint() call; the lane helpers below are static and take only a frame number.
+static var _keeps_lane := false
+
 
 static func _rect(im: Image, x: int, y: int, w: int, h: int, color: Color) -> void:
 	var box := Rect2i(x, y, w, h).intersection(Rect2i(0, 0, im.get_width(), im.get_height()))
@@ -123,6 +127,8 @@ static func _lane_state(frame_index: int) -> Dictionary:
 	var lane_x := LANE_OUTER_M
 	var lane_steer := 0.0
 	var signal_dir := 0
+	if _keeps_lane:
+		return {"lane_x": lane_x, "veh_x_m": lane_x, "signal": 0, "steer": 0.0, "cyc": cyc}
 	if cyc >= 32.0 and cyc < 68.0:
 		signal_dir = -1
 	elif cyc >= 116.0 and cyc < 148.0:
@@ -735,9 +741,9 @@ static func _draw_milepost(im: Image, max_y: int, horizon: int, vp_x: float, cam
 	if y_ground <= horizon + 2 or y_ground >= max_y + 10:
 		return
 	var span := focal_px / d
+	# No clamp to the top of the frame: close up, what is overhead leaves through the top edge.
+	# Held at the edge, the sign of a gantry stayed hanging in the sky after its posts had gone.
 	var deck_y := y_ground - maxi(5, roundi(5.6 * span))
-	if deck_y < 1:
-		deck_y = 1
 	var x_l := roundi(_screen_x(vp_x, -11.2, cam_x_m, k, d, focal_px))
 	var x_r := roundi(_screen_x(vp_x, 11.2, cam_x_m, k, d, focal_px))
 	if x_r < x_l + 6:
@@ -746,7 +752,7 @@ static func _draw_milepost(im: Image, max_y: int, horizon: int, vp_x: float, cam
 	var stone := Color8(168, 118, 74, 255) if desert else Color8(64, 76, 90, 255)
 	var stone_hi := Color8(214, 168, 112, 255) if desert else Color8(148, 164, 176, 255)
 	var shade := Color8(96, 62, 40, 255) if desert else Color8(22, 28, 38, 255)
-	var sign := Color8(214, 168, 48, 255) if desert else Color8(36, 120, 78, 255)
+	var sign := Color8(64, 92, 80, 255) if desert else Color8(36, 120, 78, 255)
 	if kind == "tunnel":
 		var wall := maxi(3, thick + 1)
 		var mouth_h := maxi(8, y_ground - deck_y)
@@ -768,21 +774,33 @@ static func _draw_milepost(im: Image, max_y: int, horizon: int, vp_x: float, cam
 			var pier := roundi(_screen_x(vp_x, 0.0, cam_x_m, k, d, focal_px))
 			_rect(im, pier - 1, deck_y + slab, 3, maxi(2, y_ground - deck_y - slab), shade)
 		return
-	var post_w := maxi(2, thick)
-	_rect(im, x_l, deck_y, post_w, maxi(2, y_ground - deck_y), stone)
-	_rect(im, x_r - post_w, deck_y, post_w, maxi(2, y_ground - deck_y), stone)
-	var inset := 0
-	for step in range(3):
-		var extra := step * maxi(1, thick / 2)
-		var span_w := x_r - x_l - inset * 2
-		if span_w < 8:
-			break
-		_rect(im, x_l + inset, deck_y - extra, span_w, thick, stone)
-		inset += maxi(2, (x_r - x_l) / 10)
-	var sign_w := maxi(8, (x_r - x_l) / 4)
-	var sign_x := (x_l + x_r) / 2 - sign_w / 2
-	_rect(im, sign_x, deck_y + thick, sign_w, maxi(4, thick + 2), Color8(16, 18, 22, 255))
-	_rect(im, sign_x + 1, deck_y + thick + 1, maxi(1, sign_w - 2), maxi(2, thick), sign)
+	# A sign bridge: two posts, a beam across and a road sign on the beam over the driving lanes.
+	# Solid steel, much darker than the sky, in real proportions (posts half a metre, beam under a
+	# metre, sign 5 m by 1.6 m). Thin sky-coloured lines with a bright bar read as something on
+	# the screen, not as something standing by the road.
+	var steel := Color8(62, 48, 44, 255) if desert else Color8(38, 46, 58, 255)
+	var steel_hi := Color8(122, 92, 70, 255) if desert else Color8(110, 124, 138, 255)
+	var post_w := clampi(roundi(0.5 * span), 2, 16)
+	var beam_h := clampi(roundi(0.8 * span), 2, 22)
+	_rect(im, x_l, deck_y, post_w, maxi(2, y_ground - deck_y), steel)
+	_rect(im, x_r - post_w, deck_y, post_w, maxi(2, y_ground - deck_y), steel)
+	_rect(im, x_l, deck_y, x_r - x_l, beam_h, steel)
+	_rect(im, x_l, deck_y, x_r - x_l, 1, steel_hi)
+	if post_w >= 4:
+		_rect(im, x_l, deck_y, 1, maxi(2, y_ground - deck_y), steel_hi)
+		_rect(im, x_r - post_w, deck_y, 1, maxi(2, y_ground - deck_y), steel_hi)
+	var sign_w := maxi(6, roundi(5.0 * span))
+	var sign_h := maxi(3, roundi(1.6 * span))
+	var sign_x := (x_l + x_r) / 2 + (x_r - x_l) / 4 - sign_w / 2
+	var sign_y := deck_y + beam_h / 2 - sign_h / 2
+	_rect(im, sign_x - 1, sign_y - 1, sign_w + 2, sign_h + 2, steel)
+	_rect(im, sign_x, sign_y, sign_w, sign_h, sign)
+	if sign_h >= 6:
+		# Two lines of lettering, worn.
+		var ink := Color8(196, 190, 160, 255) if desert else Color8(214, 232, 220, 255)
+		var line_h := maxi(1, sign_h / 6)
+		_rect(im, sign_x + sign_w / 8, sign_y + sign_h / 4, sign_w * 5 / 8, line_h, ink)
+		_rect(im, sign_x + sign_w / 8, sign_y + sign_h * 5 / 8, sign_w * 3 / 8, line_h, ink)
 
 
 static func _paint_traffic(im: Image, max_y: int, horizon: int, vp_x: float, cam_x_m: float, focal_px: float, cam_h: float, k: float, s_ego: float, cyc: float, desert: bool, traffic_pack: Dictionary, spec: Dictionary) -> void:
@@ -1825,6 +1843,7 @@ static func paint(
 ) -> void:
 	if im == null:
 		return
+	_keeps_lane = not bool(spec.get("lane_change", true))
 	var portrait := aspect == "portrait"
 	var vx := 70 if portrait else 0
 	var vy := 0 if portrait else 120

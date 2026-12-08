@@ -29,6 +29,7 @@
     ]},
 
     {"type": "scene", "place": "ming_city_wall_rain", "beats": [
+      {"do": "place", "thing": "bar", "asset": "ming_gate_bar", "at": "city_gate", "state": "fallen"},
       {"do": "present", "who": "foe", "at": "city_gate", "armed": "matchlock_gun", "facing": "left"},
       {"do": "enter", "who": "hero", "from": "left", "toward": "foe", "apart": 96,
        "text": "门闩已经断在地上。门洞前，站着一个人。"},
@@ -49,7 +50,8 @@
       {"do": "duel", "who": "hero", "with": "foe", "rounds": 2, "result": "behead", "pass": true, "wide": true,
        "text": "他把剩下的力气，全压在了这一步上。"},
       {"do": "hold", "mood": "aftermath", "wide": true, "text": "旗甲倒在门洞前。雨把火绳浇灭了。"},
-      {"do": "pickup", "who": "hero", "mood": "aftermath", "text": "他把断了的门闩捡起来，重新横在了门后。"},
+      {"do": "pickup", "who": "hero", "thing": "bar", "state": "taken", "then": "use", "leaves": "default", "short": 14,
+       "mood": "aftermath", "text": "他把断了的门闩捡起来，重新横在了门后。"},
       {"do": "kneel", "who": "hero", "mood": "aftermath", "text": "他单膝跪在门后，把刀横在膝上。门外的马蹄声近了，又远了。"}
     ]},
     {"type": "vista", "map": "iso_ming_walled_city", "time": "night", "weather": ["rain"],

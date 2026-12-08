@@ -67,15 +67,49 @@
     },
     "driving": {
       "row": 6,
-      "frames": 6,
-      "fps": 24,
-      "loop": true
-    },
-    "driving_lights": {
-      "row": 7,
-      "frames": 6,
+      "frames": 24,
       "fps": 24,
       "loop": true,
+      "roll_px": 5.027,
+      "fast": {
+        "state": "driving_fast",
+        "from_px": 5.0
+      }
+    },
+    "driving_fast": {
+      "row": 7,
+      "frames": 24,
+      "fps": 24,
+      "loop": true,
+      "roll_px": 5.027
+    },
+    "driving_lights": {
+      "row": 8,
+      "frames": 24,
+      "fps": 24,
+      "loop": true,
+      "roll_px": 5.027,
+      "fast": {
+        "state": "driving_lights_fast",
+        "from_px": 5.0
+      },
+      "beam": {
+        "from": [
+          -93,
+          -48
+        ],
+        "dir": -1,
+        "reach": 150,
+        "alpha": 0.3,
+        "color": "#fff0c8"
+      }
+    },
+    "driving_lights_fast": {
+      "row": 9,
+      "frames": 24,
+      "fps": 24,
+      "loop": true,
+      "roll_px": 5.027,
       "beam": {
         "from": [
           -93,

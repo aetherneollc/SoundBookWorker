@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from time import perf_counter
+from time import perf_counter, sleep
 
 from render_night_stop import find_ffmpeg, find_godot
 
@@ -62,6 +62,8 @@ RENDERER_VERSION = "godot_pixel_v2_pts_cfr_3"
 # 24 fps fits 1/24000 exactly (1000 ticks). Movie timescale 1000 cannot.
 VIDEO_TIMESCALE = "24000"
 SHOT_CACHE_INDEX = "cache_index.json"
+NOT_DRAWN_MARK = "PIXEL-V2 NOT DRAWN"       # printed by the player for a frame its window could not draw
+NOT_DRAWN_TRIES = 3
 DEMO_CAPTION_KINDS = {"demo_note", "debug"}
 # Developer / demo telemetry that must never reach a production MP4 or SRT.
 TELEMETRY_MARKERS = (
@@ -1958,14 +1960,25 @@ def _encode_span(stage_file, work, aspect, start, count, godot, ffmpeg, video_fi
                "--fixed-fps", str(FPS)]
     if os.name == "nt":
         command += ["--rendering-driver", "opengl3_angle"]
-    rendered = subprocess.run(
-        [*command, "--quit-after", str(count), "--", aspect, stage_arg, str(start), output_mode],
-        check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-        encoding="utf-8", errors="replace",
-    )
-    print(rendered.stdout, end="")
-    if "SCRIPT ERROR" in rendered.stdout:
-        raise RuntimeError(f"Godot reported a script error in frames {start}–{start + count - 1}")
+    for attempt in range(1, NOT_DRAWN_TRIES + 1):
+        rendered = subprocess.run(
+            [*command, "--quit-after", str(count), "--", aspect, stage_arg, str(start), output_mode],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            encoding="utf-8", errors="replace",
+        )
+        print(rendered.stdout, end="")
+        if "SCRIPT ERROR" in rendered.stdout:
+            raise RuntimeError(f"Godot reported a script error in frames {start}–{start + count - 1}")
+        if NOT_DRAWN_MARK not in rendered.stdout:
+            break
+        # The window could not draw for some frames (it was minimised): the pictures saved for
+        # them repeat an earlier one. Throw the span away and render it again.
+        require(attempt < NOT_DRAWN_TRIES,
+                f"Godot's window could not draw frames {start}–{start + count - 1} in {NOT_DRAWN_TRIES} tries; "
+                "keep the render window open (not minimised) while a film renders")
+        for path in work.glob("frame[0-9]*.png"):
+            path.unlink()
+        sleep(1.0)
     frames = sorted(work.glob("frame[0-9]*.png"))
     require(len(frames) == count, f"Expected {count} frames starting at {start}, got {len(frames)}")
     filters = _segment_video_filter(work, video_filter, start, burn_captions)

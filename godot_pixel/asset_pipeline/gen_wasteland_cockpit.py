@@ -149,28 +149,50 @@ def build(review: Path | None = None) -> Path:
     cx, cy = float(-d_coef / 2.0), float(-e_coef / 2.0)
     radius = float(np.sqrt(max(1.0, cx * cx + cy * cy - f_coef)))
 
-    # Now that the wheel is located, keep only what can belong to the steering layer:
-    #  - the wheel disc, and below its centre the strip the forearms come up through;
-    #  - not the opening in the upper half of the wheel: the gauges seen through it are part of the
-    #    dashboard and must stay still when the wheel turns;
-    #  - the dark rim and hub even where the dashboard behind is just as dark and the pictures agree.
+    # Now that the wheel is located, the steering layer is built from what a steering wheel is,
+    # not from everything the two pictures disagree on (the edit that took the wheel out also
+    # redrew the gauges a little differently, and gauges must never turn with the wheel):
+    #  - the rim: the whole ring, with whatever grips it;
+    #  - the hub, and the dark spokes that join it to the rim below the opening;
+    #  - the hands: skin, with the outline around it, wherever it is, in or outside the ring;
+    #  - the sleeves: what differs between the pictures outside the ring, from the level of the
+    #    hands down, as long as it hangs together with a hand.
+    # Everything seen through the wheel (dials, column, dashboard) stays on the plate underneath.
+    moved = layer
     tone = full.astype(np.float32) / 255.0
     value = tone.max(-1)
     dark = (value < 0.42) & ((value - tone.min(-1)) < 0.16)
     yy, xx = np.mgrid[0:SIZE[1], 0:SIZE[0]]
     reach = np.hypot(xx - cx, yy - cy)
     upward = np.degrees(np.arctan2(xx - cx, cy - yy))          # 0 straight up, +-90 sideways
-    opening = (reach > radius * 0.42) & (reach < radius * 0.86) & (np.abs(upward) < 62)
-    arms = (yy > cy) & (np.abs(xx - cx) < radius * 1.7)
-    # A hand grips the rim from outside: the back of it and the wrist lie beyond the wheel's
-    # circle, level with its middle. Cut off at the circle, the hand ends in a straight edge.
-    beside = (reach < radius * 1.5) & (np.abs(yy - cy) < radius * 0.8)
-    layer &= (reach < radius * 1.06) | arms | beside
-    layer |= dark & (reach > radius * 0.86) & (reach < radius * 1.05)
-    layer |= dark & (reach < radius * 0.42)
-    layer &= ~opening
+    rim = (reach >= radius * 0.86) & (reach <= radius * 1.06)
+    hub = reach <= radius * 0.42
+    spokes = dark & (reach > radius * 0.42) & (reach < radius * 0.86) & (np.abs(upward) >= 62)
+    red, grn, blu = (full[..., index].astype(np.int32) for index in range(3))
+    skin = (red > 176) & (grn > 118) & (blu > 84) & (red - blu > 42) & (red - grn > 18) & (reach < radius * 1.7)
+    skin = components(skin, 12)
+    near_skin = np.asarray(Image.fromarray((skin * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(5))) > 127
+    hands = skin | (near_skin & moved)
+    outside = moved & (reach > radius * 1.06) & (yy > cy - radius * 0.45) & (np.abs(xx - cx) < radius * 2.0)
+    held = np.asarray(Image.fromarray(((outside | hands) * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3))) > 127
+    seen = components(held, 30)
+    # Keep the pieces of it that a hand is part of: flood from the hands through `seen`.
+    front = hands & seen
+    for _ in range(SIZE[0]):
+        grown = front.copy()
+        grown[1:] |= front[:-1]
+        grown[:-1] |= front[1:]
+        grown[:, 1:] |= front[:, :-1]
+        grown[:, :-1] |= front[:, 1:]
+        grown &= seen
+        if (grown == front).all():
+            break
+        front = grown
+    sleeves = front & (outside | hands)
+    layer = rim | hub | spokes | hands | sleeves
     shape = Image.fromarray((layer * 255).astype(np.uint8))
     shape = shape.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(3))
+    opening = (reach > radius * 0.42) & (reach < radius * 0.86) & (np.abs(upward) < 62) & ~hands
     layer = components((np.asarray(shape) > 127) & ~opening, 300)
 
     # One palette for the plate and every steering frame.
@@ -257,13 +279,15 @@ def build(review: Path | None = None) -> Path:
     }, indent=2) + "\n", encoding="utf-8")
     print(f"wheel centre {cx:.0f},{cy:.0f} radius {radius:.0f}; glass {glass_top}..{dash}, horizon {horizon}")
     if review:
-        board = Image.new("RGB", (SIZE[0], SIZE[1] * 2), (90, 140, 200))
-        board.paste(Image.fromarray(plate, "RGBA"), (0, 0), Image.fromarray(plate, "RGBA"))
-        both = Image.fromarray(plate, "RGBA").copy()
-        middle = sheet.crop((CELL[0] * 2, 0, CELL[0] * 3, CELL[1]))
-        both.alpha_composite(middle, (left, upper))
-        board.paste(both, (0, SIZE[1]), both)
-        board.resize((SIZE[0] * 3, SIZE[1] * 6), Image.NEAREST).save(review)
+        # The plate alone, then the wheel hard left, straight and hard right on it.
+        board = Image.new("RGB", (SIZE[0] * 2, SIZE[1] * 2), (90, 140, 200))
+        bare = Image.fromarray(plate, "RGBA")
+        board.paste(bare, (0, 0), bare)
+        for slot, index in enumerate((0, len(frames) // 2, len(frames) - 1), 1):
+            both = bare.copy()
+            both.alpha_composite(sheet.crop((CELL[0] * index, 0, CELL[0] * (index + 1), CELL[1])), (left, upper))
+            board.paste(both, (SIZE[0] * (slot % 2), SIZE[1] * (slot // 2)), both)
+        board.resize((SIZE[0] * 4, SIZE[1] * 4), Image.NEAREST).save(review)
     return OUT
 
 

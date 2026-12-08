@@ -106,8 +106,9 @@ def test_nobody_jumps_between_shots_in_the_same_place(apocalypse, ming):
 def test_one_shot_actions_run_exactly_as_long_as_their_animation(apocalypse, ming):
     """An action may be cut into tracks end to end (the frames it is held on as a blow lands, a
     block that is shoved back half-way through): what is played of it, the held frames apart,
-    is its whole animation. A cut may be broken off early when the next move follows at once,
-    but never before it has landed."""
+    is its whole animation. A cut or a block may be played in part (broken off early when the
+    next move follows at once; in a run of quick cuts only the frames around the one it lands
+    on), but always through the frame on which it lands."""
     once = {"hit", "stagger", "draw_weapon", "slash", "parry", "dodge_back", "pickup_low", "kneel_down"}
     checked = 0
     for stage in (apocalypse, ming):
@@ -127,9 +128,12 @@ def test_one_shot_actions_run_exactly_as_long_as_their_animation(apocalypse, min
                     spec = sheets[actor["id"]][action]
                     whole = round(spec["frames"] * FPS / spec["fps"])
                     played = sum(part["end_frame"] - part["start_frame"] for part in run if part.get("rate", 1) != 0)
-                    if action == "slash":
+                    if action in {"slash", "parry"} and "contact" in spec:
                         lands = round(spec["contact"] * FPS / spec["fps"])
-                        assert lands < played <= whole
+                        shown = [(part.get("anim_offset", 0), part.get("anim_offset", 0) + part["end_frame"] - part["start_frame"])
+                                 for part in run if part.get("rate", 1) != 0]
+                        assert all(0 <= first and last <= whole for first, last in shown), "only frames the sheet has"
+                        assert any(first <= lands < last for first, last in shown), "played through the frame it lands on"
                     elif action in {"hit", "stagger"}:
                         # In a combination the next cut lands while he is still reeling from the last.
                         assert 0.4 * whole <= played <= whole
@@ -166,8 +170,8 @@ def test_a_blade_lands_on_the_frame_the_other_answers(ming):
             assert parry["start_frame"] <= spark["frame"] < parry["end_frame"]
             attacker = next(actor for actor in shot["actors"] if actor["id"] != spark["target"])
             slash = next(track for track in attacker["tracks"] if track["action"] == "slash"
-                         and track["start_frame"] < spark["frame"] < track["end_frame"])
-            assert slash["start_frame"] < spark["frame"] < slash["end_frame"]
+                         and track["start_frame"] <= spark["frame"] < track["end_frame"])
+            assert slash["start_frame"] <= spark["frame"] < slash["end_frame"]
             arc = next(event for event in _effects(shot, "slash_arc") if 0 <= spark["frame"] - event["frame"] <= 3)
             gap = abs(_x_at(attacker, spark["frame"]) - _x_at(defender, spark["frame"]))
             assert abs(gap - arc["reach"]) <= 12, "the blade reaches the other man on the frame it lands, and no further"
@@ -463,3 +467,56 @@ def test_the_score_follows_the_film():
                                   (600, 980, "aftermath"), (980, 1300, "calm")]
     assert music.cue_of("fight", "fight") == "battle" and music.cue_of("drive", "road") == "chase"
     assert music.cue_of("closeup", "closeup") == "tension" and music.cue_of("calm", "quiet") == "calm"
+
+def test_a_duel_keeps_the_blades_meeting(ming):
+    """A duel is runs of quick cuts: over all the shots it is fought in, blade meets blade (or
+    flesh) more than once a second, and no run of cuts is fought on the spot."""
+    fights = [shot for shot in ming["shots"] if len(_effects(shot, "slash_arc")) >= 3]
+    assert fights
+    blows = sum(len(_effects(shot, "hit_stop")) for shot in fights)
+    seconds = sum(shot["end_frame"] - shot["start_frame"] for shot in fights) / FPS
+    assert blows / seconds >= 1.0
+    for shot in fights:
+        stops = sorted(event["frame"] for event in _effects(shot, "hit_stop"))
+        assert any(later - earlier <= 14 for earlier, later in zip(stops, stops[1:])), "cuts follow one another at once"
+        foe = next(actor for actor in shot["actors"] if actor["id"] == "foe")
+        xs = [track["from"][0] for track in foe["tracks"]] + [foe["tracks"][-1]["to"][0]]
+        assert max(xs) - min(xs) >= 12, "the fight moves along the street"
+
+
+def test_what_is_done_at_the_gate_is_done_at_the_gate(ming):
+    """The bar lies broken before the gate from the start; the man who bars the gate walks to
+    the gate, and the bar changes under his hands: taken up first, across the doors after."""
+    gate = next(mark["x"] for mark in json.loads(
+        (ROOT / "library" / "scenes" / "ming_city_wall_rain" / "scene.json").read_text(encoding="utf-8"))["landmarks"]
+        if mark["id"] == "city_gate")
+    seen = [shot for shot in ming["shots"] if any(prop["id"] == "bar" for prop in shot["props"])]
+    assert seen and next(prop for prop in seen[0]["props"] if prop["id"] == "bar")["state"] == "fallen"
+    assert all(next(prop for prop in shot["props"] if prop["id"] == "bar")["at"][0] == gate for shot in seen)
+    shot = next(shot for shot in seen if any(event.get("op") == "prop_state" and event.get("prop") == "bar" for event in shot["events"]))
+    changes = [(event["frame"], event["state"]) for event in shot["events"] if event.get("op") == "prop_state" and event.get("prop") == "bar"]
+    assert [state for _, state in changes] == ["taken", "default"]
+    hero = next(actor for actor in shot["actors"] if actor["id"] == "hero")
+    for frame, _ in changes:
+        assert abs(_x_at(hero, frame) - gate) <= 24, "he is at the gate when his hands are on the bar"
+    assert hero["tracks"][0]["from"][0] != hero["tracks"][-1]["to"][0], "and he walked there"
+    later = ming["shots"][ming["shots"].index(shot) + 1]
+    assert next(prop for prop in later["props"] if prop["id"] == "bar")["state"] == "default", "the gate stays barred"
+
+
+def test_the_pursuer_rides_one_machine(apocalypse):
+    bikes = {shot["scene_id"].split("_", 3)[-1] for shot in apocalypse["shots"]
+             if shot["scene_id"].startswith("drive_fpv_") and "moto" in shot["scene_id"]}
+    assert bikes == {"sport_moto"}
+
+
+def test_a_car_rolls_on_its_wheels():
+    """The side-view car's driving states are drawn by the distance rolled: one full turn of the
+    wheels in frames, the ground one frame covers, and a blurred set for when it is fast."""
+    states = json.loads((ROOT / "library" / "props" / "wasteland_suv_side" / "prop.json").read_text(encoding="utf-8"))["states"]
+    for name in ("driving", "driving_lights"):
+        state = states[name]
+        assert state["frames"] >= 16
+        turn = state["roll_px"] * state["frames"]
+        assert 100 <= turn <= 140, "a wheel 19 px in radius covers about 120 px in one turn"
+        assert states[state["fast"]["state"]]["frames"] == state["frames"]

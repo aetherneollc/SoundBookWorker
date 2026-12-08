@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import shutil
 from pathlib import Path
@@ -63,6 +64,7 @@ PORTRAIT_W = 180            # scene pixels the upright frame shows
 # over the whole picture. frame: frames of black-and-white impact frame, with the camera brought
 # in, for the blow that ends a fight.
 IMPACT = {
+    "tick": {"stop": 2, "amp": 2, "shake": 3, "burst": 11, "flash": None, "frame": 0},
     "clash": {"stop": 3, "amp": 3, "shake": 5, "burst": 15, "flash": (0.22, 2), "frame": 0},
     "graze": {"stop": 3, "amp": 3, "shake": 4, "burst": 12, "flash": None, "frame": 0},
     "hit": {"stop": 5, "amp": 5, "shake": 8, "burst": 18, "flash": (0.25, 2), "frame": 0},
@@ -70,6 +72,10 @@ IMPACT = {
     "shot": {"stop": 3, "amp": 4, "shake": 6, "burst": 14, "flash": None, "frame": 0},
     "shot_kill": {"stop": 6, "amp": 6, "shake": 10, "burst": 20, "flash": None, "frame": 2},
 }
+# A run of quick cuts (Director._string): of each cut only this many frames before and after the
+# frame it lands on are played, and with each the attacker comes on a step and the other gives one.
+QUICK_IN, QUICK_OUT, STRING_STEP = 4, 3, 6
+FINISH_SPAN = 70            # frames the blow that settles a duel takes, about: it is begun this long before the words end
 COVER_BEHIND_CAR = 106      # from the middle of the car to the spot behind its tail
 COVER_TUCK = 16             # taking cover, he stands this far in from that spot, half behind the car
 COVER_DY = -4               # and this far up the picture, so the car is drawn in front of him
@@ -367,12 +373,14 @@ class Timeline:
     def go(self, x: float, pace: str = "walk", y: int | None = None) -> "Timeline":
         """Walk or run to x at the speed the sprites were drawn for. He ends on his lane, or at `y`
         (a few pixels up the picture is behind whatever stands on the lane)."""
-        distance = abs(x - self.x)
         end_y = self.ground if y is None else int(y)
-        if distance < 2:
+        if abs(x - self.x) < 2 and abs(end_y - self.y) <= 6:
             if end_y != self.y:
                 self._add(self.role.act("idle", self.holding), 3, to_y=end_y)
             return self
+        # The ground he covers, across the street and up or down the picture: a walk to another
+        # lane is as many steps as its slant is long.
+        distance = math.hypot(x - self.x, end_y - self.y)
         if self.wounds:
             pace = "walk"        # nobody runs with a bullet or a blade in him
         action = pace if self.role.has(pace) else "walk"
@@ -420,6 +428,10 @@ class Place:
         self.scene_id = scene_id
         self.width = int(doc.get("size", [640, 320])[0])
         self.ground = int((doc.get("lanes") or {}).get("near", 296))
+        # Further up the picture is further from the camera: the far lane runs along the foot of
+        # whatever stands behind the street (a wall, a gate), and `back` is that foot itself.
+        self.far = int((doc.get("lanes") or {}).get("far", self.ground))
+        self.back = int(doc.get("ground_y", self.far))
         self.walk = tuple(doc.get("walk_x") or (24, self.width - 24))
         self.landmarks = {mark["id"]: int(mark["x"]) for mark in doc.get("landmarks") or []}
         self.time = str(doc.get("time_of_day") or ("night" if "night" in scene_id else "day"))
@@ -647,8 +659,10 @@ class Director:
             shot.props.append({"id": "car", "prop_id": place.car["asset"], "state": "default",
                                "at": [place.car["x"], place.ground], "exact_y": True})
         for slot, thing in place.things.items():
+            if slot in listed:
+                continue                 # staged by the beat itself (its state changes in this shot)
             shot.props.append({"id": slot, "prop_id": thing["asset"], "state": thing.get("state", "default"),
-                               "at": [thing["x"], place.ground], "exact_y": True})
+                               "at": [thing["x"], thing.get("y", place.ground)], "exact_y": True})
         for role_id, timeline in shot.actors.items():
             if timeline.holding:
                 shot.props.append({"id": f"{role_id}_{timeline.holding}", "prop_id": timeline.holding,
@@ -937,15 +951,67 @@ class Director:
         self._close(shot, lines)
 
     def act(self, beat: dict) -> None:
-        """Someone does something where they stand: look, search, use, kneel, draw, take cover..."""
-        role = self._role(beat)
+        """Someone does something: look, search, use, kneel, draw, take cover... Where they stand,
+        or `at` a landmark, a thing or a person, in which case they go there first: what the words
+        say is done at the gate is done at the gate. With `thing` (something placed in the street)
+        it is done to that thing, and `state` is how the thing is left: part-way through, when his
+        hands are on it, the thing changes (a bar is taken up from the ground). `then` is a second
+        activity done straight after the first, and `leaves` the state the thing is in after
+        that one (the bar is set across the doors)."""
+        role, place = self._role(beat), self.place
         self._spot(role)
         lines = self._lines_of(beat)
         shot = self._open("calm", beat.get("mood", "quiet"))
         activity = str(beat.get("act") or beat["do"])
-        self._do(shot, role, activity, self._need(lines))
-        self._meanwhile(shot, beat)
         me = shot.actors[role.id]
+        start = me.x
+        slot = beat.get("thing")
+        thing = None
+        if slot is not None:
+            slot = str(slot)
+            if slot not in place.things:
+                raise ScreenplayError(f"'{activity}': no thing {slot!r} in {place.scene_id}; put it there with 'place'")
+            thing = place.things[slot]
+        where = beat.get("at", slot)
+        if where is not None:
+            goal = self._target_x(role, where, int(beat.get("short", 0)))
+            # Something at the foot of the wall is reached from the far lane, right in front of it.
+            deep = beat.get("lane") == "far" or (thing is not None and thing.get("y", place.ground) < place.far) \
+                or (beat.get("lane") is None and where in place.landmarks and place.back < place.far)
+            lane = place.far if deep else place.ground
+            if abs(goal - me.x) >= 2 or lane != me.y:
+                if shot.poses[role.id] in {"cover", "kneel", "ready"}:
+                    shot.poses[role.id] = "stand"
+                me.hold("idle", 6).go(goal, beat.get("pace", "walk"), y=lane)
+            if thing is not None and abs(thing["x"] - me.x) >= 2:
+                me.turn(1 if thing["x"] > me.x else -1)
+        if thing is not None:
+            # The thing is in this shot as it was; it changes when his hands are on it.
+            shot.props.append({"id": slot, "prop_id": thing["asset"], "state": thing.get("state", "default"),
+                               "at": [thing["x"], thing.get("y", place.ground)], "exact_y": True})
+        steps = [(activity, beat.get("state"))] + ([(str(beat["then"]), beat.get("leaves"))] if beat.get("then") else [])
+        for index, (doing, state) in enumerate(steps):
+            begins = me.cursor
+            self._do(shot, role, doing, max(0, self._need(lines) - begins) if index == len(steps) - 1 else 0)
+            if thing is None or not state:
+                continue
+            if str(state) not in _read(LIBRARY / "props" / thing["asset"] / "prop.json").get("states", {}):
+                raise ScreenplayError(f"'{doing}': prop {thing['asset']!r} has no state {state!r}")
+            # At the lowest point of a stoop; half-way through anything else.
+            share = 0.3 if doing in {"pickup", "take", "search"} else 0.5
+            moment = begins + max(1, round((me.cursor - begins) * share))
+            shot.events.append({"offset": moment, "op": "prop_state", "prop": slot, "state": str(state)})
+            shot.sound(moment, str(beat.get("sound", "door_thunk.wav")), 0.5)
+            thing["state"] = str(state)
+        self._meanwhile(shot, beat)
+        if where is not None:
+            # The camera stays with him and what he does it to, whoever else lies about the street.
+            if abs(me.x - start) > 110:
+                shot.camera = ("pan", place.camera_x(start), place.camera_x(me.x))
+            else:
+                shot.camera = ("fixed", place.camera_x(start, me.x))
+            self._close(shot, lines)
+            return
         if beat.get("close"):
             self._frame(shot, *[x for x in self._everyone(shot) if abs(x - me.x) <= 96], tight=True)
         else:
@@ -1009,16 +1075,28 @@ class Director:
         self._close(shot, lines)
 
     def place_thing(self, beat: dict) -> None:
-        """Something stands in the street from now on (a barrel, a crate). Takes no screen time."""
+        """Something stands in the street from now on (a barrel, a crate), in the `state` given.
+        A thing that belongs to what stands behind the street (the bar of a gate; its prop.json
+        says "stands": "back") is put at the foot of that, at the landmark itself. Takes no
+        screen time."""
         slot, asset = str(beat["thing"]), str(beat["asset"])
         if not (LIBRARY / "props" / asset).is_dir():
             raise ScreenplayError(f"no prop {asset!r} in the library")
+        meta = _read(LIBRARY / "props" / asset / "prop.json")
+        state = str(beat.get("state", "default"))
+        if state not in meta.get("states", {"default": {}}):
+            raise ScreenplayError(f"prop {asset!r} has no state {state!r}; it has {sorted(meta.get('states', {}))}")
         near = beat.get("near")
+        back = meta.get("stands") == "back"
         if near in self.cast and near in self.place.spots:
             x = self.place.spots[near]["x"] + int(beat.get("offset", 34))
+        elif back and str(beat.get("at")) in self.place.landmarks:
+            x = self.place.landmarks[str(beat["at"])]         # exactly there: nobody walks on that line
         else:
             x = self._target_x(next(iter(self.cast.values())), beat.get("at", 0.8))
-        self.place.things[slot] = {"asset": asset, "x": self.place.clamp(x), "state": "default"}
+        self.place.things[slot] = {"asset": asset, "x": self.place.clamp(x), "state": state}
+        if back:
+            self.place.things[slot]["y"] = self.place.back
 
     # ---- fights
 
@@ -1494,26 +1572,138 @@ class Director:
         elif kind == "flurry":
             self._struck(shot, defender, lands, "parry", side, gun=False)
             self._exchange(shot, attacker, defender, "parry", depth=depth + 1, quick=True)
-        elif kind == "bind":
-            self._struck(shot, defender, lands, "parry", side, gun=False)
-            lock = max(a.cursor, d.cursor)
-            a.until(lock, guard).hold(guard, 16)
-            d.until(lock, ward).hold(ward, 16)
-            middle = round((a.x + d.x) / 2)
-            for strain in range(3):
-                shot.effect(lock + 2 + strain * 5, "parry_sparks", 4, facing=side,
-                            rect=[middle - 8, place.ground - 56, 16, 16])
-            shot.effect(lock, "screen_shake", 16, amp=2)
-            shot.sound(lock + 2, "blade_clash.wav", 0.6)
-            d.reel(side, int(arms.get("knock", 12)) + 6).play("stagger")       # thrown back off the blades
-            shot.effect(lock + 16, "impact_burst", 6, rect=[middle - 1, place.ground - 51, 3, 3], facing=side,
-                        size=14, tone="steel")
-            shot.effect(lock + 16, "screen_shake", 6, amp=4, facing=side)
-            shot.effect(lock + 18, "dust_puff", 10, rect=[round(d.x) - 8, place.ground - 8, 16, 8], facing=side)
-            shot.sound(lock + 16, "whoosh.wav", 0.6)
-            shot.sound(lock + 16, "impact_boom.wav", 0.5)
         else:
             self._struck(shot, defender, lands, kind, side, gun=False, where=where, arms=arms)
+
+    def _string(self, shot: Shot, attacker: Role, defender: Role, cuts: int, locked: bool = False) -> None:
+        """A run of quick cuts, every one of them blocked: blade on blade about three times a
+        second, the attacker coming on a step with each cut and the other man giving ground.
+        Of each cut only the middle is played, a few frames either side of the frame it lands on
+        (wind-up and follow-through are what make a cut slow); the last of the run is followed
+        through. Each meeting of the blades throws sparks, knocks the camera and holds the
+        picture for an instant, the last one harder. `locked`: the last cut is not drawn back;
+        the run ends on the frame it lands, blade on blade (see _bind)."""
+        place = self.place
+        a, d = shot.actors[attacker.id], shot.actors[defender.id]
+        side = 1 if d.x > a.x else -1
+        guard, ward = attacker.stance(a.holding), defender.stance(d.holding)
+        now = max(a.cursor, d.cursor)
+        a.turn(side).until(now, guard)
+        d.turn(-side).until(now, ward)
+        drawn, blocks = attacker.has("slash"), defender.has("parry")
+        reach = attacker.reach() + BLOCK_GAP
+        lead = attacker.landing("slash", 0.4) if drawn else 3
+        whole = attacker.length("slash") if drawn else lead + 1 + FOLLOW
+        block = defender.landing("parry", 0.35) if blocks else 0
+        block_whole = defender.length("parry") if blocks else 0
+        before = max(2, min(QUICK_IN, lead))
+        # He starts a step short of where his blade meets the other's, and makes the first cut stepping in.
+        stand = d.x - side * (reach + STRING_STEP)
+        gap = (stand - a.x) * side
+        if gap > 3:
+            if gap > 80:
+                a.go(stand - side * 40, "run").turn(side)
+            shot.effect(a.cursor, "dust_puff", 8, rect=[round(a.x) - 8, place.ground - 8, 16, 8], facing=side)
+            shot.effect(a.cursor, "speed_lines", 6, facing=side)
+            shot.sound(a.cursor, "whoosh.wav", 0.6)
+            a.dash(stand, guard)
+        elif gap < -3:
+            a.dash(stand, guard, face=side)
+        d.until(a.cursor, ward)
+        step = STRING_STEP
+        for index in range(cuts):
+            final = index == cuts - 1
+            lands = a.cursor + before
+            after = (0 if locked else min(whole - lead - 1, FOLLOW + 2)) if final else QUICK_OUT
+            if drawn:
+                a._add("slash", before, to_x=a.x + side * step, anim_offset=lead - before, ghost=2)
+                a._add("slash", 1 + after, anim_offset=lead)
+            else:
+                a._add(attacker.act(guard, a.holding), before, to_x=a.x + side * step, ghost=2)
+                a.hold(guard, 1 + after)
+            # The other man: on guard until his block comes up, the block landing on the same
+            # frame as the cut, then driven back a step by it (as far as the street lets him go).
+            into = max(0, min(QUICK_IN, block, lands - d.cursor))
+            d.until(lands - into, ward)
+            step = abs(place.clamp(d.x + side * STRING_STEP) - d.x)
+            tail = (0 if locked else min(max(1, block_whole - block - 1), FOLLOW + 2)) if final else QUICK_OUT
+            cross = round(d.x) - side * 22           # where the blades meet, in front of him
+            give = 0 if final and locked else step
+            if blocks:
+                d._add("parry", into, anim_offset=block - into)
+                d._add("parry", 1 + tail, to_x=d.x + side * give, anim_offset=block)
+            else:
+                d._add(defender.act(ward, d.holding), 1 + tail, to_x=d.x + side * give)
+            # High, low, high: the cuts of a run do not all come in on the same line.
+            lift = (0, 8, -6)[index % 3]
+            between = round((a.x + d.x) / 2 + side * 8)
+            shot.effect(lands - 2, "slash_arc", 6, rect=[between - 26, place.ground - 64 - lift, 52, 52], facing=side,
+                        reach=reach)
+            shot.effect(lands, "parry_sparks", 6, rect=[cross - 8, place.ground - 58 - lift, 16, 16], facing=side,
+                        outcome="parry", target=defender.id)
+            self._impact(shot, lands, cross, 50 + lift, side, "clash" if final else "tick", tone="steel")
+            shot.sound(lands - before, "sword_slash.wav", 0.55)
+            shot.sound(lands, "blade_clash.wav", 0.95 if final else 0.8)
+            if final:
+                shot.sound(lands, "impact_boom.wav", 0.35)
+                shot.effect(lands + 1, "dust_puff", 8, rect=[round(d.x) - 8, place.ground - 8, 16, 8], facing=-side)
+
+    def _bind(self, shot: Shot, attacker: Role, defender: Role) -> None:
+        """The blades lock. A short run of cuts, and the last is not drawn back: both men stay as
+        they are on the frame it landed, blade against blade, leaning into it (sparks where the
+        edges grind, the camera trembling), until the attacker throws the other man off."""
+        place = self.place
+        self._string(shot, attacker, defender, 3, locked=True)
+        a, d = shot.actors[attacker.id], shot.actors[defender.id]
+        side = 1 if d.x > a.x else -1
+        guard, ward = attacker.stance(a.holding), defender.stance(d.holding)
+        lock = max(a.cursor, d.cursor)
+        a.until(lock, guard)
+        d.until(lock, ward)
+        strain = 14
+        cross = round(d.x) - side * 22
+        # Held on the frame the blades met (rate 0 shows one frame of the action), pressing forward.
+        if attacker.has("slash"):
+            lead = attacker.landing("slash", 0.4)
+            a._add("slash", strain, to_x=a.x + side * 3, anim_offset=lead, rate=0)
+        else:
+            a.hold(guard, strain)
+        if defender.has("parry"):
+            d._add("parry", strain, to_x=d.x + side * 3, anim_offset=defender.landing("parry", 0.35), rate=0)
+        else:
+            d.hold(ward, strain)
+        for grind in range(3):
+            shot.effect(lock + 1 + grind * 4, "parry_sparks", 4, facing=side, rect=[cross - 8, place.ground - 58, 16, 16])
+        shot.effect(lock, "screen_shake", strain, amp=2)
+        shot.sound(lock + 1, "blade_clash.wav", 0.6)
+        # Thrown back off the blades.
+        off = lock + strain
+        self._impact(shot, off, cross + side * 3, 50, side, "clash", tone="steel")
+        if attacker.has("slash"):
+            a._add("slash", min(8, max(1, attacker.length("slash") - lead - 1)), anim_offset=lead + 1)
+        d.reel(side, int(arms_of(a.holding).get("knock", 12)) + 6).play("stagger")
+        shot.effect(off + 2, "dust_puff", 10, rect=[round(d.x) - 8, place.ground - 8, 16, 8], facing=side)
+        shot.sound(off, "whoosh.wav", 0.6)
+        shot.sound(off, "impact_boom.wav", 0.5)
+
+    def _phrase(self, shot: Shot, attacker: Role, defender: Role, kind: str) -> None:
+        """A few seconds of a duel in which nobody is hurt: "parry" (a run of cuts, all blocked),
+        "flurry" (a longer run), "riposte" (a short run, and the other man answers with a run of
+        his own, driving him back the way they came), "dodge" (he springs back out of a full cut
+        and comes straight in again), "bind" (after a run the blades lock, they strain, one is
+        thrown back)."""
+        if kind == "flurry":
+            self._string(shot, attacker, defender, 5)
+        elif kind == "riposte":
+            self._string(shot, attacker, defender, 2)
+            self._string(shot, defender, attacker, 3)
+        elif kind == "dodge":
+            self._exchange(shot, attacker, defender, "dodge", quick=True)
+            self._string(shot, defender, attacker, 2)
+        elif kind == "bind":
+            self._bind(shot, attacker, defender)
+        else:
+            self._string(shot, attacker, defender, 3)
 
     def _pass_cut(self, shot: Shot, attacker: Role, defender: Role, result: str, where: str | None = None) -> None:
         """The cut made at a run, past the other man. He measures the distance, goes through in one
@@ -1600,26 +1790,51 @@ class Director:
             for role in (first, second):
                 self._arm(shot, role, "blade")
             a, b = shot.actors[first.id], shot.actors[second.id]
+
+            def far() -> int:
+                """How long the shot is so far: what is staged, and the frames its blows will be held."""
+                stops = {event["offset"]: int(event["frames"]) for event in shot.events if event.get("kind") == "hit_stop"}
+                return max(a.cursor, b.cursor) + sum(stops.values())
+
             # A shot holds the exchanges that start in its first four seconds; the last blow has a
             # shot to itself when anything came before it.
-            while plan and max(a.cursor, b.cursor) < 100:
+            while plan and far() < 100:
                 attacker, defender, kind, last = plan[0]
-                if last and max(a.cursor, b.cursor) > 40:
+                if last and far() > 40:
                     break
                 plan.pop(0)
-                if last and beat.get("pass") and (kind == "kill" or kind in GORE):
+                if not last:
+                    self._phrase(shot, attacker, defender, kind)
+                    continue
+                # What is said over the last blow may take longer than the blow: the blades go on
+                # meeting until it is time for it, so that nobody stands waiting for the narrator.
+                turn = 0
+                while far() + FINISH_SPAN < self._need(lines):
+                    self._string(shot, *((defender, attacker) if turn % 2 == 0 else (attacker, defender)), 3)
+                    turn += 1
+                if beat.get("pass") and (kind == "kill" or kind in GORE):
                     self._pass_cut(shot, attacker, defender, kind, beat.get("where"))
+                elif kind == "bind":
+                    self._phrase(shot, attacker, defender, kind)
                 else:
-                    # The blow that settles it is the end of a combination: two quick cuts open
-                    # the way for a kill, one for a wound.
-                    opening = 0 if not last else 2 if kind == "kill" or kind in GORE else 1 if kind == "hit" else 0
+                    # The blow that settles it ends a combination: he beats the other's blade
+                    # aside twice, then two quick cuts open the way for a kill, one for a wound.
+                    self._string(shot, attacker, defender, 2)
+                    opening = 2 if kind == "kill" or kind in GORE else 1 if kind == "hit" else 0
                     self._exchange(shot, attacker, defender, kind, beat.get("where"), lead_in=opening)
+            share = lines if not plan else (lines[:1] if len(lines) > 1 else [])
+            if plan:
+                # More of the duel follows in the next shot: they stay at it for as long as the
+                # words over this one last.
+                turn = number
+                while far() + 28 < self._need(share):
+                    self._string(shot, *((first, second) if turn % 2 == 0 else (second, first)), 3)
+                    turn += 1
             end = max(a.cursor, b.cursor) + 12
             for role, timeline in ((first, a), (second, b)):
                 if shot.poses[role.id] == "ready":
                     timeline.until(end, role.stance(timeline.holding))
             self._frame_fight(shot, first.id, second.id)
-            share = lines if not plan else (lines[:1] if len(lines) > 1 else [])
             lines = lines[len(share):]
             self._close(shot, share)
             number += 1
@@ -1661,10 +1876,12 @@ class Director:
 
     def drive(self, sequence: dict) -> None:
         """Shots from the road: through the windscreen, from the saddle, from behind the bike."""
+        # One rider, one machine: seen from behind (pursuer) and from its own saddle, the bike is
+        # the same sport bike that passes the car in the brake view.
         views = {
             "cockpit": ("fpv_drive", "suv_yaw"), "mirror": ("fpv_drive", "discover"), "brake": ("fpv_drive", "react"),
             "road": ("fpv_drive", "suv_landmarks"), "pursuer": ("moto_chase", "chase_a"),
-            "pursuer_again": ("moto_chase", "chase_b"), "saddle": ("moto_fpv", "cruiser"),
+            "pursuer_again": ("moto_chase", "chase_b"), "saddle": ("moto_fpv", "chase_b"),
         }
         for beat in sequence["beats"]:
             view = str(beat.get("view", "cockpit"))
@@ -1806,14 +2023,21 @@ def build_spec(director: Director) -> tuple[dict, list[Shot]]:
                  "text": "画面与角色: SoundBook 像素工坊自制\n像素字体: Fusion Pixel Font by TakWolf (OFL-1.1)", "frames": 76},
     })
 
-    # Road shots: mileage, engine sound and dust come from the shared drive presets.
+    # Road shots: mileage, engine sound and dust come from the shared drive presets. The presets
+    # replace a beat's events and sounds, so what the director put there is added back after.
+    own = [(beat, beat.get("events", []), beat.get("sfx", [])) for beat in beats if "drive_tag" in beat]
     _attach_drives(beats)
+    for beat, events, sounds in own:
+        beat["events"] = sorted(beat.get("events", []) + events, key=lambda event: event["offset"])
+        beat["sfx"] = [sound for sound in beat.get("sfx", []) if sound["file"] != "blinker_tick.wav"] + sounds
     cursor = 0
     for beat in beats:
         frames = max(24, round(float(beat["duration_s"]) * FPS))
         drive = beat.get("drive_fpv")
         if isinstance(drive, dict):
             drive["traffic"] = False            # an empty road; `lead` is the one vehicle a shot is about
+            drive["lane_change"] = False        # so nothing to overtake: no weaving, no indicator
+            drive["route_segments"] = []        # and the road's own landmarks, not the same three in every shot
             if beat["shot_type"] == "moto_fpv":
                 drive["cockpit"] = True
             if drive.get("mode") == "car_fpv" and drive.get("vehicle_id") == "offroad_suv":

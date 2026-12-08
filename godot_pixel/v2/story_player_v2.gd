@@ -144,6 +144,12 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if not loaded:
 		return
+	if DisplayServer.get_name() != "headless" and not DisplayServer.window_can_draw():
+		# A minimised window draws nothing, yet the movie writer goes on saving the last picture
+		# drawn as every following frame: the film stands still for the rest of the shot. Say so
+		# (the renderer then runs these frames again) and put the window back.
+		print("PIXEL-V2 NOT DRAWN ", frame + 1)
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 	frame = mini(frame + 1, total_frames - 1)
 	queue_redraw()
 
@@ -331,19 +337,29 @@ func _prop_runtime(shot: Dictionary, index: int) -> Array:
 				if item != null and item.at is Array and ev.get("to") is Array:
 					var dest: Array = ev.to
 					var span := maxi(1, int(ev.get("frames", 1)))
-					var u := clampf(float(index - int(ev.frame) + 1) / float(span), 0.0, 1.0)
-					match str(ev.get("ease", "linear")):
-						"in":
-							u = u * u
-						"out":
-							u = 1.0 - (1.0 - u) * (1.0 - u)
-						"inout":
-							u = u * u * (3.0 - 2.0 * u)
+					var curve := str(ev.get("ease", "linear"))
+					var u := _eased(clampf(float(index - int(ev.frame) + 1) / float(span), 0.0, 1.0), curve)
+					var u_before := _eased(clampf(float(index - int(ev.frame)) / float(span), 0.0, 1.0), curve)
+					# How far the prop has come along the ground in this shot and how fast it is going
+					# now: a rolling state draws its wheels by the distance, not by the clock.
+					var run := float(dest[0]) - float(item.at[0])
+					item["rolled"] = float(item.get("rolled", 0.0)) + run * u
+					item["vx"] = run * (u - u_before)
 					item.at = [
 						roundi(lerpf(float(item.at[0]), float(dest[0]), u)),
 						roundi(lerpf(float(item.at[1]), float(dest[1]), u)),
 					]
 	return items
+
+func _eased(u: float, curve: String) -> float:
+	match curve:
+		"in":
+			return u * u
+		"out":
+			return 1.0 - (1.0 - u) * (1.0 - u)
+		"inout":
+			return u * u * (3.0 - 2.0 * u)
+	return u
 
 func _find_prop(items: Array, id: String):
 	for item in items:
@@ -3118,7 +3134,7 @@ func _draw_ground_prop(scene: Dictionary, entry: Dictionary) -> void:
 	var prop := _prepare_prop(prop_id)
 	var item: Dictionary = entry.item
 	var state_name := str(item.get("state", "default"))
-	var image := _prop_image(prop, state_name, int(item.get("state_frame", 0)))
+	var image := _prop_image(prop, state_name, int(item.get("state_frame", 0)), item)
 	var foot: Vector2i = prop.foot
 	var top := Vector2i(int(entry.x) - foot.x, int(entry.y) - foot.y)
 	if item.has("id") and str(item.id) != "":
@@ -3168,7 +3184,7 @@ func _paint_beam(foot_x: int, ground_y: int, beam: Dictionary) -> void:
 			var p := master.get_pixel(x, y)
 			master.set_pixel(x, y, Color(lerpf(p.r, tint.r, amount), lerpf(p.g, tint.g, amount), lerpf(p.b, tint.b, amount), p.a))
 
-func _prop_image(prop: Dictionary, state: String, state_frame: int) -> Image:
+func _prop_image(prop: Dictionary, state: String, state_frame: int, item: Dictionary = {}) -> Image:
 	var name := state if prop.frames.has(state) else ""
 	if name == "" and prop.frames.has("default"):
 		name = "default"
@@ -3178,6 +3194,16 @@ func _prop_image(prop: Dictionary, state: String, state_frame: int) -> Image:
 	if name == "" or not prop.frames.has(name):
 		return Image.create_empty(1, 1, false, Image.FORMAT_RGBA8)
 	var spec: Dictionary = prop.states.get(name, {})
+	# A rolling state (roll_px: ground covered per frame of the wheels' turn): the frame is how far
+	# the prop has rolled, so the tyres hold the road at any speed and stand still when it does.
+	# Above `fast.from_px` a frame, the state's blurred set is shown instead.
+	var roll := float(spec.get("roll_px", 0.0))
+	if roll > 0.0 and item.has("rolled"):
+		var fast = spec.get("fast", null)
+		if fast is Dictionary and prop.frames.has(str(fast.get("state", ""))) and absf(float(item.get("vx", 0.0))) >= float(fast.get("from_px", 1e9)):
+			name = str(fast.state)
+		var turn: Array = prop.frames[name]
+		return turn[posmod(int(floor(absf(float(item.rolled)) / roll)), turn.size())]
 	var list: Array = prop.frames[name]
 	var index := clampi(_anim_index(maxi(0, frame - state_frame), spec), 0, list.size() - 1)
 	return list[index]

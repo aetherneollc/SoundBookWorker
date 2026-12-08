@@ -80,8 +80,15 @@ DOOR_OPEN_DEG = 72.0
 STAND_X = DOOR_X0 + 39                   # hip column of the driver standing at the door
 SEAT_X = DOOR_X0 + 33                    # hip column once seated
 SEQ_FPS = 12
-DRIVE_FRAMES = 6
-WHEEL_STEP_DEG = 15.0
+DRIVE_FRAMES = 24                        # one full turn of the wheels
+WHEEL_STEP_DEG = 360.0 / DRIVE_FRAMES
+# Ground covered while the wheels turn by one frame of the set. The player picks the frame by
+# how far the car has rolled, so the tyres never slip against the road, fast or slow.
+ROLL_PX = 2.0 * math.pi * (RAW_WHEEL_R / BLOCK) / DRIVE_FRAMES
+# From this speed (px per film frame) the wheel turns more than one step between two pictures:
+# sharp spokes would strobe. The blurred set shows the arc the wheel sweeps in a frame instead.
+FAST_PX = 5.0
+BLUR_DEG = (-15.0, -10.0, -5.0, 0.0, 5.0, 10.0, 15.0)
 
 CABIN = (24, 22, 30)
 CABIN_FLOOR = (14, 12, 18)
@@ -107,17 +114,25 @@ def _tint() -> tuple[int, int, int]:
 
 # ---------------------------------------------------------------- body
 
+def _screen_coloured(raw: np.ndarray, rows: np.ndarray) -> np.ndarray:
+    """True where a raw pixel has the colour of the backdrop: green screen, the sand strip, or below it.
+    `rows` are the pixels' rows in the full picture."""
+    r = raw[..., 0].astype(np.int32)
+    g = raw[..., 1].astype(np.int32)
+    b = raw[..., 2].astype(np.int32)
+    green = (np.abs(r - 131) <= 34) & (np.abs(g - 160) <= 34) & (np.abs(b - 100) <= 34)
+    sand = (rows >= 800) & (r > 180) & (g > 160) & (b > 100)
+    return green | sand | (rows >= 868)
+
+
 def _key_raw(raw: np.ndarray) -> np.ndarray:
     """True where the raw pixel belongs to the car or its contact shadow."""
     r = raw[..., 0].astype(np.int32)
     g = raw[..., 1].astype(np.int32)
     b = raw[..., 2].astype(np.int32)
     rows = np.arange(raw.shape[0])[:, None]
-    green = (np.abs(r - 131) <= 34) & (np.abs(g - 160) <= 34) & (np.abs(b - 100) <= 34)
-    sand = (rows >= 800) & (r > 180) & (g > 160) & (b > 100)
-    below = rows >= 868
     # fromarray shares the read-only array buffer and floodfill silently does nothing on it, so copy.
-    backdrop = Image.fromarray(((green | sand | below) * 255).astype(np.uint8), "L").copy()
+    backdrop = Image.fromarray((_screen_coloured(raw, rows) * 255).astype(np.uint8), "L").copy()
     last = raw.shape[0] - 1
     seeds = [(0, 0), (last, 0), (0, last), (last, last), (last // 2, 0), (0, last // 2), (last, last // 2)]
     # The contact shadow walls off the screen and sand under the chassis, so seed that pocket too.
@@ -170,20 +185,84 @@ def _wheel_centers() -> list[tuple[float, float]]:
     return [(_sx(x), _sy(y)) for x, y in RAW_WHEELS]
 
 
-def wheel_frames() -> list[np.ndarray]:
-    """The body re-reduced with both wheels turned, one sprite per rotation step."""
+def _wheel_parts(source: Image.Image, centre: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
+    """One wheel of the source picture, split into what goes round and what stays.
+
+    Returns (detail, shade). `shade` is the broad light lying on the wheel: the arch's shadow over
+    the top of the tyre, the darker side toward the ground. It belongs to the car and the sun and
+    stays where it is. `detail` is the wheel with that light taken out (tread blocks, rim, hub
+    and its bolts): that is what turns. Turning the picture as it is carries the arch's shadow
+    round the tyre, which is what made the wheels look painted on.
+    """
+    cx, cy = centre
+    disc = np.asarray(source.crop((cx - RAW_WHEEL_R, cy - RAW_WHEEL_R, cx + RAW_WHEEL_R, cy + RAW_WHEEL_R)),
+                      dtype=np.float64)
+    size = disc.shape[0]
+    ys, xs = np.mgrid[0:size, 0:size]
+    radius = np.hypot(xs - size / 2 + 0.5, ys - size / 2 + 0.5)
+    inside = radius <= size / 2 - 4
+    light = disc.mean(-1)
+    ring = radius.astype(int)
+    total = np.bincount(ring[inside], weights=light[inside], minlength=size)
+    count = np.bincount(ring[inside], minlength=size)
+    average = (total / np.maximum(count, 1))[np.minimum(ring, size - 1)]     # the same all the way round
+
+    def soft(plane: np.ndarray, sigma: float = 16.0) -> np.ndarray:
+        # A Gaussian blur on a float plane (Pillow's own does not take float images).
+        reach = int(sigma * 3)
+        kernel = np.exp(-0.5 * (np.arange(-reach, reach + 1) / sigma) ** 2)
+        kernel /= kernel.sum()
+        padded = np.pad(plane, reach, mode="edge")
+        across = np.apply_along_axis(lambda line: np.convolve(line, kernel, mode="valid"), 1, padded)
+        return np.apply_along_axis(lambda line: np.convolve(line, kernel, mode="valid"), 0, across)
+
+    ratio = np.where(inside, light / np.maximum(average, 6.0), 0.0)
+    shade = np.clip(soft(ratio) / np.maximum(soft(inside.astype(np.float64)), 1e-3), 0.45, 1.8)
+    return disc / shade[..., None], shade
+
+
+def _turned(detail: np.ndarray, degrees: float) -> np.ndarray:
+    planes = [np.asarray(Image.fromarray(detail[..., index].astype(np.float32), "F")
+                         .rotate(degrees, resample=Image.Resampling.BICUBIC), dtype=np.float64) for index in range(3)]
+    return np.stack(planes, axis=-1)
+
+
+def wheel_frames(body: np.ndarray, blurred: bool = False) -> list[np.ndarray]:
+    """The wheels through one full turn: DRIVE_FRAMES sprites in which only the wheel discs are
+    filled, in the body's own colours. The car faces left and drives left, so they turn
+    anticlockwise. `blurred`: each picture is the wheel smeared over the arc it sweeps in a frame."""
     with Image.open(RAW) as handle:
         source = handle.convert("RGB")
+    palette = np.unique(body[body[..., 3] > 0][:, :3], axis=0).astype(np.float64)
+    parts = [_wheel_parts(source, centre) for centre in RAW_WHEELS]
+    still = np.asarray(source)
+    keyed = _key_raw(still)
+    size = RAW_WHEEL_R * 2
+    ys, xs = np.mgrid[0:size, 0:size]
+    radius = np.hypot(xs - size / 2 + 0.5, ys - size / 2 + 0.5)
+    disc = radius <= size / 2 - 4
+    tread = radius > RAW_WHEEL_R * 0.78          # screen shows only between the tread blocks, out at the edge
+    mask = _wheel_mask()
     frames = []
     for step in range(DRIVE_FRAMES):
-        turned = source.copy()
-        for cx, cy in RAW_WHEELS:
-            box = (cx - RAW_WHEEL_R, cy - RAW_WHEEL_R, cx + RAW_WHEEL_R, cy + RAW_WHEEL_R)
-            disc = source.crop(box).rotate(step * WHEEL_STEP_DEG, resample=Image.Resampling.BICUBIC)
-            hole = Image.new("L", disc.size, 0)
-            ImageDraw.Draw(hole).ellipse((4, 4, disc.size[0] - 5, disc.size[1] - 5), fill=255)
-            turned.paste(disc, box[:2], hole)
-        frames.append(load_body(np.asarray(turned)))
+        raw, alpha = still.copy(), keyed.copy()
+        for (cx, cy), (detail, shade) in zip(RAW_WHEELS, parts):
+            sweep = BLUR_DEG if blurred else (0.0,)
+            wheel = np.mean([_turned(detail, step * WHEEL_STEP_DEG + offset) for offset in sweep], axis=0)
+            top, left = cy - RAW_WHEEL_R, cx - RAW_WHEEL_R
+            patch = raw[top:top + size, left:left + size]
+            patch[disc] = np.clip(wheel * shade[..., None], 0, 255).astype(np.uint8)[disc]
+            # The screen seen between the tread blocks turns with them: key the disc again, by colour.
+            screen = _screen_coloured(patch, top + ys) & tread
+            alpha[top:top + size, left:left + size][disc] = ~screen[disc]
+        reduced = _reduce(raw, alpha)
+        solid = mask & (reduced[..., 3] > 0)
+        colours = reduced[..., :3][solid]
+        nearest = ((colours[:, None, :] - palette[None, :, :]) ** 2).sum(-1).argmin(1)
+        sprite = np.zeros((SPRITE_H, SPRITE_W, 4), dtype=np.uint8)
+        sprite[solid, :3] = palette[nearest].astype(np.uint8)
+        sprite[solid, 3] = 255
+        frames.append(sprite)
     return frames
 
 
@@ -373,13 +452,29 @@ class Driver:
 class SheetDriver:
     """A traced character at the wheel: his own sprite cells, facing left, tinted like the live actor.
 
-    A traced character has no rig to pose, so getting in is staged with what the sheet has: he
-    stands at the door, reaches for it, steps across into the opening with his upper body first
-    and draws his legs in after it. Seated he is at standing height (the cab is that tall), cut
-    off by the sill and the door.
+    A traced character has no rig to pose, so the climb into the cab is put together from what
+    the sheet gives and what can be drawn to match it:
+      - the upper body is the sprite's own, cut at the hip and leaned about the hip;
+      - a standing leg is the sprite's own;
+      - a bent leg (lifted to the step, swung in, seated) is drawn as thigh, shin and shoe in the
+        colours of the sprite's trousers and shoes.
+    He opens the door, puts his front foot up on the step, ducks his head and leans in as his
+    hips cross to the seat, draws the other leg in after him, sits up, reaches for the door and
+    pulls it shut. Getting out is the same, backwards.
     """
 
     HIP_ABOVE_FEET = 37     # sprite rows from the soles to the hip of a 75 px figure
+    THIGH, SHIN = 6, 5      # drawn widths of a bent leg
+
+    # Bent legs: (knee, ankle), each (forward, down) from the hip joint. Forward is toward the
+    # front of the car, which is where he faces.
+    STRAIGHT = ((0.0, 17.0), (0.0, 32.0))      # a standing leg, for the frames between standing and bent
+    LIFT = ((9.0, 10.0), (8.0, 24.0))          # front foot leaves the ground
+    ON_STEP = ((14.0, 0.0), (13.0, 12.0))      # and stands on the step under the door
+    SEATED = ((14.0, -3.0), (19.0, 1.0))       # thigh along the cushion, foot on the cab floor
+    SEATED_FAR = ((13.0, -3.0), (17.0, 1.0))
+    TRAIL_UP = ((1.0, 16.0), (-6.0, 27.0))     # the leg left outside comes off the ground
+    TRAIL_IN = ((9.0, 7.0), (7.0, 18.0))       # and is drawn in over the sill
 
     def __init__(self, char_id: str) -> None:
         folder = ROOT / "library" / "characters" / char_id
@@ -389,7 +484,9 @@ class SheetDriver:
         self.cell_w, self.cell_h = (int(value) for value in self.doc["cell"])
         foot_x, self.foot_y = (int(value) for value in self.doc["foot"])
         self.anchor_x = self.cell_w - 1 - foot_x
+        self.hip_y = self.foot_y - self.HIP_ABOVE_FEET
         self.tint = np.array(_tint(), dtype=np.int32)
+        self._read_colours()
 
     def _cell(self, action: str, index: int) -> np.ndarray:
         spec = self.doc["actions"][action]
@@ -398,52 +495,167 @@ class SheetDriver:
         cell = self.sheet[row * self.cell_h:(row + 1) * self.cell_h, index * self.cell_w:(index + 1) * self.cell_w]
         return cell[:, ::-1].copy()
 
+    def _read_colours(self) -> None:
+        """Trouser, shade, shoe and outline colours, read off the standing sprite."""
+        stand = self._cell("idle", 0)
+
+        def ranked(top: int, bottom: int) -> list[tuple[int, int, int]]:
+            block = stand[max(0, top):bottom]
+            pixels = block[block[..., 3] > 0][:, :3]
+            if not len(pixels):
+                return []
+            values, counts = np.unique(pixels, axis=0, return_counts=True)
+            return [tuple(int(v) for v in values[i]) for i in np.argsort(-counts)]
+
+        def light(colour) -> float:
+            return colour[0] * 0.3 + colour[1] * 0.59 + colour[2] * 0.11
+
+        everything = ranked(0, self.foot_y + 1)
+        self.outline = min(everything, key=light) if everything else (20, 18, 24)
+        cloth = [colour for colour in ranked(self.hip_y + 5, self.foot_y - 7) if light(colour) > light(self.outline) + 12]
+        self.cloth = cloth[0] if cloth else (70, 70, 84)
+        darker = [colour for colour in cloth[1:5] if light(colour) < light(self.cloth)]
+        self.cloth_dark = darker[0] if darker else tuple(int(v * 0.75) for v in self.cloth)
+        # The boot is whatever colour of the last rows the trousers do not have.
+        shoe = [colour for colour in ranked(self.foot_y - 4, self.foot_y + 1)
+                if light(colour) > light(self.outline) + 12 and colour not in cloth[:4]]
+        self.shoe = shoe[0] if shoe else self.cloth_dark
+
     def timeline(self) -> list[dict]:
         """One entry per 12 fps frame, in the shape enter_timeline() gives for the rig."""
         actions = self.doc["actions"]
-        stand = ("idle", 0, 1.0)
-        reach = ("use", int(actions["use"]["frames"]) - 1, 1.0) if "use" in actions else stand
+        last_use = int(actions["use"]["frames"]) - 1 if "use" in actions else 0
         frames: list[dict] = []
 
-        def add(pose, x=STAND_X, door=0.0, inside=()):
-            frames.append({"pose": pose, "x": float(x), "door": float(door), "inside": frozenset(inside)})
+        def pose(cell=("idle", 0), lean=0.0, rise=0.0, near=None, far=None) -> dict:
+            return {"cell": cell, "lean": float(lean), "rise": float(rise), "near": near, "far": far}
+
+        def reach(share: float) -> tuple:
+            return ("use", int(round(last_use * share))) if "use" in actions else ("idle", 0)
+
+        def add(what, x=STAND_X, door=0.0, inside=()):
+            frames.append({"pose": what, "x": float(x), "door": float(door), "inside": frozenset(inside)})
+
+        def between(a: dict, b: dict, t: float) -> dict:
+            mixed = {"cell": b["cell"] if t >= 0.5 else a["cell"]}
+            for name in ("lean", "rise"):
+                mixed[name] = a[name] + (b[name] - a[name]) * t
+            for name in ("near", "far"):
+                one, two = a[name], b[name]
+                if isinstance(one, tuple) or isinstance(two, tuple):
+                    # A leg on its way between standing and bent is drawn, part-way.
+                    one = one if isinstance(one, tuple) else self.STRAIGHT
+                    two = two if isinstance(two, tuple) else self.STRAIGHT
+                    mixed[name] = tuple(tuple(p + (q - p) * t for p, q in zip(m, n)) for m, n in zip(one, two))
+                else:
+                    mixed[name] = two if t >= 0.5 else one
+            if isinstance(mixed["near"], tuple) and mixed["far"] is None:
+                mixed["far"] = "stand"         # one leg is drawn: the other is the sprite's standing one
+            return mixed
 
         everything = ("far_leg", "near_leg", "body")
+        stand = pose()
         add(stand)
         add(stand)
+        for share in (0.4, 0.75, 1.0):                      # the hand goes out to the handle
+            add(pose(reach(share)))
+        for step in (1, 2):                                 # and pulls: the door comes off its catch
+            add(pose(reach(1.0)), door=20.0 * _ease(step / 2))
+        for step in range(1, 5):                            # the door swings wide, the arm comes back
+            add(pose(reach(1.0 - step / 4)), door=20.0 + (DOOR_OPEN_DEG - 20.0) * _ease(step / 4))
+
+        # The climb: key poses with where the hips are and which parts are already in the cab.
+        seat_legs = dict(near=self.SEATED, far=self.SEATED_FAR)
+        climb = [
+            (pose(lean=3, near=self.LIFT, far="stand"), STAND_X, ()),
+            (pose(lean=9, near=self.ON_STEP, far="stand"), STAND_X, ()),
+            (pose(lean=20, rise=2, near=self.SEATED, far=self.TRAIL_UP), STAND_X - 3, ("body", "near_leg")),
+            (pose(lean=22, rise=2, near=self.SEATED, far=self.TRAIL_IN), SEAT_X + 1, ("body", "near_leg")),
+            (pose(lean=12, rise=1, **seat_legs), SEAT_X, everything),
+            (pose(lean=0, **seat_legs), SEAT_X, everything),
+        ]
+        before = (stand, STAND_X, ())
+        for key in climb:
+            # Half-way to a pose, a part is still where it was: outside until the pose has it in.
+            add(between(before[0], key[0], 0.5), x=(before[1] + key[1]) / 2, door=DOOR_OPEN_DEG, inside=before[2])
+            add(key[0], x=key[1], door=DOOR_OPEN_DEG, inside=key[2])
+            before = key
+        seated = pose(**seat_legs)
+        for share in (0.6, 1.0):                            # he leans out for the door
+            add(pose(reach(share), lean=10 * share, **seat_legs), x=SEAT_X, door=DOOR_OPEN_DEG, inside=everything)
+        for step in range(1, 5):                            # and pulls it shut
+            add(pose(reach(1.0 - step / 4), lean=10 * (1.0 - step / 4), **seat_legs), x=SEAT_X,
+                door=DOOR_OPEN_DEG * (1.0 - _ease(step / 4)), inside=everything)
         for _ in range(3):
-            add(reach)
-        for step in (1, 2):
-            add(reach, door=20.0 * _ease(step / 2))
-        for step in range(1, 5):
-            add(stand, door=20.0 + (DOOR_OPEN_DEG - 20.0) * _ease(step / 4))
-        for step in range(1, 4):       # the upper body crosses into the opening, the feet come off the ground
-            add(("idle", 0, 1.0 - 0.3 * step), x=STAND_X + (SEAT_X - STAND_X) * _ease(step / 3),
-                door=DOOR_OPEN_DEG, inside=("body",))
-        for _ in range(4):
-            add(stand, x=SEAT_X, door=DOOR_OPEN_DEG, inside=everything)
-        for step in range(1, 5):
-            add(stand, x=SEAT_X, door=DOOR_OPEN_DEG * (1.0 - _ease(step / 4)), inside=everything)
-        for _ in range(4):
-            add(stand, x=SEAT_X, inside=everything)
+            add(seated, x=SEAT_X, inside=everything)
         return frames
 
-    def layer(self, pose, parts, shade: float = 1.0) -> np.ndarray:
-        action, index, legs = pose
+    def _leg(self, canvas: Image.Image, leg: tuple, far: bool) -> None:
+        """A bent leg from the hip joint: thigh, shin and shoe, outlined like the sprite."""
+        (knee_f, knee_d), (ankle_f, ankle_d) = leg
+        hip = (self.anchor_x, self.hip_y + 2)
+        knee = (hip[0] - knee_f, hip[1] + knee_d)           # facing left: forward is toward lower x
+        ankle = (hip[0] - ankle_f, hip[1] + ankle_d)
+        dim = 0.86 if far else 1.0
+
+        def tone(colour) -> tuple:
+            return (*(int(v * dim) for v in colour), 255)
+
+        draw = ImageDraw.Draw(canvas)
+
+        def limb(a, b, width, colour) -> None:
+            draw.line((a, b), fill=colour, width=width)
+            for x, y in (a, b):
+                half = width / 2.0
+                draw.ellipse((x - half, y - half, x + half - 1, y + half - 1), fill=colour)
+
+        def shoe(grow: int, colour) -> None:
+            # A boot: toe forward of the ankle, as long and as deep as the sprite's own.
+            draw.rectangle((ankle[0] - 6 - grow, ankle[1] - 1 - grow, ankle[0] + 2 + grow, ankle[1] + 2 + grow), fill=colour)
+
+        limb(hip, knee, self.THIGH + 2, tone(self.outline))
+        limb(knee, ankle, self.SHIN + 2, tone(self.outline))
+        shoe(1, tone(self.outline))
+        limb(hip, knee, self.THIGH, tone(self.cloth))
+        limb(knee, ankle, self.SHIN, tone(self.cloth))
+        # The underside of the thigh and the back of the shin are in shade.
+        draw.line(((hip[0], hip[1] + self.THIGH // 2 - 1), (knee[0], knee[1] + self.THIGH // 2 - 1)), fill=tone(self.cloth_dark))
+        draw.line(((knee[0] + self.SHIN // 2, knee[1]), (ankle[0] + self.SHIN // 2, ankle[1])), fill=tone(self.cloth_dark))
+        shoe(0, tone(self.shoe))
+
+    def layer(self, pose: dict, parts, shade: float = 1.0) -> np.ndarray:
         parts = {parts} if isinstance(parts, str) else set(parts)
-        image = self._cell(action, index)
-        hip = self.foot_y - self.HIP_ABOVE_FEET
-        if "body" not in parts:
-            image[:hip] = 0
-        if "near_leg" not in parts:
-            image[hip:] = 0
-        else:
-            # A leg being lifted in is shown shorter: its lower part is already out of sight.
-            image[hip + int(round(self.HIP_ABOVE_FEET * max(0.0, min(1.0, legs)))) + 1:] = 0
+        cell = self._cell(*pose["cell"])
+        canvas = Image.new("RGBA", (self.cell_w, self.cell_h), (0, 0, 0, 0))
+        near, far = pose["near"], pose["far"]
+        legs = cell.copy()
+        legs[:self.hip_y] = 0
+        if "far_leg" in parts:
+            if isinstance(far, tuple):
+                self._leg(canvas, far, True)
+            elif far == "stand":
+                canvas.alpha_composite(Image.fromarray(legs, "RGBA"))
+        if "body" in parts:
+            upper = cell.copy()
+            upper[self.hip_y + (0 if near is None else 2):] = 0     # over a drawn leg the hip joint is covered
+            torso = Image.fromarray(upper, "RGBA")
+            if abs(pose["lean"]) > 0.5:
+                # Facing left, leaning forward turns the top of the body toward lower x: anticlockwise.
+                torso = torso.rotate(pose["lean"], resample=Image.NEAREST, center=(self.anchor_x, self.hip_y))
+            canvas.alpha_composite(torso)
+        if "near_leg" in parts:
+            if isinstance(near, tuple):
+                self._leg(canvas, near, False)
+            elif near is None:
+                canvas.alpha_composite(Image.fromarray(legs, "RGBA"))
+        image = np.asarray(canvas).copy()
+        rise = int(round(pose["rise"]))
+        if rise > 0:
+            image[:-rise] = image[rise:]
+            image[-rise:] = 0
         rgb = image[..., :3].astype(np.int32) * self.tint // 255
         image[..., :3] = np.clip(rgb * shade, 0, 255).astype(np.uint8)
         return image
-
 
 # ---------------------------------------------------------------- compositing
 
@@ -458,7 +670,8 @@ class Compositor:
         self.door_rgba = door[:, DOOR_X0:DOOR_X1 + 1].copy()
         self.door_glass = self.glass[:, DOOR_X0:DOOR_X1 + 1].copy()
         self.driver = driver or Driver()
-        self.wheels = wheel_frames()
+        self.wheels = wheel_frames(self.body)
+        self.wheels_fast = wheel_frames(self.body, blurred=True)
         self.wheel_mask = _wheel_mask()
         rows = np.arange(SPRITE_H)[:, None]
         self.cabin_clip = self.door_mask & (rows <= SILL_Y)
@@ -483,10 +696,12 @@ class Compositor:
                         continue
                 cell[cy, cx] = image[y, x]
 
-    def frame(self, *, door: float = 0.0, entry: dict | None = None, wheel: int = 0, lights: bool = False) -> np.ndarray:
+    def frame(self, *, door: float = 0.0, entry: dict | None = None, wheel: int | None = None, lights: bool = False,
+              fast: bool = False) -> np.ndarray:
         sprite = self.body.copy()
-        if wheel:
-            sprite[self.wheel_mask] = self.wheels[wheel % DRIVE_FRAMES][self.wheel_mask]
+        if wheel is not None:
+            turned = (self.wheels_fast if fast else self.wheels)[wheel % DRIVE_FRAMES]
+            sprite[self.wheel_mask] = turned[self.wheel_mask]
         paint_cabin(sprite, self.door_mask)
         cell = np.zeros((CELL_H, CELL_W, 4), dtype=np.uint8)
         cell[OFF_Y:OFF_Y + SPRITE_H, OFF_X:OFF_X + SPRITE_W] = sprite
@@ -545,10 +760,13 @@ def build(out_root: Path = LIBRARY, review: Path | None = None, driver_id: str |
         ("headlights_on", [comp.frame(entry=seated, lights=True)], 1, False),
         ("enter_seq", enter, SEQ_FPS, False),
         ("exit_seq", enter[::-1], SEQ_FPS, False),
-        ("driving", [comp.frame(entry=seated, wheel=step) for step in range(DRIVE_FRAMES)], 24, True),
-        ("driving_lights", [comp.frame(entry=seated, lights=True, wheel=step) for step in range(DRIVE_FRAMES)], 24, True),
     ]
-    lit = {"headlights_on", "driving_lights"}
+    steps = range(DRIVE_FRAMES)
+    for lights, name in ((False, "driving"), (True, "driving_lights")):
+        rows.append((name, [comp.frame(entry=seated, lights=lights, wheel=step) for step in steps], 24, True))
+        rows.append((f"{name}_fast", [comp.frame(entry=seated, lights=lights, wheel=step, fast=True) for step in steps],
+                     24, True))
+    lit = {"headlights_on", "driving_lights", "driving_lights_fast"}
     columns = max(len(frames) for _, frames, _, _ in rows)
     sheet = np.zeros((len(rows) * CELL_H, columns * CELL_W, 4), dtype=np.uint8)
     states = {}
@@ -556,6 +774,12 @@ def build(out_root: Path = LIBRARY, review: Path | None = None, driver_id: str |
         for index, frame in enumerate(frames):
             sheet[row * CELL_H:(row + 1) * CELL_H, index * CELL_W:(index + 1) * CELL_W] = frame
         states[name] = {"row": row, "frames": len(frames), "fps": fps, "loop": loop}
+        if name.startswith("driving"):
+            # Drawn by distance rolled (see ROLL_PX), not by the clock; a prop that is given no
+            # movement still plays the frames at `fps`.
+            states[name]["roll_px"] = round(ROLL_PX, 3)
+            if not name.endswith("_fast"):
+                states[name]["fast"] = {"state": f"{name}_fast", "from_px": FAST_PX}
         if name in lit:
             states[name]["beam"] = beam_spec()
     folder = out_root / prop_id

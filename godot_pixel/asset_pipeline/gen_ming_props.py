@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Author two late-Ming pixel props: a wooden cheval de frise and an iron brazier.
+"""Author the late-Ming pixel props: a wooden cheval de frise, an iron brazier, the bar of a city gate.
 
 Pixels are binary alpha and snapped to the character palette so qc_prop passes.
 The 1px contour is the palette outline #1a1024. Wood, iron, and flame ramps are
@@ -409,11 +409,88 @@ def build_brazier() -> Path:
     )
 
 
+GATE_BAR_CELL = (64, 46)
+GATE_BAR_UP = 26          # px above the threshold at which the bar lies across the doors
+
+
+def _gate_bar(state: str) -> np.ndarray:
+    """The bar of a city gate. The cell's foot is the middle of the threshold.
+
+    default  across the doors in its two iron brackets, lashed with rope where it had snapped
+    fallen   snapped in two on the ground in front of the doors, one half propped on the other
+    taken    picked up: the splinters it left
+    """
+    width, height = GATE_BAR_CELL
+    buf = _blank(width, height)
+    ground = height - 1
+    if state == "default":
+        y = ground - GATE_BAR_UP
+        for x in range(2, width - 2):
+            for dy in range(-3, 4):
+                _put(buf, x, y + dy, WOOD_EDGE if dy == -3 else WOOD_DARK if dy == 3 else _wood(x, y + dy))
+        for bracket in (8, width - 9):                       # the iron staples on the door leaves
+            for dy in range(-5, 7):
+                for dx in (-3, -2, -1, 0, 1, 2, 3):
+                    if abs(dx) >= 2 or dy in (-5, 6):
+                        _put(buf, bracket + dx, y + dy, IRON_HI if dx == -3 or dy == -5 else IRON_MID)
+        middle = width // 2
+        for dx in range(-3, 4):                              # where it broke: bound round and round
+            for dy in range(-4, 5):
+                _put(buf, middle + dx, y + dy, ROPE_HI if (dx + dy) % 2 == 0 else ROPE)
+        _apply_outline(buf)
+        return buf
+    if state == "fallen":
+        for x in range(5, 31):                               # one half flat on the stones
+            for dy in range(0, 6):
+                _put(buf, x, ground - 1 - dy, WOOD_EDGE if dy == 5 else WOOD_DARK if dy == 0 else _wood(x, ground - dy))
+        _stroke(buf, 30, ground - 6, 55, ground - 14, 3, _wood)      # the other propped across its end
+        for x, y in ((31, ground - 5), (32, ground - 7), (30, ground - 6), (56, ground - 14), (57, ground - 12)):
+            _put(buf, x, y, WOOD_EDGE)                       # splintered ends
+        _apply_outline(buf)
+        for x, y in ((36, ground), (40, ground - 1), (27, ground), (59, ground)):
+            _put(buf, x, y, WOOD_LIGHT)                      # chips
+        return buf
+    for x, y in ((36, ground), (40, ground - 1), (27, ground), (59, ground), (18, ground), (45, ground)):
+        _put(buf, x, y, WOOD_LIGHT)
+        _put(buf, x + 1, y, WOOD_DARK)
+    return buf
+
+
+def build_gate_bar() -> Path:
+    states = ("default", "fallen", "taken")
+    sheet = _compose({(0, row): _gate_bar(state) for row, state in enumerate(states)}, 1, len(states), GATE_BAR_CELL)
+    meta = {
+        "schema_version": 1,
+        "prop_id": "ming_gate_bar",
+        "title": "城门门闩",
+        "role": "prop",
+        "era": "ming_1644",
+        "world": "ming",
+        "style_tier": "production_v2",
+        "allowed_roles": ["prop"],
+        "deprecated": False,
+        "tags": ["明代", "门闩", "城门", "城防"],
+        "cell": list(GATE_BAR_CELL),
+        "foot": [GATE_BAR_CELL[0] // 2, GATE_BAR_CELL[1] - 1],
+        "shadow_w": 0,
+        "holdable": False,
+        # Stands at the foot of the wall, on the gate's threshold, not on the lane people walk.
+        "stands": "back",
+        # What each state is, in the words the panel shows its writer.
+        "state_titles": {"default": "横在门上（门已闩好）", "fallen": "断在门前的地上", "taken": "被人拿在手里"},
+        "states": {state: {"row": row, "frames": 1, "fps": 1, "loop": False} for row, state in enumerate(states)},
+    }
+    return _write_prop(
+        "ming_gate_bar",
+        meta,
+        sheet,
+        "the wooden bar of a late Ming city gate: across the doors, snapped on the ground, taken up; night pixel art",
+    )
+
+
 def main() -> int:
-    barricade = build_barricade()
-    brazier = build_brazier()
-    print(f"wrote {barricade}")
-    print(f"wrote {brazier}")
+    for folder in (build_barricade(), build_brazier(), build_gate_bar()):
+        print(f"wrote {folder}")
     return 0
 
 
