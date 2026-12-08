@@ -78,6 +78,9 @@ var _cutout_cache := {}
 var _shadow_stamp := {}
 var sprite_ops: Array = []
 var shadow_ops: Array = []
+var actor_ops: Array = []
+var _logging_actor := false
+var _flash_cache := {}
 var _sprite_cache := {}
 var _static_canvas: Image = null
 var _static_key := ""
@@ -150,6 +153,7 @@ func _draw() -> void:
 	_native_plate = null
 	sprite_ops.clear()
 	shadow_ops.clear()
+	actor_ops.clear()
 	_door_cover.clear()
 	var shot := _shot_for(frame)
 	var anim_frame := JuiceFX.effective_frame(shot, frame)
@@ -161,6 +165,9 @@ func _draw() -> void:
 	var cam := _camera(shot, actors)
 	_paint_world(scene, states, actors, prop_items, cam, anim_frame, shot)
 	cam = _camera(shot, actors)
+	var struck := JuiceFX.impact_frame_local(shot, frame)
+	if struck >= 0:
+		_paint_impact_frame(cam, struck)
 	_paint_effects(scene, shot, frame, cam)
 	var shake := JuiceFX.compute_shake(shot, frame)
 	_present(cam, shake)
@@ -252,14 +259,18 @@ func _sample_track(actor: Dictionary, index: int) -> Dictionary:
 		# Film frames the animation is already into when the track starts, so a pose reached in
 		# the previous shot (a body on the ground) is held instead of being played again.
 		"anim_offset": maxi(0, int(track.get("anim_offset", 0))),
-		# rate: the animation plays this many times faster (a hurried walk, a limp).
+		# rate: the animation plays this many times faster (a hurried walk, a limp); 0 holds the
+		#   frame the track starts on (anim_offset) for the whole track: a blow held as it lands.
 		# hop: pixels the feet leave the ground at the top of a leap over the track.
 		# wounds: where the body has been hit ("arm", "chest", "leg"...), shown as blood on it.
 		# gore: the body is cut apart on this track, see _draw_gore.
-		"rate": clampf(float(track.get("rate", 1.0)), 0.25, 4.0),
+		# ghost: how many after-images trail a figure that moves fast (a lunge, a dash).
+		"rate": clampf(float(track.get("rate", 1.0)), 0.0, 4.0),
 		"hop": int(track.get("hop", 0)),
 		"wounds": track.get("wounds", []),
 		"gore": track.get("gore", {}),
+		"ghost": int(track.get("ghost", 0)),
+		"vx": (float(dest[0]) - float(origin[0])) / float(maxi(1, span - 1)),
 	}
 
 func _prop_runtime(shot: Dictionary, index: int) -> Array:
@@ -1910,6 +1921,8 @@ func _commit_sprite(image: Image, top: Vector2i, clip_h: int = -1) -> void:
 	var height := image.get_height() if clip_h < 0 else mini(image.get_height(), clip_h)
 	if width <= 0 or height <= 0:
 		return
+	if _logging_actor:
+		actor_ops.append({"image": image, "top": top, "w": width, "h": height})
 	if draw_scale == 1:
 		master.blend_rect(image, Rect2i(0, 0, width, height), top)
 		return
@@ -2384,7 +2397,9 @@ func _paint_world(scene: Dictionary, states: Dictionary, actors: Dictionary, pro
 	for entry in draw_list:
 		var kind := str(entry.kind)
 		if kind == "actor":
+			_logging_actor = true
 			_draw_actor(scene, actors[str(entry.id)], str(entry.id), prop_items, anim_frame, shot)
+			_logging_actor = false
 		elif kind == "prop":
 			if bool(entry.item.get("mounted", false)):
 				continue
@@ -2507,17 +2522,9 @@ func _draw_actor(scene: Dictionary, sample: Dictionary, actor_id: String, prop_i
 	var flip_side := facing < 0 and (dir_name == "side" or directions.is_empty())
 	var held_prop_id := _baked_prop_id(actor, actor_id, prop_items, action)
 	var image := _actor_image(actor, action, index, dir_name, flip_side, scene.tint, held_prop_id)
-	if not shot.is_empty() and JuiceFX.is_actor_flashing(shot, actor_id, frame):
-		var flash := image.duplicate()
-		for fy in flash.get_height():
-			for fx in flash.get_width():
-				var c: Color = flash.get_pixel(fx, fy)
-				if c.a8 > 0:
-					if c.r8 + c.g8 + c.b8 < 95:
-						flash.set_pixel(fx, fy, c)
-					else:
-						flash.set_pixel(fx, fy, Color8(mini(255, roundi(255 * 0.78 + c.r8 * 0.22)), mini(255, roundi(248 * 0.78 + c.g8 * 0.22)), mini(255, roundi(224 * 0.78 + c.b8 * 0.22)), 255))
-		image = flash
+	var flash_mode := 0 if shot.is_empty() else JuiceFX.flash_mode(shot, actor_id, frame)
+	if flash_mode != 0:
+		image = _flashed(image, flash_mode)
 	var foot: Vector2i = actor.foot
 	var cell: Vector2i = actor.cell
 	var anchor_x := foot.x if not flip_side else cell.x - 1 - foot.x
@@ -2555,6 +2562,11 @@ func _draw_actor(scene: Dictionary, sample: Dictionary, actor_id: String, prop_i
 		_shadow(int(sample.x) + shadow_dx, int(sample.y), shadow_w, scene.shadow)
 	if bool(scene.data.get("wet_ground", false)) and not riding:
 		_paint_wet_reflection(image, top, int(sample.y))
+	var ghosts := int(sample.get("ghost", 0))
+	var ghost_vx := float(sample.get("vx", 0.0))
+	if ghosts > 0 and divisor == 1 and absf(ghost_vx) >= 1.0:
+		for k in range(mini(ghosts, 4), 0, -1):
+			_commit_sprite(_ghosted(image, k), top - Vector2i(roundi(ghost_vx * float(k) * 1.6), 0))
 	var keep_ratio := 1.0
 	if sill_clip_px > 0 and image.get_height() > 0:
 		keep_ratio = float(image.get_height() - sill_clip_px) / float(image.get_height())
@@ -2587,6 +2599,88 @@ func _draw_actor(scene: Dictionary, sample: Dictionary, actor_id: String, prop_i
 			prop_centers[str(item.id)] = _variant_prop_center(view, index, cell.x, flip_side, top, hand_world, divisor)
 			continue
 		_draw_held_prop(item, hand_world, divisor, flip_side)
+
+func _flashed(image: Image, mode: int) -> Image:
+	# A struck figure: 1 is its whole shape in white, 2 the figure flushed red.
+	var key := "f%d|%d" % [image.get_instance_id(), mode]
+	if _flash_cache.has(key):
+		return _flash_cache[key]
+	var out: Image = image.duplicate()
+	for fy in out.get_height():
+		for fx in out.get_width():
+			var c: Color = out.get_pixel(fx, fy)
+			if c.a8 == 0:
+				continue
+			if mode == 1:
+				out.set_pixel(fx, fy, Color8(255, 252, 236, 255))
+			else:
+				out.set_pixel(fx, fy, Color8(mini(255, c.r8 + 110), int(c.g8 * 0.45), int(c.b8 * 0.45), 255))
+	_flash_cache[key] = out
+	return out
+
+func _ghosted(image: Image, k: int) -> Image:
+	# An after-image of a fast figure: its shape in a cold pale tone, fainter the further behind.
+	var key := "h%d|%d" % [image.get_instance_id(), k]
+	if _flash_cache.has(key):
+		return _flash_cache[key]
+	var out: Image = image.duplicate()
+	var alpha := clampi(150 - k * 34, 30, 255)
+	for gy in out.get_height():
+		for gx in out.get_width():
+			var c: Color = out.get_pixel(gx, gy)
+			if c.a8 > 0:
+				out.set_pixel(gx, gy, Color8(int(c.r8 * 0.4 + 120.0), int(c.g8 * 0.4 + 138.0), int(c.b8 * 0.4 + 153.0), alpha))
+	_flash_cache[key] = out
+	return out
+
+func _paint_impact_frame(cam: Dictionary, local: int) -> void:
+	# The instant a decisive blow lands, drawn as an animator's impact frame: everything but the
+	# figures goes to one flat tone and the figures to its opposite, flipping frame by frame.
+	# Effects are painted after this, so blood and sparks keep their colour on top of it.
+	var dark := Color8(10, 10, 14, 255)
+	var light := Color8(250, 248, 240, 255)
+	var ground := dark if local % 2 == 0 else light
+	var figure := light if local % 2 == 0 else dark
+	var view := Rect2i(int(cam.x), int(cam.y), int(cam.w), int(cam.h)).intersection(Rect2i(0, 0, master.get_width(), master.get_height()))
+	if not view.has_area():
+		return
+	master.fill_rect(view, ground)
+	for op in actor_ops:
+		var image: Image = op.image
+		var key := "s%d|%d" % [image.get_instance_id(), local % 2]
+		if not _flash_cache.has(key):
+			var shape: Image = image.duplicate()
+			for sy in shape.get_height():
+				for sx in shape.get_width():
+					if shape.get_pixel(sx, sy).a8 > 0:
+						shape.set_pixel(sx, sy, figure)
+			_flash_cache[key] = shape
+		var cut: Image = _flash_cache[key]
+		var top: Vector2i = op.top
+		master.blend_rect(cut, Rect2i(0, 0, mini(cut.get_width(), int(op.w)), mini(cut.get_height(), int(op.h))), top)
+
+func _shifted_region(region: Image, by: Vector2i) -> Image:
+	# The region moved by `by` pixels, with the row or column that the move brought to the edge
+	# drawn out over the gap behind it.
+	var w := region.get_width()
+	var h := region.get_height()
+	var moved := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
+	moved.blit_rect(region, Rect2i(0, 0, w, h), by)
+	if by.y < 0:
+		for k in range(-by.y):
+			moved.blit_rect(region, Rect2i(0, h - 1, w, 1), Vector2i(by.x, h + by.y + k))
+	elif by.y > 0:
+		for k in range(by.y):
+			moved.blit_rect(region, Rect2i(0, 0, w, 1), Vector2i(by.x, k))
+	if by.x < 0:
+		var last := moved.get_region(Rect2i(w + by.x - 1, 0, 1, h))
+		for k in range(-by.x):
+			moved.blit_rect(last, Rect2i(0, 0, 1, h), Vector2i(w + by.x + k, 0))
+	elif by.x > 0:
+		var first := moved.get_region(Rect2i(by.x, 0, 1, h))
+		for k in range(by.x):
+			moved.blit_rect(first, Rect2i(0, 0, 1, h), Vector2i(k, 0))
+	return moved
 
 func _resolve_action(actor: Dictionary, action: String) -> String:
 	if actor.frames.has(action):
@@ -3157,6 +3251,14 @@ func _camera(shot: Dictionary, actors: Dictionary) -> Dictionary:
 	if render_mode == "realism":
 		var sway := roundi(sin(float(frame) * 0.17) * 3.0)
 		x = clampi(x + sway, 0, maxi(0, master.get_width() - win_w))
+	# A decisive blow: the wide camera jumps in on where it lands for as long as it is held.
+	var punch := JuiceFX.punch_in(shot, frame)
+	if zoom == 1 and punch.size() >= 2:
+		zoom = 2
+		win_w = int(float(logical_w) / 2.0)
+		win_h = int(float(logical_h) / 2.0)
+		x = clampi(int(punch[0]) - (win_w >> 1), 0, maxi(0, master.get_width() - win_w))
+		y = clampi(int(punch[1]) - (win_h >> 1), 0, maxi(0, master.get_height() - win_h))
 	return {"x": x, "y": y, "w": win_w, "h": win_h, "zoom": zoom}
 
 func _present(cam: Dictionary, shake: Vector2i = Vector2i.ZERO) -> void:
@@ -3175,6 +3277,11 @@ func _present(cam: Dictionary, shake: Vector2i = Vector2i.ZERO) -> void:
 	var region: Image
 	if draw_scale == 1:
 		region = master.get_region(Rect2i(sx, sy, int(cam.w), int(cam.h)))
+		# A shake that would carry the view past the edge of the scene still moves the picture:
+		# the scene's last row or column is drawn out over what the move uncovers.
+		var lost := Vector2i(sx - (int(cam.x) + shake.x), sy - (int(cam.y) + shake.y))
+		if lost != Vector2i.ZERO:
+			region = _shifted_region(region, lost)
 		if int(cam.zoom) > 1:
 			region.resize(view_w, view_h, Image.INTERPOLATE_NEAREST)
 	else:
@@ -3212,14 +3319,14 @@ func _paint_effects(scene: Dictionary, shot: Dictionary, index: int, cam: Dictio
 			continue
 		var kind := str(ev.get("kind", ""))
 		var rect := _rect_from(ev.get("rect", null), _fallback_rect(kind, weather))
-		if kind in ["muzzle_flash", "shell_eject", "hit_sparks", "parry_sparks", "wall_ricochet", "armor_chips", "explosion", "slash_arc", "speed_lines", "blood_burst", "blood_pool", "dust_puff"]:
+		if kind in ["muzzle_flash", "shell_eject", "hit_sparks", "parry_sparks", "wall_ricochet", "armor_chips", "explosion", "slash_arc", "speed_lines", "blood_burst", "blood_pool", "dust_puff", "impact_burst", "screen_flash", "tracer"]:
 			if kind == "explosion" and not explosion_loaded:
 				explosion_loaded = true
 				var exp_path := library.path_join("props/explosion_pack/sheet.png").replace("\\", "/")
 				if FileAccess.file_exists(exp_path):
 					explosion_sheet = _load_image(exp_path, false)
 			JuiceFX.paint_effect(master, kind, _clamp_rect(rect), index - start, length, ev, cam, explosion_sheet)
-		elif kind != "screen_shake" and kind != "hit_stop" and kind != "hit_flash":
+		elif kind != "screen_shake" and kind != "hit_stop" and kind != "hit_flash" and kind != "impact_frame" and kind != "impact_zoom":
 			_draw_effect(kind, _clamp_rect(rect), index, ev.get("period", null), scene_data)
 
 func _night_grade(rect: Rect2i) -> void:

@@ -57,9 +57,57 @@ static func is_actor_flashing(shot: Dictionary, actor_id: String, frame: int) ->
 	return false
 
 
+static func flash_mode(shot: Dictionary, actor_id: String, frame: int) -> int:
+	## How a struck figure is shown on this frame. 0: as it is. 1: the whole figure white (the
+	## first two frames of a hit). 2: flushed red (every other frame after that).
+	for ev in shot.get("events", []):
+		if str(ev.get("op", "")) != "effect" or str(ev.get("kind", "")) != "hit_flash":
+			continue
+		if str(ev.get("actor", "")) != actor_id:
+			continue
+		var start := int(ev.get("frame", 0))
+		var length := maxi(1, int(ev.get("frames", 2)))
+		if frame >= start and frame < start + length:
+			var local := frame - start
+			if local < 2:
+				return 1
+			return 2 if (local % 2) == 0 else 0
+	return 0
+
+
+static func impact_frame_local(shot: Dictionary, frame: int) -> int:
+	## Frames into an "impact_frame" effect (the picture reduced to black and white silhouettes
+	## for the instant a decisive blow lands), or -1 when none is showing.
+	for ev in shot.get("events", []):
+		if str(ev.get("op", "")) != "effect" or str(ev.get("kind", "")) != "impact_frame":
+			continue
+		var start := int(ev.get("frame", 0))
+		if frame >= start and frame < start + maxi(1, int(ev.get("frames", 2))):
+			return frame - start
+	return -1
+
+
+static func punch_in(shot: Dictionary, frame: int) -> Array:
+	## [x, y] in the scene that a wide camera jumps in on while an "impact_zoom" effect lasts
+	## (the middle of its rect), or [] when none is showing.
+	for ev in shot.get("events", []):
+		if str(ev.get("op", "")) != "effect" or str(ev.get("kind", "")) != "impact_zoom":
+			continue
+		var start := int(ev.get("frame", 0))
+		if frame < start or frame >= start + maxi(1, int(ev.get("frames", 4))):
+			continue
+		var rect = ev.get("rect", null)
+		if rect is Array and rect.size() >= 4:
+			return [int(rect[0]) + int(rect[2]) / 2, int(rect[1]) + int(rect[3]) / 2]
+	return []
+
+
 static func compute_shake(shot: Dictionary, frame: int) -> Vector2i:
-	var ox := 0
-	var oy := 0
+	## The camera is struck. With "facing" it kicks the way the blow travels, rebounds and
+	## settles; without, it is thrown about. "amp" is the first kick in scene pixels (3 unless
+	## given; an explosion's is 6).
+	var ox := 0.0
+	var oy := 0.0
 	for ev in shot.get("events", []):
 		if str(ev.get("op", "")) != "effect":
 			continue
@@ -68,17 +116,24 @@ static func compute_shake(shot: Dictionary, frame: int) -> Vector2i:
 			continue
 		var start := int(ev.get("frame", 0))
 		var length := maxi(1, int(ev.get("frames", 8)))
-		var shake_len := mini(length, 12) if kind == "explosion" else length
+		var shake_len := mini(length, 14) if kind == "explosion" else length
 		if frame < start or frame >= start + shake_len:
 			continue
 		var local := frame - start
-		var amp := 5 if kind == "explosion" else 3
+		var amp := float(ev.get("amp", 6.0 if kind == "explosion" else 3.0))
 		var decay := 1.0 - float(local) / float(maxi(1, shake_len))
-		var mag := maxi(1, roundi(float(amp) * decay))
+		var mag := maxf(1.0, amp * decay * decay)
 		var h := _mix(frame * 131 + start * 17)
-		ox += ((h % 3) - 1) * mag
-		oy += (((h >> 3) % 3) - 1) * maxi(1, mag / 2)
-	return Vector2i(ox, oy)
+		var push := int(ev.get("facing", 0)) if kind == "screen_shake" else 0
+		var swing := 1.0 if local % 2 == 0 else -0.7
+		if push != 0:
+			ox += float(push) * swing * mag
+			oy += float(((h >> 3) % 3) - 1) * mag * 0.45
+		else:
+			var angle := float(h % 628) / 100.0
+			ox += cos(angle) * mag * swing
+			oy += sin(angle) * mag * 0.8
+	return Vector2i(roundi(ox), roundi(oy))
 
 
 static func paint_effect(im: Image, kind: String, rect: Rect2i, local: int, length: int, ev: Dictionary, cam: Dictionary, explosion_sheet: Image = null) -> void:
@@ -101,7 +156,13 @@ static func paint_effect(im: Image, kind: String, rect: Rect2i, local: int, leng
 		"explosion":
 			_explosion(im, rect, local, length, explosion_sheet)
 		"slash_arc":
-			_slash_arc(im, rect, local, dir)
+			_slash_arc(im, rect, local, dir, ev)
+		"impact_burst":
+			_impact_burst(im, rect, local, length, dir, ev)
+		"screen_flash":
+			_screen_flash(im, cam, local, length, ev)
+		"tracer":
+			_tracer(im, rect, local, ev)
 		"speed_lines":
 			_speed_lines(im, cam, local, dir)
 		"blood_burst":
@@ -391,19 +452,136 @@ static func _explosion(im: Image, rect: Rect2i, local: int, length: int, sheet: 
 		_rect(im, dx, dy, 2, 2, Color8(251, 201, 82, 255) if local < 6 else Color8(89, 92, 104, 255))
 
 
-static func _slash_arc(im: Image, rect: Rect2i, local: int, dir: int) -> void:
+static func _disc(im: Image, cx: int, cy: int, r: int, color: Color) -> void:
+	for dy in range(-r, r + 1):
+		var half := int(sqrt(float(r * r - dy * dy)))
+		_rect(im, cx - half, cy + dy, half * 2 + 1, 1, color)
+
+
+static func _slash_arc(im: Image, rect: Rect2i, local: int, dir: int, ev: Dictionary = {}) -> void:
+	## The sweep of a blade: a crescent, thick in the middle and drawn out to points, that opens
+	## along the cut from the top down and thins as it fades. The rect gives its size. "tone"
+	## "blood" is for the cut that goes through a man.
 	var cx := rect.position.x + rect.size.x / 2
 	var cy := rect.position.y + rect.size.y / 2
 	var r := maxi(12, mini(rect.size.x, rect.size.y) / 2)
-	var white := Color8(238, 242, 245, 255)
-	var gold := Color8(250, 224, 164, 255)
-	var span := 1.45 - float(local) * 0.14
-	for i in range(22):
-		var a := -span + (2.0 * span) * (float(i) / 21.0)
-		var px := cx + dir * roundi(cos(a) * float(r))
-		var py := cy + roundi(sin(a) * float(r))
-		_rect(im, px, py, 2, 2, white if local < 2 else gold)
-		_plot(im, px - dir * 2, py, gold)
+	var white := Color8(250, 252, 255, 255)
+	var pale := Color8(190, 226, 250, 255)
+	var deep := Color8(96, 150, 214, 255)
+	if str(ev.get("tone", "")) == "blood":
+		pale = Color8(250, 150, 140, 255)
+		deep = Color8(190, 40, 40, 255)
+	var span := 1.5
+	var thick := maxf(1.0, float(r) * 0.24 - float(local) * 0.9)
+	var opened := clampf(float(local + 1) / 2.0, 0.0, 1.0)
+	var steps := r * 3
+	for i in range(steps + 1):
+		var u := float(i) / float(steps)
+		if u > opened:
+			break
+		var a := -span + 2.0 * span * u
+		var width := maxi(1, roundi(thick * sin(u * PI)))
+		for k in range(width):
+			var rr := float(r) - float(k)
+			var px := cx + dir * roundi(cos(a) * rr)
+			var py := cy + roundi(sin(a) * rr)
+			var c := deep
+			if k == 0 and local < 3:
+				c = white
+			elif k < maxi(1, width / 2):
+				c = pale
+			_plot(im, px, py, c)
+			_plot(im, px, py + 1, c)
+
+
+static func _impact_burst(im: Image, rect: Rect2i, local: int, length: int, dir: int, ev: Dictionary) -> void:
+	## The star a heavy blow throws out where it lands: a white core, spikes that shoot out and
+	## thin, and a ring that opens around them. "size" is how long the spikes get; "tone" picks
+	## the colours ("steel" for blade on blade, "blood", otherwise fire).
+	var cx := rect.position.x + rect.size.x / 2
+	var cy := rect.position.y + rect.size.y / 2
+	var size := clampi(int(ev.get("size", 16)), 6, 56)
+	var tone := str(ev.get("tone", "fire"))
+	var core := Color8(255, 255, 240, 255)
+	var mid := Color8(255, 220, 96, 255)
+	var edge := Color8(255, 128, 40, 255)
+	if tone == "steel":
+		mid = Color8(200, 236, 255, 255)
+		edge = Color8(120, 180, 255, 255)
+	elif tone == "blood":
+		mid = Color8(240, 70, 60, 255)
+		edge = Color8(150, 20, 24, 255)
+	var t := float(local) / float(maxi(1, length - 1))
+	var outer := float(size) * (0.55 + 0.45 * minf(1.0, float(local + 1) / 2.0))
+	var inner := float(size) * 0.9 * t
+	var spikes := 10
+	for i in range(spikes):
+		var h := _mix(i * 61 + 17)
+		var angle := (float(i) + float(h % 100) / 180.0) * TAU / float(spikes)
+		var reach := outer * (0.6 + float((h >> 4) % 5) * 0.1)
+		if i % 2 == 1:
+			reach *= 0.62
+		if cos(angle) * float(dir) > 0.3:
+			reach *= 1.35
+		if reach <= inner:
+			continue
+		var x0 := cx + roundi(cos(angle) * inner)
+		var y0 := cy + roundi(sin(angle) * inner * 0.8)
+		var x1 := cx + roundi(cos(angle) * reach)
+		var y1 := cy + roundi(sin(angle) * reach * 0.8)
+		_line(im, x0, y0, x1, y1, mid if local < 2 else edge)
+		if local < 3 and i % 2 == 0:
+			_line(im, x0, y0 + 1, x1, y1 + 1, core if local < 1 else mid)
+			_line(im, x0 + 1, y0, x1 + 1, y1, core if local < 1 else mid)
+	if local < 3:
+		_disc(im, cx, cy, maxi(2, size / 4 - local), core)
+	if local >= 1:
+		var ring := float(size) * (0.35 + 0.75 * t)
+		for i in range(28):
+			if (i + local) % 3 == 0:
+				continue
+			var a := float(i) * TAU / 28.0
+			_plot(im, cx + roundi(cos(a) * ring), cy + roundi(sin(a) * ring * 0.8), mid if local < 4 else edge)
+
+
+static func _screen_flash(im: Image, cam: Dictionary, local: int, length: int, ev: Dictionary) -> void:
+	## The whole picture washed with light for a frame or two: a shot going off, steel meeting
+	## steel, an explosion. "strength" is how much of the picture it covers at its brightest.
+	var strength := clampf(float(ev.get("strength", 0.55)), 0.05, 1.0) * (1.0 - float(local) / float(maxi(1, length)))
+	var tone := Color(1.0, 0.98, 0.92, strength)
+	if str(ev.get("tone", "")) == "red":
+		tone = Color(0.78, 0.1, 0.1, strength)
+	var w := int(cam.get("w", 320))
+	var h := int(cam.get("h", 180))
+	if w <= 0 or h <= 0:
+		return
+	var wash := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
+	wash.fill(tone)
+	im.blend_rect(wash, Rect2i(0, 0, w, h), Vector2i(int(cam.get("x", 0)), int(cam.get("y", 0))))
+
+
+static func _tracer(im: Image, rect: Rect2i, local: int, ev: Dictionary) -> void:
+	## The line a bullet draws from the muzzle (the middle of the rect) to "target_pt": whole and
+	## white-hot on the frame of the shot, broken and fading after it.
+	var tp = ev.get("target_pt", null)
+	if not (tp is Array and tp.size() >= 2):
+		return
+	var x0 := rect.position.x + rect.size.x / 2
+	var y0 := rect.position.y + rect.size.y / 2
+	var x1 := int(tp[0])
+	var y1 := int(tp[1])
+	var hot := Color8(255, 252, 226, 255)
+	var warm := Color8(255, 196, 88, 255)
+	if local <= 0:
+		_line(im, x0, y0, x1, y1, hot)
+		_line(im, x0, y0 + 1, x1, y1 + 1, warm)
+		return
+	var steps := maxi(absi(x1 - x0), absi(y1 - y0))
+	for i in range(steps + 1):
+		if ((i / 5) + local) % 3 != 0:
+			continue
+		var u := float(i) / float(maxi(1, steps))
+		_plot(im, roundi(lerpf(float(x0), float(x1), u)), roundi(lerpf(float(y0), float(y1), u)), warm)
 
 
 static func _speed_lines(im: Image, cam: Dictionary, local: int, dir: int) -> void:

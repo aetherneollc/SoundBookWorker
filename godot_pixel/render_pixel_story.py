@@ -45,6 +45,7 @@ V2_EFFECTS = {
     "speed_lines", "screen_shake", "hit_stop", "hit_flash",
     "parry_sparks", "wall_ricochet", "armor_chips", "dust_haze", "embers", "night_grade",
     "blood_burst", "blood_pool", "dust_puff",
+    "impact_burst", "screen_flash", "tracer", "impact_frame", "impact_zoom",
 }
 V2_CARDS = {"phone", "sms", "notice", "title"}
 V2_OPTIONAL = {
@@ -414,7 +415,11 @@ def _check_tracks(actor: dict, shot_start: int, shot_end: int, actions: dict) ->
         if "scale" in track and track.get("scale") is not None:
             _check_scale(track.get("scale"))
         rate = track.get("rate", 1.0)
-        require(type(rate) in (int, float) and not isinstance(rate, bool) and 0.25 <= rate <= 4, "track rate must be 0.25 to 4")
+        # 0 holds one frame of the action for the whole track (a blow held as it lands).
+        require(type(rate) in (int, float) and not isinstance(rate, bool) and (rate == 0 or 0.25 <= rate <= 4),
+                "track rate must be 0, or 0.25 to 4")
+        ghost = track.get("ghost", 0)
+        require(_is_int(ghost) and 0 <= ghost <= 4, "track ghost must be 0 to 4")
         if action in {"walk", "run", "ride"}:
             require(action in actions, f"missing {action} action")
             _check_stride(action, actions[action], start, end, origin, dest, float(rate))
