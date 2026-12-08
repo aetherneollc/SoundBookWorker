@@ -70,6 +70,30 @@ what keeps a bad cheap take from costing a character.
 A character made for one story is filmed doing only what that story has it do (`needs`), which
 takes further clips off these counts.
 
+### What the first characters made by the render workflow showed
+
+The first film ordered through the panel (2026-12-08) had the workflow make two swordsmen. The
+supporting one needed seven clips: three passed on the cheap first take, four were retaken with
+Kling ($0.71 + $1.12 = $1.83), and two of those were still refused. Looking at why:
+
+- **The walk was fine.** The check could not follow a planted foot (black trousers, legs crossing
+  each other), measured a ground speed of zero and refused both takes. A gait whose step is
+  steady but whose feet cannot be followed is now given the usual speed of that gait.
+- **The hit, the parry and the fall had strangers in them.** Asked for someone "struck by a blow
+  from the right", both models painted the blow: a spear, another man's blade, a burst of light.
+  The checks let two of these through and they were traced into the sprite. The same was found
+  in two characters of the library made earlier with Kling.
+
+The clips now ask for the reaction alone ("flinches as if something had hit his shoulder ... he
+is the only thing in the picture"), and a clip with light or colours that are not the actor's
+own is refused. With that wording six clips were filmed with the cheap model (three of the new
+character, three to replace the bad ones of the library): all six passed on the first take, at
+$0.10 each.
+
+So the order of takes changed: the cheap model, the cheap model again steered differently, and
+Kling only as a third take for a clip the character cannot do without. A clip that passes on a
+cheap take costs $0.10; one that needs all three costs $0.48.
+
 ## What can still be saved
 
 | Lever | Saving | State |
