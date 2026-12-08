@@ -725,6 +725,23 @@ def _cache_stage(frames_each=12, shots=3):
     return stage
 
 
+def test_a_shot_drawn_by_other_code_is_not_taken_from_the_cache(tmp_path, monkeypatch):
+    """The player's scripts are part of what a cached shot was made from: change how an effect
+    is painted and every shot is rendered again."""
+    _library(tmp_path)
+    stage = _cache_stage()
+    code = tmp_path / "player"
+    (code / "v2").mkdir(parents=True)
+    for filename in story.PLAYER_FILES_V2:
+        (code / "v2" / filename).write_text(f"# {filename}\n", encoding="utf-8")
+    monkeypatch.setattr(story, "ROOT", code)
+    before = [plan["hash"] for plan in story.plan_shot_cache(stage, tmp_path, "landscape", "production")]
+    assert before == [plan["hash"] for plan in story.plan_shot_cache(stage, tmp_path, "landscape", "production")]
+    (code / "v2" / "juice_fx.gd").write_text("# juice_fx.gd\n# the sight is in the middle of the view\n", encoding="utf-8")
+    after = [plan["hash"] for plan in story.plan_shot_cache(stage, tmp_path, "landscape", "production")]
+    assert all(new != old for new, old in zip(after, before))
+
+
 def test_shot_cache_hash_cascades_only_when_the_exit_world_changes(tmp_path):
     _library(tmp_path)
     stage = _cache_stage()

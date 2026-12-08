@@ -1774,9 +1774,31 @@ textures/canvas_textures/default_texture_filter=0
 ''', encoding="utf-8")
 
 
+# The player: the scripts a v2 project is made of.
+PLAYER_FILES_V2 = ("story_player_v2.gd", "story_player_v2.tscn", "road_art.gd", "juice_fx.gd", "drive_fpv.gd", "iso_battlefield.gd")
+_PLAYER_CODE: dict[tuple, str] = {}
+
+
+def player_code_digest() -> str:
+    """One hash of the player's own code. A shot drawn by other code is another shot: without
+    this in its cache digest, a change to how an effect is painted left every cached shot that
+    uses it as it was, and a re-render into the same folder showed the old picture."""
+    files = [ROOT / "v2" / filename for filename in PLAYER_FILES_V2]
+    stamp = tuple((path.name, path.stat().st_mtime_ns, path.stat().st_size) for path in files if path.is_file())
+    if stamp not in _PLAYER_CODE:
+        digest = hashlib.sha256()
+        for path in files:
+            if path.is_file():
+                digest.update(path.name.encode("utf-8"))
+                digest.update(path.read_bytes())
+        _PLAYER_CODE.clear()
+        _PLAYER_CODE[stamp] = digest.hexdigest()
+    return _PLAYER_CODE[stamp]
+
+
 def make_project_v2(root: Path, width: int, height: int, profile: dict | None = None) -> None:
     v2 = ROOT / "v2"
-    for filename in ("story_player_v2.gd", "story_player_v2.tscn", "road_art.gd", "juice_fx.gd", "drive_fpv.gd", "iso_battlefield.gd"):
+    for filename in PLAYER_FILES_V2:
         src = v2 / filename
         if src.is_file():
             shutil.copyfile(src, root / filename)
@@ -2267,6 +2289,7 @@ def shot_cache_digest(shot: dict, input_snapshot: dict, asset_hashes: list, aspe
         "texture_resolutions": _texture_resolutions(asset_hashes),
         "render_profile": _profile_for_digest(profile),
         "renderer_version": RENDERER_VERSION,
+        "player_code": player_code_digest(),
         "aspect": aspect,
         "output_mode": output_mode,
         "local_shot_captions": captions,
