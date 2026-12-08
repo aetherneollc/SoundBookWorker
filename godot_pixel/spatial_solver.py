@@ -150,6 +150,10 @@ def _motion_issues(actors: list, shot: dict, *, min_gap_px: int, same_lane_dy: i
     seen_overlap: set[tuple[str, str]] = set()
     seen_flip: set[tuple[str, str]] = set()
     last_left: dict[tuple[str, str], str] = {}
+    # A shot may say that two actors pass each other on purpose (a cut delivered at a run, past
+    # the other man): "crossings": [[id, id], ...]. Those pairs may overlap and swap sides.
+    meant = {tuple(sorted(str(name) for name in pair)) for pair in shot.get("crossings") or []
+             if isinstance(pair, (list, tuple)) and len(pair) == 2}
     for frame in frames:
         living = []
         for actor in actors:
@@ -168,6 +172,8 @@ def _motion_issues(actors: list, shot: dict, *, min_gap_px: int, same_lane_dy: i
                 if abs(ay - by) > same_lane_dy:
                     continue
                 pair = tuple(sorted((a_id, b_id)))
+                if pair in meant:
+                    continue
                 sep = abs(ax - bx)
                 if sep < min_gap_px and pair not in seen_overlap:
                     seen_overlap.add(pair)

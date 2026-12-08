@@ -28,6 +28,8 @@ var vehicles := {}
 var traffic_sprites := {}
 var iso_units := {}
 var tint_cache := {}
+var _wound_cache := {}
+var _gore_cache := {}
 var prop_centers := {}
 var explosion_sheet: Image = null
 var explosion_loaded := false
@@ -250,6 +252,14 @@ func _sample_track(actor: Dictionary, index: int) -> Dictionary:
 		# Film frames the animation is already into when the track starts, so a pose reached in
 		# the previous shot (a body on the ground) is held instead of being played again.
 		"anim_offset": maxi(0, int(track.get("anim_offset", 0))),
+		# rate: the animation plays this many times faster (a hurried walk, a limp).
+		# hop: pixels the feet leave the ground at the top of a leap over the track.
+		# wounds: where the body has been hit ("arm", "chest", "leg"...), shown as blood on it.
+		# gore: the body is cut apart on this track, see _draw_gore.
+		"rate": clampf(float(track.get("rate", 1.0)), 0.25, 4.0),
+		"hop": int(track.get("hop", 0)),
+		"wounds": track.get("wounds", []),
+		"gore": track.get("gore", {}),
 	}
 
 func _prop_runtime(shot: Dictionary, index: int) -> Array:
@@ -2480,8 +2490,16 @@ func _draw_actor(scene: Dictionary, sample: Dictionary, actor_id: String, prop_i
 		sill_clip_px = int(round(lerpf(28.0, 10.0, track_prog / 0.45)))
 	if riding and not side_vehicle and actor.frames.has("ride"):
 		action = "ride"
+	var gore: Dictionary = sample.get("gore", {})
+	if not gore.is_empty() and actor.frames.has(str(gore.get("pose", ""))):
+		action = str(gore.get("pose"))
+	var hop := int(sample.get("hop", 0))
+	if hop != 0 and not riding:
+		planted.y -= roundi(float(hop) * 4.0 * track_prog * (1.0 - track_prog))
 	var spec: Dictionary = actor.actions.get(action, {})
-	var index := _anim_index(local + int(sample.get("anim_offset", 0)), spec)
+	var index := _anim_index(roundi(float(local) * float(sample.get("rate", 1.0))) + int(sample.get("anim_offset", 0)), spec)
+	if not gore.is_empty():
+		index = clampi(int(gore.get("pose_index", 0)), 0, maxi(0, int(spec.get("frames", 1)) - 1))
 	var facing := int(sample.facing)
 	if facing == 0:
 		facing = 1
@@ -2504,6 +2522,9 @@ func _draw_actor(scene: Dictionary, sample: Dictionary, actor_id: String, prop_i
 	var cell: Vector2i = actor.cell
 	var anchor_x := foot.x if not flip_side else cell.x - 1 - foot.x
 	var anchor_y := foot.y
+	var wounds: Array = sample.get("wounds", [])
+	if not wounds.is_empty():
+		image = _with_wounds(image, wounds, anchor_x, -1 if flip_side else 1)
 	if divisor == 2:
 		image = _nearest_half(image)
 		anchor_x = int(anchor_x / 2.0)
@@ -2518,6 +2539,9 @@ func _draw_actor(scene: Dictionary, sample: Dictionary, actor_id: String, prop_i
 		anchor_x = floori(float(contact_x) / divisor)
 		anchor_y = floori(float(contact[1]) / divisor)
 	var top := planted - Vector2i(anchor_x, anchor_y)
+	if not gore.is_empty():
+		_draw_gore(image, top, Vector2i(anchor_x, anchor_y), gore, local + int(gore.get("elapsed", 0)), int(sample.y), int(int(actor.get("height_px", foot.y)) / divisor), -1 if flip_side else 1)
+		return
 	var lights := _active_point_lights(scene, shot)
 	var bias := _nearest_light_bias(top, image.get_size(), lights)
 	image = _shade_actor_point_light(image, bias)
@@ -2579,6 +2603,257 @@ func _anim_index(local: int, spec: Dictionary) -> int:
 	if bool(spec.get("loop", false)):
 		return posmod(tick, count)
 	return mini(tick, count - 1)
+
+func _with_wounds(image: Image, wounds: Array, anchor_x: int, forward: int) -> Image:
+	# Blood where the body was hit: a dark patch with a run below it, laid over the sprite's own
+	# pixels so it stays on the body in whatever pose the frame shows.
+	var key := "%d|%s|%d" % [image.get_instance_id(), ",".join(PackedStringArray(wounds)), forward]
+	if _wound_cache.has(key):
+		return _wound_cache[key]
+	var out: Image = image.duplicate()
+	var w := out.get_width()
+	var h := out.get_height()
+	var top := -1
+	var bottom := -1
+	for y in h:
+		for x in w:
+			if out.get_pixel(x, y).a8 > 0:
+				if top < 0:
+					top = y
+				bottom = y
+				break
+	if top >= 0:
+		var tall := bottom - top + 1
+		for wound in wounds:
+			var share := 0.33
+			var lead := 2
+			match str(wound):
+				"head":
+					share = 0.08
+					lead = 1
+				"arm", "shoulder":
+					share = 0.27
+					lead = 4
+				"belly":
+					share = 0.45
+				"leg":
+					share = 0.72
+					lead = 1
+			var row := top + roundi(float(tall) * share)
+			var cx := -1
+			for step in range(0, 14):
+				for side in [1, -1]:
+					var x: int = anchor_x + forward * lead + side * step
+					if x >= 0 and x < w and out.get_pixel(x, row).a8 > 0:
+						cx = x
+						break
+				if cx >= 0:
+					break
+			if cx < 0:
+				continue
+			# A dark hole, wet red around it, and a run down the cloth below.
+			for mark in [[0, 0, 0], [1, 0, 0], [0, 1, 0], [-1, 0, 1], [1, 1, 1], [0, -1, 1], [2, 0, 2], [0, 2, 1], [0, 3, 0], [0, 4, 1], [1, 2, 2]]:
+				var px: int = cx + int(mark[0])
+				var py: int = row + int(mark[1])
+				if px < 0 or py < 0 or px >= w or py >= h or out.get_pixel(px, py).a8 == 0:
+					continue
+				var shade: Color = JuiceFX.BLOOD_DARK
+				if int(mark[2]) == 1:
+					shade = JuiceFX.BLOOD
+				elif int(mark[2]) == 2:
+					shade = JuiceFX.BLOOD_BRIGHT
+				out.set_pixel(px, py, shade)
+	_wound_cache[key] = out
+	return out
+
+func _turned(image: Image, pivot: Vector2i, deg: float) -> Dictionary:
+	# The image turned about a point in it (positive tips its top towards +x): {image, origin},
+	# origin being where the pivot is in the new image.
+	var key := "%d|%d|%d|%d" % [image.get_instance_id(), pivot.x, pivot.y, roundi(deg * 10.0)]
+	if _gore_cache.has(key):
+		return _gore_cache[key]
+	var w := image.get_width()
+	var h := image.get_height()
+	var reach := 0
+	for corner in [Vector2i(0, 0), Vector2i(w, 0), Vector2i(0, h), Vector2i(w, h)]:
+		reach = maxi(reach, ceili(Vector2(corner - pivot).length()))
+	var size := reach * 2 + 1
+	var out := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
+	var co := cos(deg_to_rad(deg))
+	var si := sin(deg_to_rad(deg))
+	for oy in size:
+		var dy := float(oy - reach)
+		for ox in size:
+			var dx := float(ox - reach)
+			var sx := roundi(co * dx + si * dy) + pivot.x
+			var sy := roundi(co * dy - si * dx) + pivot.y
+			if sx < 0 or sy < 0 or sx >= w or sy >= h:
+				continue
+			var color := image.get_pixel(sx, sy)
+			if color.a8 > 0:
+				out.set_pixel(ox, oy, color)
+	var result := {"image": out, "origin": Vector2i(reach, reach)}
+	if absf(absf(deg) - 90.0) < 0.01:
+		_gore_cache[key] = result      # the pose the body stays in
+	return result
+
+func _quarter_turned(image: Image, quarters: int) -> Image:
+	if quarters == 0:
+		return image
+	var key := "q%d|%d" % [image.get_instance_id(), quarters]
+	if not _gore_cache.has(key):
+		var out: Image = image.duplicate()
+		for _n in quarters:
+			out.rotate_90(CLOCKWISE)
+		_gore_cache[key] = out
+	return _gore_cache[key]
+
+func _gore_parts(image: Image, anchor: Vector2i, cut: String, forward: int, body_h: int) -> Dictionary:
+	# One sprite cell split along a cut: what is cut off ("piece", at "piece_at" in the cell), the
+	# rest of the body, and where on the body the wound is.
+	var key := "g%d|%s|%d" % [image.get_instance_id(), cut, forward]
+	if _gore_cache.has(key):
+		return _gore_cache[key]
+	var w := image.get_width()
+	var h := image.get_height()
+	var axis := anchor.x + forward * 2
+	var from_y := 0
+	var to_y := anchor.y - roundi(float(body_h) * 0.50)
+	var wound := Vector2i(anchor.x, to_y)
+	var head_x := axis
+	if cut == "head":
+		# The crown is the first row, going down, that is as wide as a head (a plume or a spike on
+		# a helmet is thinner). The neck is the narrowest row a head's height below it.
+		var widths := PackedInt32Array()
+		var crown := -1
+		for y in h:
+			var width := 0
+			for x in range(maxi(0, axis - 12), mini(w, axis + 13)):
+				if image.get_pixel(x, y).a8 > 0:
+					width += 1
+			widths.append(width)
+			if crown < 0 and width >= 6:
+				crown = y
+		crown = maxi(0, crown)
+		var head_tall := maxi(8, roundi(float(body_h) * 0.15))
+		var best := 999
+		to_y = mini(h - 1, crown + head_tall)
+		for y in range(crown + head_tall - 4, mini(h, crown + head_tall + 5)):
+			if widths[y] > 0 and widths[y] <= best:
+				best = widths[y]
+				to_y = y
+		var sum := 0
+		var count := 0
+		for y in range(maxi(0, to_y - 8), maxi(1, to_y - 1)):
+			for x in range(maxi(0, axis - 12), mini(w, axis + 13)):
+				if image.get_pixel(x, y).a8 > 0:
+					sum += x
+					count += 1
+		if count > 0:
+			head_x = roundi(float(sum) / float(count))
+		wound = Vector2i(head_x, to_y)
+	elif cut == "arm":
+		from_y = anchor.y - roundi(float(body_h) * 0.82)
+		to_y = anchor.y - roundi(float(body_h) * 0.40)
+		wound = Vector2i(anchor.x + forward * 9, anchor.y - roundi(float(body_h) * 0.66))
+	var body: Image = image.duplicate()
+	var piece := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
+	var clear := Color(0, 0, 0, 0)
+	var box := Rect2i()
+	for y in range(maxi(0, from_y), clampi(to_y, 0, h)):
+		for x in w:
+			var color := image.get_pixel(x, y)
+			if color.a8 == 0:
+				continue
+			if cut == "head" and absi(x - head_x) > 10:
+				continue
+			if cut == "arm" and (x - anchor.x) * forward < 9:
+				continue
+			piece.set_pixel(x, y, color)
+			body.set_pixel(x, y, clear)
+			box = Rect2i(x, y, 1, 1) if not box.has_area() else box.merge(Rect2i(x, y, 1, 1))
+	var result := {"body": body, "wound": wound, "piece": null, "piece_at": Vector2i.ZERO}
+	if box.has_area():
+		result["piece"] = piece.get_region(box)
+		result["piece_at"] = box.position
+	_gore_cache[key] = result
+	return result
+
+func _draw_gore(image: Image, top: Vector2i, anchor: Vector2i, gore: Dictionary, t: int, ground_y: int, body_h: int, forward: int) -> void:
+	# A body cut apart: {"cut": "head" | "arm" | "waist", "dir": the way the blow travelled,
+	# "pose"/"pose_index": the sprite frame the body was in, "elapsed": frames since the cut when
+	# this track began}. The cell is frozen and split. What was cut off flies clear, tumbles and
+	# comes to rest; the body stands a moment and falls over as one piece; blood spurts from the
+	# wound and pools where the body ends up. Nothing here needs art of its own.
+	var cut := str(gore.get("cut", "head"))
+	var dir := 1 if int(gore.get("dir", 1)) >= 0 else -1
+	var parts := _gore_parts(image, anchor, cut, forward, body_h)
+	var body: Image = parts.body
+	var wound: Vector2i = parts.wound
+	var hold := 12 if cut == "waist" else 6
+	var fall := 14
+	# "fall": the way the body goes over, when that is not the way the blow travelled.
+	var tip := 1 if int(gore.get("fall", dir)) >= 0 else -1
+	if cut == "waist":
+		tip = -tip
+	var u := clampf(float(t - hold) / float(fall), 0.0, 1.0)
+	# Turned about the edge of the feet on the side it falls to, so it ends lying on the ground.
+	var pivot := Vector2i(clampi(anchor.x + tip * 7, 0, image.get_width() - 1), anchor.y)
+	var wound_at := top + wound
+	if u <= 0.0:
+		_commit_sprite(body, top)
+	else:
+		var deg := 90.0 * u * u * float(tip)
+		var turned := _turned(body, pivot, deg)
+		var origin: Vector2i = turned.origin
+		_commit_sprite(turned.image, top + pivot - origin)
+		var arm := Vector2(wound - pivot)
+		var co := cos(deg_to_rad(deg))
+		var si := sin(deg_to_rad(deg))
+		wound_at = top + pivot + Vector2i(roundi(arm.x * co - arm.y * si), roundi(arm.x * si + arm.y * co))
+	var piece = parts.piece
+	if piece != null:
+		var piece_at: Vector2i = parts.piece_at
+		var start := Vector2(top + piece_at)
+		var vx := float(dir) * (2.3 if cut == "head" else (1.7 if cut == "arm" else 0.8))
+		var vy := -3.3 if cut == "head" else (-2.4 if cut == "arm" else -0.4)
+		var gravity := 0.42
+		var drop := maxf(0.0, float(ground_y - piece.get_height()) - start.y)
+		var landing := (-vy + sqrt(vy * vy + 2.0 * gravity * drop)) / gravity
+		var air := minf(float(t), landing)
+		var centre := start + Vector2(vx * air, vy * air + 0.5 * gravity * air * air) + Vector2(piece.get_size()) / 2.0
+		var quarters := int(air / 3.0)
+		if cut == "waist":
+			quarters = 1 if float(t) >= landing else 0
+		if float(t) > landing and cut == "head":
+			var roll := minf(float(t) - landing, 8.0)
+			centre.x += float(dir) * roll * 0.9
+			quarters += int(roll / 4.0)
+		var shown := _quarter_turned(piece, posmod(quarters * dir, 4))
+		var at := Vector2i(roundi(centre.x - shown.get_width() / 2.0), roundi(centre.y - shown.get_height() / 2.0))
+		if float(t) >= landing:
+			at.y = ground_y - shown.get_height()
+			for dx in range(-2, shown.get_width() + 2):
+				_blend(at.x + dx, ground_y, JuiceFX.BLOOD_DARK)
+		_commit_sprite(shown, at)
+	if t < 36:
+		for j in range(13):
+			var age := t - j * 2
+			if age < 0 or age > 16:
+				continue
+			var roll_n := _mix(j * 97 + 5)
+			var bx := wound_at.x + roundi((float((roll_n % 7) - 3) * 0.35 + float(dir) * 0.4) * float(age))
+			var by := wound_at.y + roundi(-(1.8 + float((roll_n >> 4) % 5) * 0.5) * float(age) + 0.3 * float(age * age))
+			if by < ground_y:
+				_blend(bx, by, JuiceFX.BLOOD_BRIGHT if j % 2 == 0 else JuiceFX.BLOOD)
+				_blend(bx, by + 1, JuiceFX.BLOOD)
+	if t > hold + fall:
+		var width := mini(28, 4 + (t - hold - fall) / 2)
+		for dx in range(-width / 2, width / 2 + 1):
+			_blend(wound_at.x + dx, ground_y, JuiceFX.BLOOD)
+			if absi(dx) < width / 3:
+				_blend(wound_at.x + dx, ground_y + 1, JuiceFX.BLOOD_DARK)
+				_blend(wound_at.x + dx, ground_y - 1, JuiceFX.BLOOD_DARK)
 
 func _draw_mount(scene: Dictionary, item: Dictionary, x: int, y: int, dir_name: String, facing: int) -> Dictionary:
 	var prop_id := _prop_id(str(item.id))
@@ -2933,7 +3208,7 @@ func _paint_effects(scene: Dictionary, shot: Dictionary, index: int, cam: Dictio
 			continue
 		var kind := str(ev.get("kind", ""))
 		var rect := _rect_from(ev.get("rect", null), _fallback_rect(kind, weather))
-		if kind in ["muzzle_flash", "shell_eject", "hit_sparks", "parry_sparks", "wall_ricochet", "armor_chips", "explosion", "slash_arc", "speed_lines"]:
+		if kind in ["muzzle_flash", "shell_eject", "hit_sparks", "parry_sparks", "wall_ricochet", "armor_chips", "explosion", "slash_arc", "speed_lines", "blood_burst", "blood_pool", "dust_puff"]:
 			if kind == "explosion" and not explosion_loaded:
 				explosion_loaded = true
 				var exp_path := library.path_join("props/explosion_pack/sheet.png").replace("\\", "/")

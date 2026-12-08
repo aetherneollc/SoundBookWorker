@@ -65,7 +65,8 @@ A new `scene` sequence starts with an empty place: bring people in with `arrive`
 
 Every beat may carry `text` (narration; a string, or a list with one line per shot the beat
 makes) or, for `say`, a `line`. `meanwhile` says what others do during the beat:
-`"meanwhile": {"hero": "cover"}`. `mood` is `quiet`, `tense`, `threat` or `aftermath`.
+`"meanwhile": {"hero": "cover"}`. `mood` is `quiet`, `tense`, `threat`, `urgent` (people run) or
+`aftermath`.
 `offscreen: {"sound": "rifle_burst.wav", "at": 0.4}` adds a sound from outside the frame.
 
 | `do` | Fields | What happens |
@@ -78,8 +79,9 @@ makes) or, for `say`, a `line`. `meanwhile` says what others do during the beat:
 | `say` | `who`, `line`, `wide` | The role speaks. A tight two-shot when the listener is near. |
 | `hold` | `close`, `wide` | Nobody moves. With `mood: aftermath` weapons come down. |
 | `closeup` | `plate`, `sound` | A full-screen picture from `library/closeups/`. |
-| `shoot` | `who`, `at` (a role or a thing), `result` (`miss`, `dodge`, `hit`, `kill`), `shots`, `kills` | Gunfire. Shooting a thing (a barrel) blows it up and kills the roles in `kills`. |
-| `strike` | `who`, `at`, `result` (`parry`, `dodge`, `hit`, `kill`) | A blow with a blade: the attacker closes to reach and cuts. |
+| `shoot` | `who`, `at` (a role or a thing), `result` (`miss`, `dodge`, `hit`, `kill`), `shots`, `kills`, `where`, `reaction` | Gunfire. Shooting a thing (a barrel) blows it up and kills the roles in `kills`. `where` is the part of the body a hit lands on (`arm`, `shoulder`, `chest`, `belly`, `leg`, `head`). `reaction` is what the other does when it misses: `cover`, `run`, `duck` or `stand`; left out, the director picks. |
+| `strike` | `who`, `at`, `result` (`parry`, `dodge`, `hit`, `kill`, `behead`, `sever`, `cleave`), `where` | One blow with a blade: the attacker closes to reach and cuts. |
+| `duel` | `who`, `with`, `rounds`, `result` (`break`, `hit`, `kill`, `behead`, `sever`, `cleave`), `winner`, `pass`, `where`, `wide` | Blades at length: the two trade `rounds` cuts (parried, slipped, answered with a riposte, locked blade on blade) and it ends as `result` says. `winner` lands the last one (default `who`). `pass: true` makes it a cut delivered at a run, past the other man. |
 | `place` | `thing`, `asset`, `at` or `near` | A prop stands in the street from now on. No screen time. |
 | anything else | `who` | An activity where the role stands: `look`, `search`, `pickup`, `use`, `refuel`, `kneel`, `draw`, `draw_gun`, `draw_blade`, `holster`, `aim`, `cover`, `stand`, `turn`, `reel`, `wait`. |
 
@@ -90,7 +92,7 @@ width between 0 and 1.
 ## What the director decides
 
 - **Staging.** People stand where the place and the others put them: beside the car door, behind
-  the car's tail for cover, at gun range (170 px) or blade range (96 px) from an opponent, 44 px
+  the car's tail for cover, at gun range (170 px) or blade range (96 px) from an opponent, 35 px
   apart when a blade lands. Positions carry over from shot to shot; nobody jumps.
 - **Timing.** An action lasts exactly as long as its animation in the character's sprite sheet.
   A shot lasts as long as its action and the line spoken over it. A map shot whose line runs past
@@ -103,6 +105,23 @@ width between 0 and 1.
   sound and the other person's reaction. Once a fight has started, a volley that hits nobody
   opens tight on the shooter before the street is shown, and the one shot that decides it stays
   on the shooter until the flash and cuts to the street on what it does.
+- **Under fire.** Nobody stands in the open waiting for the next shot. The first one that misses
+  sends its target at a run behind the parked car, where he stays low and is drawn half behind
+  it; with no car he runs off if he is unarmed, and otherwise drops to a knee, jumps back or
+  gives ground. Someone who fires from cover goes back to it. When a person walks in with a
+  weapon up, the others turn to face it, and whoever has a weapon pointed at him runs rather
+  than walks.
+- **Wounds.** A hit is blood on the frame it lands and a wound from then on: it shows on the
+  body in every later shot and place, he walks slower (slower still when it is a leg) and never
+  runs, and a bullet puts him on a knee. A kill leaves a pool that is still on the ground in
+  the shots that follow. `behead`, `sever` (the sword arm) and `cleave` (at the waist) cut the
+  body apart where it stands: what is cut off flies clear and the rest falls as one piece. It
+  needs no art of its own, so it works for every character.
+- **Duels.** A `duel` is cut into shots of about four seconds, alternately tight on the two and
+  wide, with the last blow in a shot of its own.
+- **Voices.** The narrator and every member of the cast who speaks get different voices, picked
+  by the character's sex (`voice` in the cast names one outright). In the subtitles a spoken
+  line carries the speaker's name and a warmer colour than the narration.
 - **Hands.** A weapon in hand is drawn by the character's armed sheet. Someone who has to pick
   something up puts the weapon away first; someone pointing a gun does not lower it to gesture.
 - **Sound.** Every landed frame has its sound, and the heavy ones (a hit, a kill, a blast) get a
@@ -132,3 +151,30 @@ recorded in `asset_pipeline/ledger.json`; everything paid for is cached, so a se
 
 A character who drives needs the car built with them at the wheel:
 `python asset_pipeline/gen_wasteland_suv_side.py --driver <char_id>`.
+
+What keeps the price down:
+
+- **`video`** in the casting (or `PIXEL_VIDEO_TIER`): `economy` (the default) films a first take
+  at 512p with the cheapest model and only a take that fails the checks again with `standard`.
+- **`needs`** in the casting: the engine actions the story uses (`screenplay.needs(play, role)`
+  lists them). Clips for anything else are not filmed. Without `needs` a `lead` gets every clip.
+
+### Characters a story brings with it
+
+A version 3 manifest may cast someone the renderer's checkout does not have. Before the stage is
+prepared, `renderer/pixel_cast.py` completes the cast:
+
+| The cast entry has | What happens |
+| --- | --- |
+| `char` that is in `library/characters/` | Nothing. |
+| `library_key`, or a package in the store under `pixel_library/characters/<char>/library.zip` | The package is downloaded and unpacked. |
+| `casting` (`appearance` in English, `gender`, `grade`) | The character is made now, with the weapons the entry lists and only the actions the screenplay uses, then packed and uploaded: `library.zip` (what the player needs) and `source.zip` (description, reference pictures, clips, so actions can be added later). |
+
+The store is the R2 bucket the workflow already uses; the panel copies it to Google Drive and puts
+objects back before a render that names them, so `pixel_library/` there is the one place made
+characters live. The workflow's callback tells the panel what was made, and the panel casts those
+characters again: a story's own people in every later episode, extras in any story.
+
+Making a character needs `FAL_KEY`. The workflow has none of its own: `pixel_cast.py` asks the
+panel for it (`/api/worker-keys`, authorised by the callback token) and masks it in the log. A job
+may spend at most `PIXEL_FAL_BUDGET_USD` (6 in the workflow).

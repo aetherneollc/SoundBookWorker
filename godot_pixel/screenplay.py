@@ -47,8 +47,21 @@ HELD = 100000               # an anim_offset past any one-shot action: the track
 LEAD, TAIL = 6, 12          # frames of picture before a line starts and after it ends
 GUN_RANGE = 170             # how far apart two people with guns stand
 BLADE_RANGE = 96            # how far apart two people with blades stand before they close
-BLADE_REACH = 34            # feet to feet as a blade is swung (the combat check allows 24 to 42 as it lands)
+BLADE_REACH = 35            # feet to feet as a blade is swung (the combat check allows 24 to 42 as it lands)
 COVER_BEHIND_CAR = 106      # from the middle of the car to the spot behind its tail
+COVER_TUCK = 16             # taking cover, he stands this far in from that spot, half behind the car
+COVER_DY = -4               # and this far up the picture, so the car is drawn in front of him
+HURRY = 1.5                 # a walk played this much faster stands in for a run the sheet does not have
+LIMP, LIMP_LEG = 0.85, 0.7  # how much slower a wounded man walks
+WOUND_UP = {"head": 68, "shoulder": 57, "arm": 54, "chest": 50, "belly": 40, "leg": 22}   # px above the feet
+GORE = {"behead": "head", "sever": "arm", "cleave": "waist"}      # result -> where the body is cut
+# Voices of the speech engines by language: the narrator's, then the ones handed out to the cast.
+VOICES = {
+    "zh": {"narrator": "Weiguo", "m": ["Junhao", "Zhiming"], "f": ["Xiaoyu", "Yuewen", "Lingyu"]},
+    "en": {"narrator": "Nathan", "m": ["Adam"], "f": ["Ava", "Bella"]},
+    "ja": {"narrator": "Saki", "m": ["Saki"], "f": ["Saki"]},
+    "ko": {"narrator": "Junhao", "m": ["Junhao"], "f": ["Xiaoyu"]},
+}
 SOFT_ACTIONS = {"talk", "look_around", "alert_idle", "use", "pickup_low", "kneel_down"}
 SHOT_MAX = 192              # the compiler's limit for the calm shot types
 
@@ -84,6 +97,10 @@ class Role:
         self.always_holds = self.doc.get("always_holds")
         if self.always_holds and self.always_holds not in self.weapons:
             self.weapons.insert(0, self.always_holds)
+        self.gender = str((self.doc.get("persona") or {}).get("gender") or entry.get("gender") or "m")[:1].lower()
+        # Where he has been hit. It stays with him from place to place: blood on the sprite, a
+        # slower walk, no running.
+        self.wounds: list[str] = []
 
     @staticmethod
     def is_gun(weapon: str | None) -> bool:
@@ -163,16 +180,23 @@ class Timeline:
         self.role, self.x, self.y, self.facing, self.holding = role, float(x), y, facing, holding
         self.cursor = 0
         self.tracks: list[dict] = []
+        self.ground = y                   # the lane he walks on; `y` leaves it when he steps behind cover
+        self.wounds = role.wounds         # shown as blood on him from the frame he is hit
+        self.gore: dict | None = None     # how the body was cut apart, once it has been
+        self.gore_at: int | None = None   # the frame of this shot on which that happened
 
-    def _add(self, action: str, frames: int, to_x: float | None = None, **extra) -> None:
+    def _add(self, action: str, frames: int, to_x: float | None = None, to_y: int | None = None, **extra) -> None:
         if frames <= 0:
             return
+        if self.wounds and "gore" not in extra:
+            extra["wounds"] = list(self.wounds)
         end_x = self.x if to_x is None else float(to_x)
+        end_y = self.y if to_y is None else int(to_y)
         self.tracks.append({"start_frame": self.cursor, "end_frame": self.cursor + frames, "action": action,
                             "dir": "side", "facing": self.facing,
-                            "from": [round(self.x), self.y], "to": [round(end_x), self.y], **extra})
+                            "from": [round(self.x), self.y], "to": [round(end_x), end_y], **extra})
         self.cursor += frames
-        self.x = end_x
+        self.x, self.y = end_x, end_y
 
     def hold(self, action: str, frames: int, **extra) -> "Timeline":
         self._add(self.role.act(action, self.holding), frames, **extra)
@@ -194,11 +218,17 @@ class Timeline:
         self.facing = facing
         return self
 
-    def go(self, x: float, pace: str = "walk") -> "Timeline":
-        """Walk or run to x at the speed the sprites were drawn for."""
+    def go(self, x: float, pace: str = "walk", y: int | None = None) -> "Timeline":
+        """Walk or run to x at the speed the sprites were drawn for. He ends on his lane, or at `y`
+        (a few pixels up the picture is behind whatever stands on the lane)."""
         distance = abs(x - self.x)
+        end_y = self.ground if y is None else int(y)
         if distance < 2:
+            if end_y != self.y:
+                self._add(self.role.act("idle", self.holding), 3, to_y=end_y)
             return self
+        if self.wounds:
+            pace = "walk"        # nobody runs with a bullet or a blade in him
         action = pace if self.role.has(pace) else "walk"
         other = "run" if action == "walk" else "walk"
         if self.holding and not self.role.shown_armed(action, self.holding) and self.role.has(other) \
@@ -207,15 +237,20 @@ class Timeline:
         self.facing = 1 if x > self.x else -1
         # The feet must cover the ground the sprites were drawn for. A long way is exact to within a
         # frame; a few steps are taken at whichever gait fits them; a hand's breadth is a shuffle.
-        gaits = [action] + (["walk"] if action != "walk" and self.role.has("walk")
-                            and (not self.holding or self.role.shown_armed("walk", self.holding)) else [])
-        for gait in gaits:
-            speed = self.role.speed(gait, self.holding)
+        # The animation's rate scales both: a sheet with no run hurries its walk, a wounded man drags.
+        hurry = HURRY if pace == "run" and action == "walk" else 1.0
+        if self.wounds:
+            hurry = LIMP_LEG if "leg" in self.wounds else LIMP
+        gaits = [(action, hurry)] + ([("walk", hurry if action == "walk" else 1.0)] if action != "walk"
+                                     and self.role.has("walk")
+                                     and (not self.holding or self.role.shown_armed("walk", self.holding)) else [])
+        for gait, rate in gaits:
+            speed = self.role.speed(gait, self.holding) * rate
             frames = max(3, round(distance / speed))
             if abs(distance - frames * speed) <= 0.2 * frames * speed:
-                self._add(gait, frames, to_x=x)
+                self._add(gait, frames, to_x=x, to_y=end_y, **({} if rate == 1.0 else {"rate": rate}))
                 return self
-        self._add(self.role.act("idle", self.holding), 4, to_x=x)
+        self._add(self.role.act("idle", self.holding), 4, to_x=x, to_y=end_y)
         return self
 
 
@@ -236,6 +271,7 @@ class Place:
         self.spots: dict[str, dict] = {}       # role id -> x, facing, holding, pose
         self.car: dict | None = None           # owner, asset, x
         self.things: dict[str, dict] = {}      # slot id -> asset, x, state
+        self.stains: list[dict] = []           # blood left on the ground: x, width
         self.fought = False
 
     @property
@@ -267,9 +303,16 @@ class Shot:
         self.cut: int | None = None      # end the shot exactly here, whatever is still going on
         self.extra: dict = {}
         self.frames = 0
+        self.lasting: list[dict] = []    # effects that stay to the end of the shot
+        self.new_stains: list[dict] = [] # blood this shot leaves on the ground for the shots after it
+        self.crossings: list[list[str]] = []     # pairs who pass each other on purpose
 
-    def effect(self, at: int, kind: str, frames: int, **more) -> None:
-        self.events.append({"offset": max(0, at), "op": "effect", "kind": kind, "frames": frames, **more})
+    def effect(self, at: int, kind: str, frames: int | None, **more) -> None:
+        """`frames` None: the effect stays until the shot ends (blood on the ground)."""
+        self.events.append({"offset": max(0, at), "op": "effect", "kind": kind,
+                            "frames": 1 if frames is None else frames, **more})
+        if frames is None:
+            self.lasting.append(self.events[-1])
 
     def sound(self, at: int, file: str, volume: float = 0.85, until: int | None = None) -> None:
         entry = {"file": file, "offset": max(0, at), "volume": volume}
@@ -289,6 +332,14 @@ class Director:
     def __init__(self, play: dict) -> None:
         self.play = play
         self.cast = {role_id: Role(role_id, entry) for role_id, entry in (play.get("cast") or {}).items()}
+        # Everyone who speaks gets a voice of their own, apart from the narrator's, unless the cast names one.
+        voices = VOICES.get(str(play.get("language", "zh")), VOICES["zh"])
+        taken = {"m": 0, "f": 0}
+        for role in self.cast.values():
+            if not role.voice:
+                kind = "f" if role.gender == "f" else "m"
+                role.voice = voices[kind][taken[kind] % len(voices[kind])]
+                taken[kind] += 1
         self.place: Place | None = None
         self.shots: list[Shot] = []
         self.vistas = 0
@@ -300,7 +351,7 @@ class Director:
         """Every narration and dialogue line of the screenplay, in order, as records the voice
         module fills in with a length (and a file). Staging reads them back beat by beat."""
         every = []
-        narrator = self.play.get("narrator_voice")
+        narrator = self.play.get("narrator_voice") or VOICES.get(str(self.play.get("language", "zh")), VOICES["zh"])["narrator"]
         for sequence in self.play["sequences"]:
             for beat in ([sequence] if sequence.get("type") == "vista" else sequence.get("beats", [])):
                 found = []
@@ -346,8 +397,11 @@ class Director:
         """A new shot in the current place with everyone present where the last shot left them."""
         shot = Shot(kind, mood, self.place)
         for role_id, spot in self.place.spots.items():
-            shot.actors[role_id] = Timeline(self.cast[role_id], spot["x"], self.place.ground, spot["facing"],
-                                            spot["holding"])
+            timeline = Timeline(self.cast[role_id], spot["x"], self.place.ground + int(spot.get("dy", 0)),
+                                spot["facing"], spot["holding"])
+            timeline.ground = self.place.ground
+            timeline.gore = spot.get("gore")
+            shot.actors[role_id] = timeline
             shot.poses[role_id] = spot["pose"]
         return shot
 
@@ -368,12 +422,24 @@ class Director:
             shot.frames = max([shot.cut] + [timeline.cursor for timeline in shot.actors.values()])
         else:
             shot.frames = max(shot.busy_until() + 8, self._need(shot.lines), 48)
+        place = self.place
         for role_id, timeline in shot.actors.items():
             action, extra = self._rest(timeline.role, shot.poses[role_id], timeline.holding)
+            if timeline.gore:
+                # A body that was cut apart lies as the cut left it, in this shot and every later one.
+                since = HELD if timeline.gore_at is None else timeline.cursor - timeline.gore_at
+                action, extra = "die", {"gore": {**timeline.gore, "elapsed": since}}
             timeline.until(shot.frames, action, **extra)
-            self.place.spots[role_id].update(x=timeline.x, facing=timeline.facing, holding=timeline.holding,
-                                             pose=shot.poses[role_id])
+            place.spots[role_id].update(x=timeline.x, facing=timeline.facing, holding=timeline.holding,
+                                        pose=shot.poses[role_id], dy=timeline.y - place.ground, gore=timeline.gore)
+        for event in shot.lasting:
+            event["frames"] = max(1, shot.frames - event["offset"])
         if shot.place is not None:
+            # Blood spilled here in earlier shots is still on the ground.
+            for stain in place.stains if shot.kind != "closeup" else []:
+                shot.effect(0, "blood_pool", shot.frames, grown=True,
+                            rect=[stain["x"] - stain["w"] // 2, place.ground - 2, stain["w"], 2])
+            place.stains += shot.new_stains
             self._dress(shot)
         self.shots.append(shot)
         return shot
@@ -461,11 +527,13 @@ class Director:
         walk = self._open("calm", "vehicle")
         me = walk.actors[role.id]
         start_x = me.x
+        # He runs for the door when anyone still has a weapon up, or the place has seen a fight.
+        rushed = place.fought or any(pose == "ready" for name, pose in walk.poses.items() if name != role.id)
         if me.holding:
-            me.hold("idle", 14)
-            me.holding = role.always_holds      # slung over the shoulder: the walk to the door is unarmed
+            me.hold("idle", 4 if rushed else 14)
+            me.holding = role.always_holds      # slung over the shoulder: the way to the door is unarmed
         walk.poses[role.id] = "stand"
-        me.go(car_x + stand).turn(-1).hold("idle", 8)
+        me.go(car_x + stand, "run" if rushed else "walk").turn(-1).hold("idle", 3 if rushed else 8)
         if abs(start_x - car_x) > VIEW_W // 2 - 40:
             walk.camera = ("pan", place.camera_x(start_x), place.camera_x(car_x))
         else:
@@ -613,6 +681,12 @@ class Director:
         place.spots[role.id] = {"x": start, "facing": -side, "holding": holding, "pose": shot.poses[role.id]}
         me.hold("idle", int(beat.get("after", 10)))
         me.go(stop, beat.get("pace", "walk")).turn(-side)
+        if holding and shot.poses[role.id] == "ready":
+            # Someone walks in with a weapon up: whoever is standing about turns to face it.
+            for other_id, other in shot.actors.items():
+                if other_id == role.id or shot.poses[other_id] != "stand" or other_id in (beat.get("meanwhile") or {}):
+                    continue
+                other.hold("idle", int(beat.get("after", 10)) + 16).turn(1 if stop > other.x else -1)
         self._meanwhile(shot, beat)
         shot.camera = ("fixed", camera_x)
         self._close(shot, lines)
@@ -631,7 +705,10 @@ class Director:
             goal = self._target_x(role, beat["to"], int(beat.get("short", 0)))
         if shot.poses[role.id] in {"cover", "kneel", "ready"}:
             shot.poses[role.id] = "stand"
-        me.hold("idle", 8).go(goal, beat.get("pace", "walk"))
+        # With a weapon pointed at him, or when the beat is urgent, he runs.
+        hurried = beat.get("mood") in {"urgent", "alarm", "fight"} or any(
+            pose == "ready" for name, pose in shot.poses.items() if name != role.id)
+        me.hold("idle", 3 if hurried else 8).go(goal, beat.get("pace") or ("run" if hurried else "walk"))
         if beat.get("then"):
             self._do(shot, role, str(beat["then"]))
         elif beat.get("face"):
@@ -739,8 +816,11 @@ class Director:
         shot.poses[role.id] = "ready"
         return me
 
-    def _struck(self, shot: Shot, target: Role, at: int, outcome: str, push: int, gun: bool) -> None:
-        """The other person's side of a landed frame: braced, dodging, hit, or going down."""
+    def _struck(self, shot: Shot, target: Role, at: int, outcome: str, push: int, gun: bool,
+                where: str | None = None) -> None:
+        """The other person's side of a landed frame: missed, dodging, parrying, hit (wounded: he
+        bleeds, reels, and is marked and slowed from then on), killed, or cut apart. `where` is
+        the part of the body that is hit."""
         victim = shot.actors[target.id]
         place = self.place
         pose = shot.poses[target.id]
@@ -755,9 +835,14 @@ class Director:
         if outcome == "dodge":
             start = max(victim.cursor, at - 5)
             victim.until(start, rest, **extra)
-            victim.play("dodge_back", 14)
-            shot.effect(at, "wall_ricochet", 6, rect=[round(victim.x) + push * 18 - 8, place.ground - 44, 16, 16],
-                        facing=push)
+            if target.has("dodge_back"):
+                victim.play("dodge_back", 14)
+            else:
+                # No dodge drawn for him: he gives ground instead, out of the blow's way.
+                victim._add(target.act(rest, victim.holding), 10, to_x=place.clamp(victim.x + push * 16))
+            if gun:
+                shot.effect(at, "wall_ricochet", 6, facing=push,
+                            rect=[round(victim.x) + push * 18 - 8, place.ground - 44, 16, 16])
             shot.sound(at, "ricochet.wav" if gun else "whoosh.wav", 0.5)
             return
         if outcome == "parry":
@@ -770,29 +855,95 @@ class Director:
             shot.effect(at, "screen_shake", 4)
             shot.sound(at, "blade_clash.wav", 0.92)
             return
-        # hit or kill
+        # hit, killed, or cut apart
+        low = pose in {"cover", "kneel"}
+        part = str(where or ("arm" if outcome == "hit" and gun else "chest"))
+        up = round(WOUND_UP.get(part, 50) * (0.62 if low else 1.0))
+        heavy = outcome != "hit"
         victim.until(at, rest, **extra)
-        if shot.poses[target.id] in {"cover", "kneel"}:
+        if low:
             shot.poses[target.id] = "ready" if victim.holding else "stand"
-        shot.effect(at, "hit_sparks", 8, rect=chest, facing=push)
-        shot.effect(at, "armor_chips", 8, rect=[chest[0] + 2, chest[1] + 4, 16, 16], facing=push)
+        shot.effect(at, "blood_burst", None, rect=[round(victim.x) - 2, place.ground - up - 2, 5, 5], facing=push,
+                    ground=place.ground, amount=26 if heavy else 16)
+        if not gun:
+            shot.effect(at, "armor_chips", 8, rect=[chest[0] + 2, chest[1] + 4, 16, 16], facing=push)
         shot.effect(at, "hit_flash", 3, actor=target.id)
-        shot.effect(at, "hit_stop", 2)
-        shot.effect(at, "screen_shake", 8 if outcome == "kill" else 4)
+        shot.effect(at, "hit_stop", 3 if heavy else 2)
+        shot.effect(at, "screen_shake", 8 if heavy else 5)
         shot.sound(at, "hit_impact.wav", 0.9)
-        shot.sound(at, "impact_boom.wav", 0.7 if outcome == "kill" else 0.45)
-        if outcome == "kill":
+        shot.sound(at, "impact_boom.wav", 0.7 if heavy else 0.45)
+        shot.new_stains.append({"x": place.clamp(victim.x + push * 20), "w": 10})
+        if outcome in GORE:
+            victim.gore = {"cut": GORE[outcome], "dir": push, "pose": target.act(rest, victim.holding),
+                           "pose_index": 0}
+            victim.gore_at = victim.cursor
+            victim._add("die", 46, gore={**victim.gore, "elapsed": 0})
+            shot.poses[target.id] = "down"
+            shot.sound(at + 1, "sword_slash.wav", 0.7)
+            shot.sound(at + 20, "body_fall.wav", 0.75)
+        elif outcome == "kill":
+            target.wounds.append(part)
             victim.play("die", 16)
             shot.poses[target.id] = "down"
             shot.sound(victim.cursor - 6, "body_fall.wav", 0.7)
+            lies = place.clamp(victim.x - victim.facing * 22)
+            shot.effect(victim.cursor - 6, "dust_puff", 12, rect=[lies - 8, place.ground - 8, 16, 8], facing=push)
+            shot.effect(victim.cursor - 2, "blood_pool", None, rect=[lies - 15, place.ground - 2, 30, 2], grow=60)
+            shot.new_stains.append({"x": lies, "w": 30})
         else:
+            # Wounded. He reels, and from here on he bleeds, drags himself and cannot run. A
+            # bullet takes the fight out of a man: he goes down on a knee if he can.
+            target.wounds.append(part)
             victim.play("hit", 8).play("stagger")
+            if gun and target.has("crouch_cover"):
+                shot.poses[target.id] = "cover"
+
+    def _cover_spot(self, x: float) -> int | None:
+        """Where someone at x can get behind the parked car: its nearer end, tucked half behind it."""
+        car = self.place.car
+        if not car:
+            return None
+        reach = COVER_BEHIND_CAR - COVER_TUCK
+        spot = min((car["x"] - reach, car["x"] + reach), key=lambda end: abs(end - x))
+        return self.place.clamp(spot) if abs(spot - x) <= 220 else None
+
+    def _under_fire(self, shot: Shot, target: Role, shooter_x: float, at: int, how: str = "auto") -> None:
+        """What someone does when a shot meant for him misses. Nobody stands in the open waiting
+        for the next one: he runs behind the car if one is near, runs off if he has nothing to
+        answer with, and otherwise drops low, jumps back or gives ground. `how` forces one of
+        "cover", "run", "duck" or "stand"."""
+        victim = shot.actors[target.id]
+        pose = shot.poses[target.id]
+        if how == "stand" or pose in {"cover", "kneel", "down"}:
+            return
+        place = self.place
+        toward = 1 if shooter_x > victim.x else -1
+        rest, extra = self._rest(target, pose, victim.holding)
+        victim.until(at, rest, **extra)
+        spot = self._cover_spot(victim.x) if how in {"auto", "cover"} else None
+        if spot is not None:
+            victim.go(spot, "run", y=place.ground + COVER_DY).turn(toward)
+            shot.poses[target.id] = "cover"
+        elif how == "run" or (how == "auto" and not victim.holding):
+            victim.go(place.clamp(victim.x - toward * 130), "run")
+            shot.poses[target.id] = "stand"
+        elif target.has("crouch_cover"):
+            shot.poses[target.id] = "cover"
+        elif target.has("dodge_back"):
+            victim.play("dodge_back", 12)
+        else:
+            victim._add(target.act(target.stance(victim.holding), victim.holding), 8,
+                        to_x=place.clamp(victim.x - toward * 12))
+            if victim.holding:
+                shot.poses[target.id] = "ready"
 
     def shoot(self, beat: dict) -> None:
         """Gunfire: who fires at whom, how many shots, and what comes of it (miss, dodge, hit, kill),
-        or at a thing that blows up and takes the people beside it with it."""
+        or at a thing that blows up and takes the people beside it with it. `where` names the part
+        of the body a hit lands on; `reaction` what the other does when it misses (_under_fire)."""
         role, place = self._role(beat), self.place
-        self._spot(role)
+        ducked = self._spot(role)["pose"] in {"cover", "kneel"}     # he fires from cover and goes back to it
+        how, where = str(beat.get("reaction", "auto")), beat.get("where")
         outcome = str(beat.get("result", "miss"))
         at_thing = beat.get("at") in place.things
         target = None if at_thing else self._role(beat, "at")
@@ -820,6 +971,7 @@ class Director:
             opener.sound(flash, "gunshot_heavy.wav", 0.9)
             # Where it lands is out of this frame, but it lands all the same.
             self._struck(opener, target, flash + 1, "miss", me.facing, gun=True)
+            self._under_fire(opener, target, me.x, flash + 5, how)
             opener.least = flash + 22
             opener.camera = tight_on(me)
             self._close(opener, lines[:1])
@@ -839,8 +991,8 @@ class Director:
                 opener.effect(flash + 2, "explosion", 20, rect=[struck_x - 34, place.ground - 58, 68, 64])
             else:
                 struck_x = round(opener.actors[target.id].x)
-                opener.effect(flash + 2, "hit_sparks", 8, rect=[struck_x - 10, place.ground - 46, 20, 20],
-                              facing=me.facing)
+                opener.effect(flash + 2, "blood_burst", 8, rect=[struck_x - 2, place.ground - 52, 5, 5],
+                              facing=me.facing, ground=place.ground)
             opener.cut = flash + 3
             opener.camera = tight_on(me)
             self._close(opener, lines)
@@ -858,7 +1010,7 @@ class Director:
             if at_thing:
                 self._explode(shot, str(beat["at"]), 2, beat.get("kills") or [], me.facing)
             else:
-                self._struck(shot, target, 2, outcome, me.facing, gun=True)
+                self._struck(shot, target, 2, outcome, me.facing, gun=True, where=where)
             shot.least = owed
             count = 0
         else:
@@ -874,12 +1026,17 @@ class Director:
                 if last:
                     self._explode(shot, str(beat["at"]), flash + 2, beat.get("kills") or [], me.facing)
             else:
-                self._struck(shot, target, flash + 1, outcome if last else "miss", me.facing, gun=True)
+                landed = outcome if last else "miss"
+                self._struck(shot, target, flash + 1, landed, me.facing, gun=True, where=where)
+                if landed in {"miss", "dodge"}:
+                    self._under_fire(shot, target, me.x, flash + 5, how)
             if not last:
                 me.until(flash + gap - role.landing(fire, 0.2) if role.has(fire) else flash + gap, role.stance(gun))
         me.hold(role.stance(gun), 20)
         xs = self._everyone(shot) + ([aim_x] if at_thing else [])
         shot.camera = ("fixed", place.camera_x(me.x, aim_x) if max(xs) - min(xs) > VIEW_W - 60 else place.camera_x(*xs))
+        if ducked and shot.poses[role.id] == "ready":
+            shot.poses[role.id] = "cover"
         self._close(shot, lines)
         place.fought = True
 
@@ -961,10 +1118,149 @@ class Director:
         shot.effect(lands - 2, "slash_arc", 6, rect=[middle - 18, place.ground - 50, 36, 42], facing=side)
         shot.sound(max(swing, lands - 6), "sword_slash.wav", 0.9)
         shot.sound(max(swing, lands - 9), "whoosh.wav", 0.5)
-        self._struck(shot, target, lands, outcome, side, gun=False)
+        self._struck(shot, target, lands, outcome, side, gun=False, where=beat.get("where"))
         me.hold(role.stance(me.holding), 14)
         self._frame(shot, me.x, victim.x, tight=not beat.get("wide"))
         self._close(shot, lines)
+        place.fought = True
+
+    def _exchange(self, shot: Shot, attacker: Role, defender: Role, kind: str, where: str | None = None,
+                  depth: int = 0) -> None:
+        """One cut in a duel and what the other man does about it: "parry", "dodge", "riposte" (he
+        blocks and cuts straight back), "bind" (the blades lock, they strain, he is thrown back),
+        or how it lands ("hit", "kill", "behead", "sever", "cleave")."""
+        place = self.place
+        a, d = shot.actors[attacker.id], shot.actors[defender.id]
+        side = 1 if d.x > a.x else -1
+        guard, ward = attacker.stance(a.holding), defender.stance(d.holding)
+        now = max(a.cursor, d.cursor)
+        a.turn(side).until(now, guard)
+        d.turn(-side).until(now, ward)
+        reach_x = d.x - side * BLADE_REACH
+        gap = (reach_x - a.x) * side
+        if gap > 3:
+            a.go(reach_x, "run" if gap > 60 else "walk").turn(side)
+        elif gap < -3:
+            a._add(attacker.act(guard, a.holding), 6, to_x=reach_x)       # too close to swing: half a step back
+        if depth == 0:
+            a.hold(guard, 3)
+        swing = a.cursor
+        lands = swing + (attacker.landing("slash", 0.4) if attacker.has("slash") else 3)
+        a.play("slash", 10)
+        middle = round((reach_x + side * 30 + d.x) / 2)
+        shot.effect(lands - 2, "slash_arc", 6, rect=[middle - 18, place.ground - 50, 36, 42], facing=side)
+        shot.sound(max(swing, lands - 6), "sword_slash.wav", 0.9)
+        shot.sound(max(swing, lands - 9), "whoosh.wav", 0.5)
+        if kind == "riposte":
+            self._struck(shot, defender, lands, "parry", side, gun=False)
+            self._exchange(shot, defender, attacker, "parry" if depth == 0 else "dodge", depth=depth + 1)
+        elif kind == "bind":
+            self._struck(shot, defender, lands, "parry", side, gun=False)
+            lock = max(a.cursor, d.cursor)
+            a.until(lock, guard).hold(guard, 16)
+            d.until(lock, ward).hold(ward, 16)
+            for strain in range(3):
+                shot.effect(lock + 2 + strain * 5, "parry_sparks", 4, facing=side,
+                            rect=[middle - 8, place.ground - 52, 16, 16])
+            shot.effect(lock, "screen_shake", 14)
+            shot.sound(lock + 2, "blade_clash.wav", 0.6)
+            d.play("hit", 8).play("stagger")          # thrown back off the blades
+            shot.effect(d.cursor - 14, "dust_puff", 10, rect=[round(d.x) - 8, place.ground - 8, 16, 8], facing=side)
+            shot.sound(lock + 16, "whoosh.wav", 0.5)
+        else:
+            self._struck(shot, defender, lands, kind, side, gun=False, where=where)
+
+    def _pass_cut(self, shot: Shot, attacker: Role, defender: Role, result: str, where: str | None = None) -> None:
+        """The cut made at a run, past the other man. He measures the distance, goes through in one
+        movement and stops beyond; both stand still; then it shows."""
+        place = self.place
+        a, d = shot.actors[attacker.id], shot.actors[defender.id]
+        side = 1 if d.x > a.x else -1
+        guard, ward = attacker.stance(a.holding), defender.stance(d.holding)
+        now = max(a.cursor, d.cursor)
+        a.turn(side).until(now, guard)
+        d.turn(-side).until(now, ward)
+        length = attacker.length("slash") if attacker.has("slash") else 16
+        arc = max(1, (attacker.landing("slash", 0.4) if attacker.has("slash") else 6) - 2)
+        share = arc / length
+        # On the frame of the arc he is a blade's length short of the other man; he ends well past him.
+        end_x = place.clamp(d.x + side * 46)
+        start_x = place.clamp(((d.x - side * 36) - end_x * share) / (1 - share))
+        end_x = ((d.x - side * 36) - start_x * (1 - share)) / share
+        back = (a.x - start_x) * side
+        if back > 3:
+            a._add(attacker.act(guard, a.holding), max(8, round(back / 2.5)), to_x=start_x)    # backs off to the run-up
+        elif back < -3:
+            a.go(start_x, "walk").turn(side)
+        a.hold(guard, 12)                              # a held breath
+        d.until(a.cursor, ward)
+        swing = a.cursor
+        a._add(attacker.act("slash", a.holding), length, to_x=end_x)
+        shot.crossings.append([attacker.id, defender.id])
+        shot.effect(swing, "speed_lines", min(length, 10), facing=side)
+        shot.effect(swing + arc, "slash_arc", 6, rect=[round(d.x) - side * 20 - 18, place.ground - 50, 36, 42], facing=side)
+        shot.sound(swing, "whoosh.wav", 0.8)
+        shot.sound(swing + arc, "sword_slash.wav", 0.95)
+        a.hold(guard, 14)                              # his back to the other man: it is already done
+        self._struck(shot, defender, swing + length + 10, result, side, gun=False, where=where)
+        if d.gore:
+            # He is standing beyond the body now: it falls away from him, not at his feet.
+            d.gore["fall"] = -side
+            d.tracks[-1]["gore"]["fall"] = -side
+        a.until(d.cursor, guard)
+
+    def duel(self, beat: dict) -> None:
+        """Blades at length. `who` and `with` trade cuts for `rounds` exchanges and it ends as
+        `result` says: "break" (they part unhurt), "hit" (the loser is cut and reels back), "kill",
+        or cut apart ("behead", "sever", "cleave"). `winner` lands the last blow (default `who`).
+        With "pass" the last blow is delivered at a run, past the other man. The exchanges are cut
+        into shots of three, alternately tight on the two and wide."""
+        first, second, place = self._role(beat), self._role(beat, "with"), self.place
+        self._spot(first)
+        self._spot(second)
+        for role in (first, second):
+            if not role.weapon_of("blade"):
+                raise ScreenplayError(f"{role.id!r} has no blade for a duel")
+        winner = self.cast.get(str(beat.get("winner"))) or first
+        loser = second if winner is first else first
+        result = str(beat.get("result", "break"))
+        rounds = max(1, int(beat.get("rounds", 4)))
+        lines = self._lines_of(beat)
+        middle = ("parry", "dodge", "riposte", "bind")
+        plan = []
+        for index in range(rounds):
+            last = index == rounds - 1
+            attacker = winner if (rounds - 1 - index) % 2 == 0 else loser
+            kind = ("bind" if result == "break" else result) if last else middle[(index + len(self.shots)) % 4]
+            plan.append((attacker, loser if attacker is winner else winner, kind, last))
+        number = 0
+        while plan:
+            shot = self._open("fight", "fight")
+            if number == 0:
+                self._meanwhile(shot, beat)
+            for role in (first, second):
+                self._arm(shot, role, "blade")
+            a, b = shot.actors[first.id], shot.actors[second.id]
+            # A shot holds the exchanges that start in its first four seconds; the last blow has a
+            # shot to itself when anything came before it.
+            while plan and max(a.cursor, b.cursor) < 100:
+                attacker, defender, kind, last = plan[0]
+                if last and max(a.cursor, b.cursor) > 40:
+                    break
+                plan.pop(0)
+                if last and beat.get("pass") and (kind == "kill" or kind in GORE):
+                    self._pass_cut(shot, attacker, defender, kind, beat.get("where"))
+                else:
+                    self._exchange(shot, attacker, defender, kind, beat.get("where"))
+            end = max(a.cursor, b.cursor) + 12
+            for role, timeline in ((first, a), (second, b)):
+                if shot.poses[role.id] == "ready":
+                    timeline.until(end, role.stance(timeline.holding))
+            self._frame(shot, a.x, b.x, tight=not beat.get("wide") and number % 2 == 0)
+            share = lines if not plan else (lines[:1] if len(lines) > 1 else [])
+            lines = lines[len(share):]
+            self._close(shot, share)
+            number += 1
         place.fought = True
 
     # ---- sequences that are not a place
@@ -1036,7 +1332,7 @@ class Director:
     BEATS = {
         "arrive": "arrive", "leave": "leave", "enter": "enter", "walk": "walk", "say": "say",
         "hold": "hold", "standoff": "hold", "closeup": "closeup", "shoot": "shoot", "strike": "strike",
-        "place": "place_thing", "present": "present",
+        "place": "place_thing", "present": "present", "duel": "duel",
     }
 
     def stage(self) -> None:
@@ -1203,11 +1499,14 @@ def finish_stage(stage_path: Path, shots: list[Shot], engine: str) -> dict:
                                          "end_frame": start + track["end_frame"]} for track in timeline.tracks]
         if shot.camera is not None:
             compiled["camera"] = _camera(shot.camera, shot.place.ground)
+        if shot.crossings:
+            compiled["crossings"] = shot.crossings
         cursor = start + LEAD
         for line in shot.lines:
             frames = round(line["seconds"] * FPS)
             captions.append({"start_frame": cursor, "end_frame": min(stage["total_frames"] - 1, cursor + frames + 4),
-                             "text": line["text"], "kind": line["kind"]})
+                             "text": line["text"], "kind": line["kind"],
+                             **({"speaker": line["speaker"]} if line.get("speaker") else {})})
             if line.get("file"):
                 voice_dir.mkdir(exist_ok=True)
                 name = f"line_{len(voices):03d}.wav"
@@ -1221,6 +1520,37 @@ def finish_stage(stage_path: Path, shots: list[Shot], engine: str) -> dict:
     validate_stage_v2(stage, stage_path.parent)
     stage_path.write_text(json.dumps(stage, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return stage
+
+
+def needs(play: dict, role_id: str) -> set[str]:
+    """The engine actions a screenplay asks of one member of its cast beyond standing, walking and
+    fighting with what they carry. A character made for the story is filmed doing these and no
+    others (asset_pipeline/make_character.py, `needs`): every action left out is a clip not paid for."""
+    found: set[str] = set()
+    for sequence in play.get("sequences") or []:
+        if sequence.get("type", "scene") != "scene":
+            continue
+        for beat in sequence.get("beats") or []:
+            verb, mine = str(beat.get("do", "")), beat.get("who") == role_id
+            aside = (beat.get("meanwhile") or {}).get(role_id)
+            doing = {str(aside)} if aside else set()
+            if mine:
+                doing |= {str(beat.get("then") or ""), str(beat.get("act") or ""), verb}
+                if beat.get("line"):
+                    found.add("talk")
+                if beat.get("pace") == "run" or beat.get("mood") in {"urgent", "alarm"} or verb == "leave":
+                    found.add("run")
+            if doing & {"search", "pickup", "take", "use", "work", "refuel", "fix"}:
+                found |= {"pickup_low", "use"}
+            if "kneel" in doing:
+                found |= {"kneel_down", "crouch_cover"}
+            if doing & {"cover", "duck"}:
+                found.add("crouch_cover")
+            if verb == "shoot" and beat.get("at") == role_id:
+                found |= {"crouch_cover", "run"}        # under fire he runs for cover and stays low
+            if verb in {"strike", "duel"} and role_id in (beat.get("who"), beat.get("at"), beat.get("with")):
+                found.add("dodge_back")
+    return found
 
 
 def direct(play: dict, out_dir: Path, *, voice: str = "moss", only: tuple[int, int] | None = None,

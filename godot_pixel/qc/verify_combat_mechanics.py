@@ -28,7 +28,8 @@ def verify_combat_stage(stage: dict, stage_dir: Path) -> dict:
         muzzles = [ev for ev in events if ev.get("op") == "effect" and ev.get("kind") == "muzzle_flash"]
         impacts = [
             ev for ev in events
-            if ev.get("op") == "effect" and ev.get("kind") in ("hit_sparks", "explosion", "wall_ricochet", "parry_sparks")
+            if ev.get("op") == "effect"
+            and ev.get("kind") in ("hit_sparks", "explosion", "wall_ricochet", "parry_sparks", "blood_burst")
         ]
 
         # 1. Every muzzle_flash must cause a body hit, ricochet, parry, or explosion within <= 2 frames
@@ -38,11 +39,14 @@ def verify_combat_stage(stage: dict, stage_dir: Path) -> dict:
             if not any(0 <= int(imp["frame"]) - mf <= 2 for imp in impacts):
                 issues.append(f"{shot['id']}: muzzle_flash at frame {mf} has no causal hit within 2 frames")
 
-        # 2. Every combat shot with muzzle_flash / slash_arc must have all actors armed
+        # 2. In a shot with muzzle_flash / slash_arc, whoever attacks must hold a weapon. Someone
+        # who is only shot at, runs or lies dead may be empty-handed.
         if muzzles or any(ev.get("kind") == "slash_arc" for ev in events):
             held = {p.get("holder") for p in shot.get("props", []) if p.get("holder")}
+            attacks = {"shoot", "shoot_rifle", "aim", "aim_rifle", "slash", "parry"}
             for actor in shot.get("actors", []):
-                if actor["id"] not in held:
+                fights = any(tr.get("action") in attacks for tr in actor.get("tracks", []))
+                if fights and actor["id"] not in held:
                     issues.append(f"{shot['id']}: combatant {actor['id']} holds no weapon prop")
 
         # 3. Every hit track must displace target by >= 2px; die tracks must end collapsed

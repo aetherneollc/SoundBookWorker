@@ -137,13 +137,16 @@ def test_a_gunshot_is_one_frame_flash_sound_and_reaction(apocalypse):
 def test_a_blade_lands_on_the_frame_the_other_answers(ming):
     clashes = 0
     for shot in ming["shots"]:
-        for spark in _effects(shot, "parry_sparks"):
+        # A parried cut names who parried it; sparks without a name are blades grinding in a bind.
+        for spark in (event for event in _effects(shot, "parry_sparks") if event.get("target")):
             clashes += 1
             defender = next(actor for actor in shot["actors"] if actor["id"] == spark["target"])
-            parry = next(track for track in defender["tracks"] if track["action"] == "parry")
+            parry = next(track for track in defender["tracks"] if track["action"] == "parry"
+                         and track["start_frame"] <= spark["frame"] < track["end_frame"])
             assert parry["start_frame"] <= spark["frame"] < parry["end_frame"]
             attacker = next(actor for actor in shot["actors"] if actor["id"] != spark["target"])
-            slash = next(track for track in attacker["tracks"] if track["action"] == "slash")
+            slash = next(track for track in attacker["tracks"] if track["action"] == "slash"
+                         and track["start_frame"] < spark["frame"] < track["end_frame"])
             assert slash["start_frame"] < spark["frame"] < slash["end_frame"]
             gap = abs(_x_at(attacker, spark["frame"]) - _x_at(defender, spark["frame"]))
             assert 24 <= gap <= 42, "they are within reach on the frame the blade lands"
@@ -160,7 +163,10 @@ def test_the_dead_stay_down(ming):
         if fallen_at is None and "die" in actions:
             fallen_at = index
         elif fallen_at is not None and not shot.get("closeup_plate"):
-            assert actions == ["die"] and foe["tracks"][0].get("anim_offset", 0) > 1000
+            # Lying as the fall left him: the last frame of the fall held, or the cut body at rest.
+            held = foe["tracks"][0]
+            assert actions == ["die"]
+            assert held.get("anim_offset", 0) > 1000 or held.get("gore", {}).get("elapsed", 0) > 1000
     assert fallen_at is not None
 
 
@@ -230,3 +236,69 @@ def test_a_manifest_with_voices_is_cut_to_those_voices(tmp_path):
         assert cue["end_frame"] - cue["start_frame"] >= seconds * FPS
     for shot, seconds in zip(stage["shots"], (3.0, 4.0, 5.0)):
         assert shot["end_frame"] - shot["start_frame"] >= seconds * FPS + screenplay.LEAD
+
+
+def _role_tracks(stage: dict, role: str) -> list[tuple[dict, dict]]:
+    """(shot, track) for every track of one member of the cast, in film order."""
+    return [(shot, track) for shot in stage["shots"] for actor in shot["actors"] if actor["id"] == role
+            for track in actor["tracks"]]
+
+
+def test_nobody_stands_in_the_open_under_fire(apocalypse):
+    """The first shot fired at the hero sends him at a run behind the car, where he stays low."""
+    shot = next(shot for shot in apocalypse["shots"] if _effects(shot, "wall_ricochet")
+                and any(actor["id"] == "hero" for actor in shot["actors"]))
+    first_flash = min(event["frame"] for event in _effects(shot, "muzzle_flash"))
+    hero = next(actor for actor in shot["actors"] if actor["id"] == "hero")
+    after = [track for track in hero["tracks"] if track["end_frame"] > first_flash]
+    flight = next(track for track in after if track["action"] in {"run", "walk"})
+    assert flight["start_frame"] - first_flash <= 8, "he is moving within a third of a second of the shot"
+    assert flight["to"][1] < flight["from"][1], "he ends up the picture from his lane: behind the car"
+    assert after[-1]["action"] == "crouch_cover"
+
+
+def test_a_bullet_draws_blood_and_the_wound_stays(apocalypse):
+    """A hit is blood on the frame it lands, then a man who is marked, on a knee, and never runs again."""
+    hits = [(shot, event) for shot in apocalypse["shots"] for event in _effects(shot, "blood_burst")
+            if any(0 <= event["frame"] - flash["frame"] <= 2 for flash in _effects(shot, "muzzle_flash"))]
+    assert hits, "somebody is shot in this film"
+    shot, blood = next((shot, event) for shot, event in hits if any(actor["id"] == "raider" for actor in shot["actors"])
+                       and _effects(shot, "hit_flash") and _effects(shot, "hit_flash")[0]["actor"] == "raider")
+    later = [(where, track) for where, track in _role_tracks(apocalypse, "raider") if track["start_frame"] >= blood["frame"]]
+    assert later and all(track.get("wounds") for _, track in later), "the wound shows on him from the hit on"
+    assert not any(track["action"] == "run" for _, track in later)
+    assert any(track["action"] == "crouch_cover" for where, track in later if where is shot), "it puts him on a knee"
+    limp = [track for _, track in later if track["action"] == "walk" and track["from"] != track["to"]]
+    assert limp and all(track.get("rate", 1.0) < 1.0 for track in limp), "he drags himself after it"
+
+
+def test_a_duel_is_many_exchanges_not_one_blow(ming):
+    fights = [shot for shot in ming["shots"] if _effects(shot, "slash_arc")]
+    cuts = sum(len(_effects(shot, "slash_arc")) for shot in fights)
+    assert cuts >= 9, "the three duels trade at least nine cuts"
+    assert sum(len(_effects(shot, "parry_sparks")) for shot in fights) >= 4
+    for shot in fights:
+        for arc in _effects(shot, "slash_arc"):
+            hero, foe = (next(actor for actor in shot["actors"] if actor["id"] == name) for name in ("hero", "foe"))
+            gap = abs(_x_at(hero, arc["frame"]) - _x_at(foe, arc["frame"]))
+            assert 24 <= gap <= 42, "every cut is made within reach"
+        assert shot["end_frame"] - shot["start_frame"] <= 200, "a fight is cut into shots, not played in one"
+
+
+def test_a_beheading_leaves_a_body_that_stays_as_it_fell(ming):
+    cut = next((shot, track) for shot, track in _role_tracks(ming, "foe") if track.get("gore"))
+    shot, track = cut
+    assert track["gore"]["cut"] == "head" and track["action"] == "die"
+    assert sorted(shot["crossings"][0]) == ["foe", "hero"], "the cut was made at a run, past him"
+    assert _effects(shot, "blood_burst")
+    after = [later for where, later in _role_tracks(ming, "foe") if where["start_frame"] > shot["start_frame"]]
+    assert after and all(later["action"] == "die" and later["gore"]["elapsed"] >= 1000 for later in after)
+
+
+def test_everyone_who_speaks_has_a_voice_of_their_own(ming):
+    director = screenplay.Director(_play("ming_ch1"))
+    lines = director.collect_lines()
+    voices = {line.get("speaker", ""): line["voice"] for line in lines}
+    assert len(set(voices.values())) == len(voices) == 3, "narrator, defender and bannerman each sound different"
+    spoken = [cue for cue in ming["captions"] if cue["kind"] == "dialogue"]
+    assert spoken and all(cue.get("speaker") for cue in spoken), "a spoken line is shown with who says it"

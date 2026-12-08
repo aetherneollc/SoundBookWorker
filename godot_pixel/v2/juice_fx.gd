@@ -104,6 +104,85 @@ static func paint_effect(im: Image, kind: String, rect: Rect2i, local: int, leng
 			_slash_arc(im, rect, local, dir)
 		"speed_lines":
 			_speed_lines(im, cam, local, dir)
+		"blood_burst":
+			_blood_burst(im, rect, local, dir, ev)
+		"blood_pool":
+			_blood_pool(im, rect, local, ev)
+		"dust_puff":
+			_dust_puff(im, rect, local, dir)
+
+
+const BLOOD_DARK := Color("680c12")
+const BLOOD := Color("a4161a")
+const BLOOD_BRIGHT := Color("d42c26")
+
+
+static func _blood_burst(im: Image, rect: Rect2i, local: int, dir: int, ev: Dictionary) -> void:
+	## Blood thrown out of a wound along the way the blow was travelling. The drops fall to the
+	## ground line (the bottom of the rect unless "ground" says otherwise) and stay there as
+	## stains for as long as the effect lasts.
+	var cx := rect.position.x + rect.size.x / 2
+	var cy := rect.position.y + rect.size.y / 2
+	var ground := int(ev.get("ground", rect.position.y + rect.size.y))
+	var amount := clampi(int(ev.get("amount", 16)), 4, 40)
+	if local <= 1:
+		_rect(im, cx - 2, cy - 2, 5, 5, BLOOD_BRIGHT)
+		_rect(im, cx - 1 + dir * 2, cy - 1, 3, 3, BLOOD)
+	var t := float(local + 1)
+	for i in range(amount):
+		var h := _mix(i * 71 + 13)
+		var vx := float(dir) * (0.9 + float(h % 6) * 0.42) + float(((h >> 3) % 3) - 1) * 0.35
+		var vy := -(0.5 + float((h >> 6) % 7) * 0.45)
+		var px := cx + roundi(vx * t * 1.2)
+		var py := cy + roundi(vy * t + 0.3 * t * t)
+		var shade := BLOOD if i % 3 == 0 else (BLOOD_BRIGHT if i % 3 == 1 else BLOOD_DARK)
+		if py >= ground:
+			# Landed: where it first touched the ground, as a flat stain.
+			var fall := (-vy + sqrt(vy * vy + 1.2 * float(ground - cy))) / 0.6
+			var sx := cx + roundi(vx * fall * 1.2)
+			_rect(im, sx, ground - (h >> 9) % 2, 2 + (h >> 11) % 2, 1, BLOOD_DARK if i % 2 == 0 else BLOOD)
+		elif local < 5:
+			_rect(im, px, py, 2, 2, shade)
+		else:
+			_plot(im, px, py, shade)
+			_plot(im, px - dir, py - 1, BLOOD_DARK)
+
+
+static func _blood_pool(im: Image, rect: Rect2i, local: int, ev: Dictionary) -> void:
+	## A pool on the ground under a body: the rect's bottom is the ground line and its width the
+	## pool's full width, reached after "grow" frames (at once when "grown" is set).
+	var cx := rect.position.x + rect.size.x / 2
+	var ground := rect.position.y + rect.size.y
+	var full := maxi(6, rect.size.x)
+	var grow := maxi(1, int(ev.get("grow", 48)))
+	var width := full
+	if not bool(ev.get("grown", false)):
+		width = 4 + roundi(float(full - 4) * clampf(float(local) / float(grow), 0.0, 1.0))
+	var half := width / 2
+	_rect(im, cx - half * 7 / 10, ground - 1, half * 14 / 10, 1, BLOOD_DARK)
+	_rect(im, cx - half, ground, width, 1, BLOOD)
+	_rect(im, cx - half * 8 / 10, ground + 1, half * 16 / 10, 1, BLOOD_DARK)
+	if width > 10:
+		_rect(im, cx - half / 3, ground, half / 2, 1, BLOOD_BRIGHT)
+
+
+static func _dust_puff(im: Image, rect: Rect2i, local: int, dir: int) -> void:
+	## Dust kicked up at the feet by a skid, a landing or a body hitting the ground.
+	var cx := rect.position.x + rect.size.x / 2
+	var ground := rect.position.y + rect.size.y
+	var pale := Color8(196, 180, 150, 255)
+	var dim := Color8(146, 132, 112, 255)
+	var t := float(local + 1)
+	for i in range(9):
+		var h := _mix(i * 53 + 7)
+		var vx := float((h % 7) - 3) * 0.5 - float(dir) * 0.7
+		var rise := float(1 + (h >> 4) % 3) * 0.45
+		var px := cx + roundi(vx * t)
+		var py := ground - 1 - roundi(rise * t - 0.02 * t * t)
+		if local < 6:
+			_rect(im, px, py, 2, 2, pale if i % 2 == 0 else dim)
+		else:
+			_plot(im, px, py, dim)
 
 
 static func _bullet_tracer(im: Image, x0: int, y0: int, x1: int, y1: int, u0: float, u1: float, head_c: Color, tail_c: Color) -> void:

@@ -44,6 +44,7 @@ V2_EFFECTS = {
     "muzzle_flash", "shell_eject", "hit_sparks", "explosion", "slash_arc",
     "speed_lines", "screen_shake", "hit_stop", "hit_flash",
     "parry_sparks", "wall_ricochet", "armor_chips", "dust_haze", "embers", "night_grade",
+    "blood_burst", "blood_pool", "dust_puff",
 }
 V2_CARDS = {"phone", "sms", "notice", "title"}
 V2_OPTIONAL = {
@@ -363,10 +364,13 @@ def _require_state_file(folder: Path, scene: dict, target: str, value: str) -> N
         _point(layer["pos"], "state pos")
 
 
-def _check_stride(action: str, spec: dict, start: int, end: int, origin: list, dest: list) -> None:
+def _check_stride(action: str, spec: dict, start: int, end: int, origin: list, dest: list, rate: float = 1.0) -> None:
+    """`rate` is the track's animation rate: a walk played half again as fast covers half again
+    as much ground in the same time."""
     distance = math.hypot(dest[0] - origin[0], dest[1] - origin[1])
     if distance <= 2:
         return
+    end = start + (end - start) * rate
     require(isinstance(spec, dict), f"{action} action is missing stride data")
     stride = spec.get("stride_px", 4)
     action_fps = spec.get("fps", 8)
@@ -409,9 +413,11 @@ def _check_tracks(actor: dict, shot_start: int, shot_end: int, actions: dict) ->
             require(track.get("dir") in {"front", "side", "back"}, "invalid track dir")
         if "scale" in track and track.get("scale") is not None:
             _check_scale(track.get("scale"))
+        rate = track.get("rate", 1.0)
+        require(type(rate) in (int, float) and not isinstance(rate, bool) and 0.25 <= rate <= 4, "track rate must be 0.25 to 4")
         if action in {"walk", "run", "ride"}:
             require(action in actions, f"missing {action} action")
-            _check_stride(action, actions[action], start, end, origin, dest)
+            _check_stride(action, actions[action], start, end, origin, dest, float(rate))
         elif action not in actions:
             require(action in V2_OPTIONAL and "idle" in actions, f"missing action {action}")
         previous = dest
@@ -736,10 +742,20 @@ def timestamp(frame):
     return f"{ms // 3_600_000:02}:{ms // 60_000 % 60:02}:{ms // 1000 % 60:02},{ms % 1000:03}"
 
 
+def subtitle_text(cue) -> str:
+    """A cue as it is shown. A spoken line carries its speaker's name and a warmer colour, so it
+    reads apart from the narration around it."""
+    text = cue["text"].strip()
+    if caption_kind(cue) != "dialogue":
+        return text
+    speaker = str(cue.get("speaker") or "").strip()
+    return f'<font color="#ffe08a">{speaker}：{text}</font>' if speaker else f'<font color="#ffe08a">{text}</font>'
+
+
 def make_subtitles(captions, target, output_mode="production"):
     visible = filter_captions(captions, output_mode)
     cues = [
-        f"{i}\n{timestamp(cue['start_frame'])} --> {timestamp(cue['end_frame'])}\n{cue['text'].strip()}"
+        f"{i}\n{timestamp(cue['start_frame'])} --> {timestamp(cue['end_frame'])}\n{subtitle_text(cue)}"
         for i, cue in enumerate(visible, 1)
     ]
     target.write_text("\n\n".join(cues) + ("\n" if cues else ""), encoding="utf-8")
