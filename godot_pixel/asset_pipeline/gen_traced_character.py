@@ -133,6 +133,67 @@ def matte(frame: np.ndarray, near: tuple[float, float] | None = None):
     return solid, colour, near
 
 
+def muzzle_limit(masks: list[np.ndarray], frames: list[np.ndarray]) -> int | None:
+    """The column the muzzle of a levelled gun reaches to (the actor faces right). The actor and
+    his gun are inked with dark outlines and gunfire is painted pale, so in most frames the
+    foremost inked column is the muzzle; the middle value over the frames with the gun raised
+    is not thrown by the few in which the video model outlines a puff of smoke as well. None
+    when the gun is never raised."""
+    tips = []
+    for mask, frame in zip(masks, frames):
+        inked = np.nonzero((mask & (frame.mean(-1) < 100.0)).sum(0) >= 2)[0]
+        tips.append(int(inked.max()) if len(inked) else 0)
+    tips = np.array(tips)
+    tall = int(masks[0].any(1).sum())
+    rest = float(np.median(tips[:max(3, len(tips) // 20)]))
+    raised = tips[tips > rest + 0.06 * tall]
+    if len(raised) < 6:
+        return None
+    return int(np.median(raised)) + max(2, round(0.008 * tall))
+
+
+def strip_gunfire(solid: np.ndarray, frame: np.ndarray, limit: int | None = None) -> tuple[np.ndarray, int]:
+    """Take a muzzle flash, its smoke and the bullet's streak out of the silhouette of an actor who
+    faces right. Everything ahead of the muzzle (`limit`, from muzzle_limit) is gunfire. Without a
+    limit the muzzle is taken to be the foremost column inked with a dark outline: the video model
+    paints gunfire as pale shapes. The flash also burns back over the muzzle's end, and those pale
+    pixels go with it. Returns the silhouette without them and how many pixels went."""
+    light = frame.mean(-1)
+    if limit is not None:
+        # While the gun is being raised it swings out further than it is held at the shoulder.
+        # What lies past the limit then is the gun itself, dark like the rest of it, not pale.
+        ahead = solid[:, limit + 1:]
+        if ahead.any() and float((ahead & (light[:, limit + 1:] > 170.0)).sum()) < 0.5 * float(ahead.sum()):
+            limit = None
+    if limit is None:
+        inked = np.nonzero((solid & (light < 100.0)).sum(0) >= 2)[0]
+        if not len(inked):
+            return solid, 0
+        tip = int(inked.max()) + 1
+    else:
+        tip = int(limit)
+    gone = np.zeros_like(solid)
+    gone[:, tip + 1:] = solid[:, tip + 1:]
+    if not gone.any():
+        return solid, 0
+    reach = max(4, round(0.05 * int(solid.any(1).sum())))
+    # With gunfire in the frame, nothing pale at the muzzle's end is the gun's own.
+    gone[:, max(0, tip - reach):tip + 1] |= (solid & (light > 170.0))[:, max(0, tip - reach):tip + 1]
+    pale = solid & (light > 140.0)
+    pale[:, :max(0, tip - 2 * reach)] = False
+    for _ in range(reach + 2):
+        grown = gone.copy()
+        grown[1:] |= gone[:-1]
+        grown[:-1] |= gone[1:]
+        grown[:, 1:] |= gone[:, :-1]
+        grown[:, :-1] |= gone[:, 1:]
+        grown &= pale | gone
+        if (grown == gone).all():
+            break
+        gone = grown
+    return solid & ~gone, int(gone.sum())
+
+
 def _runs(flags: np.ndarray, gap: int) -> list[tuple[int, int]]:
     """[first, last) stretches of set flags; stretches less than `gap` apart count as one."""
     runs: list[list[int]] = []
@@ -147,12 +208,19 @@ def _runs(flags: np.ndarray, gap: int) -> list[tuple[int, int]]:
 class Clip:
     """One action clip reduced to sprite cells (RGBA uint8, before palette and outline)."""
 
-    def __init__(self, path: Path, ffmpeg: str, *, static: bool, every: int = 1) -> None:
-        raw = read_frames(path, ffmpeg)
-        if not raw:
-            raise ClipError(f"{path.name}: no frames")
-        frames = distinct_frames(raw)
-        real_fps = FILM_FPS * len(frames) / len(raw)     # distinct pictures per second of clip time
+    def __init__(self, path: Path, ffmpeg: str, *, static: bool, every: int = 1, gun: bool = False,
+                 frames: list[np.ndarray] | None = None) -> None:
+        """`gun`: the actor fires a gun in this clip; the gunfire is kept out of his sprite cells
+        (the player draws its own) and only measured, to tell when he fires. `frames`: pictures
+        to use instead of reading a clip (still_row)."""
+        if frames is None:
+            raw = read_frames(path, ffmpeg)
+            if not raw:
+                raise ClipError(f"{path.name}: no frames")
+            frames = distinct_frames(raw)
+            real_fps = FILM_FPS * len(frames) / len(raw)     # distinct pictures per second of clip time
+        else:
+            real_fps = float(FILM_FPS)
         mattes, near = [], None
         first_backdrop = backdrop_of(frames[0])
         drift = 0.0
@@ -160,6 +228,13 @@ class Clip:
             mask, colour, near = matte(frame, near)
             mattes.append((mask, colour))
             drift = max(drift, float(np.linalg.norm(backdrop_of(frame) - first_backdrop)))
+        gunfire = []
+        if gun:
+            limit = muzzle_limit([mask for mask, _ in mattes], frames)
+            for index, frame in enumerate(frames):
+                mask, burnt = strip_gunfire(mattes[index][0], frame, limit)
+                mattes[index] = (mask, mattes[index][1])
+                gunfire.append(burnt)
         self.backdrop_drift = drift
         boxes = []
         for mask, _ in mattes:
@@ -200,6 +275,9 @@ class Clip:
             anchors = smooth - (heads[0] - feet)
         self.scale = scale
         self.static = static
+        self.gun = gun
+        # Gunfire taken out of each kept frame, in sprite pixels.
+        self.fire = np.asarray(gunfire[::max(1, every)], dtype=np.float32) * scale * scale
         self.contact: list[np.ndarray] = []       # floor contact around the anchor
         self.floor: list[np.ndarray] = []         # floor contact across the whole picture
         self.anchor_px = [float(anchor) for anchor in anchors[::max(1, every)]]
@@ -252,7 +330,8 @@ class Clip:
         for cell in self.cells:
             r, g, b, a = (cell[..., index].astype(np.int32) for index in range(4))
             flash.append(int(((r > 232) & (g > 196) & (b < 190) & (a > 0)).sum()))
-        self.flash = np.array(flash)
+        self.gun = getattr(self, "gun", False)
+        self.flash = self.fire if self.gun else np.array(flash)
 
     def problems(self) -> list[str]:
         """Reasons this clip should be made again rather than traced."""
@@ -334,7 +413,7 @@ class Clip:
         if rule in {"raise", "aim", "fire"}:
             # A gun is levelled when it is fired, so the shot gives the aim away: the shot is the
             # first frame with a bright flash, and aiming is the still frames just before it.
-            calm = float(np.median(self.flash))
+            calm = float(np.percentile(self.flash, 10)) if self.gun else float(np.median(self.flash))
             shots = [index for index in range(first + 2, count) if self.flash[index] > calm + 5]
             if shots:
                 shot, level = shots[0], self._level()
@@ -342,6 +421,21 @@ class Clip:
                 while start - 1 > first and shot - start < 9 and self.motion[start - 1] < level:
                     start -= 1
                 aim = (start, shot - 1) if shot - 1 - start >= 3 else (max(first + 1, shot - 4), shot - 1)
+                width = min(6, count - 2 - shot)
+                if self.gun and shot - 1 - start < 3 and width >= 3:
+                    # He fires the moment the gun is up. The gunfire is out of the cells, so the
+                    # aim is the steadiest stretch with the gun levelled, wherever it comes; the
+                    # weapon is raised by the frame of the first shot.
+                    level_tip = float(np.median(self.tip[shot:shot + 3]))
+                    level_front = float(np.median(self.front[shot:shot + 3]))
+                    up = [abs(float(self.tip[at]) - level_tip) <= 3 and self.front[at] >= level_front - 4
+                          for at in range(count)]
+                    sums = [(float(self.motion[at:at + width - 1].sum()), at)
+                            for at in range(max(first + 1, shot - 3), count - 1 - width) if all(up[at:at + width])]
+                    steady = min(sums)[1] if sums else shot
+                    if rule == "raise":
+                        return first, shot
+                    aim = (steady, steady + width)
             else:
                 # No flash to go by: the gun is up once its muzzle, the foremost tip of the
                 # silhouette, has risen from hip height to shoulder height.
@@ -510,6 +604,78 @@ def cut_action(clip: Clip, entry: dict) -> dict:
     return row
 
 
+def still_problems(clip: Clip) -> list[str]:
+    """Why a still picture of a held pose cannot be used. clip.cells are the standing picture it
+    was drawn from and the pose."""
+    stand, pose = (cell[..., 3] > 0 for cell in clip.cells[:2])
+    if not pose.any():
+        return ["no figure in the still"]
+
+    def tall(mask: np.ndarray) -> float:
+        rows = np.nonzero(mask.any(1))[0]
+        return float(rows.max() - rows.min() + 1)
+
+    def crown(mask: np.ndarray) -> float:
+        """Width of the top of the head: it does not change when a figure kneels."""
+        top = int(np.nonzero(mask.any(1))[0].min())
+        columns = np.nonzero(mask[top: top + max(3, round(tall(stand) * 0.08))].any(0))[0]
+        return float(columns.max() - columns.min() + 1)
+
+    found = []
+    share = tall(pose) / max(1.0, tall(stand))
+    if not 0.45 <= share <= 0.92:
+        found.append(f"the figure is {share:.0%} of its standing height")
+    if not 0.6 <= crown(pose) / max(1.0, crown(stand)) <= 1.6:
+        found.append("the figure changed size")
+    if clip.backdrop_drift > 45.0:
+        found.append("the backdrop changed colour")
+    if clip.at_edge > 0:
+        found.append("the figure touches the edge of the picture")
+    if not np.isfinite(clip.stand[1]):
+        found.append("the figure does not touch the floor")
+    return found
+
+
+def still_row(start: Path, still: Path, entry: dict) -> dict:
+    """A held pose from one picture instead of a clip. `start` is the standing picture the still
+    was drawn from: it fixes the scale, the floor and where he stands, as a clip's first frame
+    does. The pose gets four cells that breathe: the upper body sinks a pixel and comes back."""
+    frames = [np.asarray(Image.open(path).convert("RGB")).astype(np.float32) for path in (start, still)]
+    if frames[0].shape != frames[1].shape:
+        raise ClipError(f"{still.name} is not the size of the picture it was drawn from")
+    # The picture model keeps the figure's size but not where it stands: the lowest point of the
+    # pose is put on the floor the standing figure stands on.
+    lows = []
+    for frame in frames:
+        rows = np.nonzero(matte(frame)[0].any(1))[0]
+        if not len(rows):
+            raise ClipError(f"{still.name}: no figure in the picture")
+        lows.append(int(rows.max()))
+    drop = lows[0] - lows[1]
+    if drop:
+        moved = np.empty_like(frames[1])
+        moved[:] = backdrop_of(frames[1])
+        if drop > 0:
+            moved[drop:] = frames[1][:-drop]
+        else:
+            moved[:drop] = frames[1][-drop:]
+        frames[1] = moved
+    clip = Clip(still, "", static=True, gun=bool(entry.get("muzzle")), frames=frames)
+    found = still_problems(clip)
+    if found:
+        raise ClipError(f"{still.name}: " + "; ".join(found))
+    cell = _slide(clip.cells[1], -int(round(clip.stand[1] - clip.stand[0]))) if np.isfinite(clip.stand[0]) \
+        else clip.cells[1]
+    rows = np.nonzero((cell[..., 3] > 0).any(1))[0]
+    top, bottom = int(rows.min()), int(rows.max())
+    waist = top + int((bottom - top) * 0.55)
+    sunk = cell.copy()
+    sunk[top + 1:waist + 1] = cell[top:waist]
+    sunk[top] = 0
+    return {"loop": True, "muzzle": bool(entry.get("muzzle")), "cells": [cell, cell, sunk, sunk],
+            "fps": round(float(entry.get("fps", 3)), 2)}
+
+
 def contact_frame(cells: list[np.ndarray], rule: str) -> int:
     """The frame of an action on which it lands: "front" is where the silhouette reaches furthest
     forward (a blade at full stretch, a muzzle flash), "away" where it differs most from its start."""
@@ -565,10 +731,15 @@ def build(spec_path: Path, review: Path | None = None) -> Path:
     ffmpeg = find_ffmpeg()
     loaded: dict[tuple, Clip] = {}
 
+    # A clip any gun action is cut from has gunfire in it, whichever action is being cut.
+    fired = {entry["clip"] for actions in spec["sheets"].values() for entry in actions.values()
+             if entry.get("muzzle") and entry.get("clip")}
+
     def clip_for(entry: dict) -> Clip:
         key = (entry["clip"], bool(entry.get("static")), int(entry.get("every", 1)))
         if key not in loaded:
-            loaded[key] = Clip(clips_dir / entry["clip"], ffmpeg, static=key[1], every=key[2])
+            loaded[key] = Clip(clips_dir / entry["clip"], ffmpeg, static=key[1], every=key[2],
+                               gun=entry["clip"] in fired)
         return loaded[key]
 
     sheets: dict[str, dict[str, dict]] = {}
@@ -576,7 +747,11 @@ def build(spec_path: Path, review: Path | None = None) -> Path:
         rows = {}
         for action, entry in actions.items():
             try:
-                rows[action] = cut_action(clip_for(entry), entry)
+                if entry.get("still"):
+                    # A held pose drawn as one picture (make_character) instead of filmed.
+                    rows[action] = still_row(clips_dir / entry["start"], clips_dir / entry["still"], entry)
+                else:
+                    rows[action] = cut_action(clip_for(entry), entry)
             except ClipError as exc:
                 if not entry.get("optional"):
                     raise SystemExit(f"{char_id}: {sheet_name}/{action} from {entry['clip']}: {exc}")
@@ -704,10 +879,12 @@ def review_sheet(folder: Path, out: Path) -> None:
     board.save(out)
 
 
-def probe(path: Path, static: bool) -> None:
+def probe(path: Path, static: bool, gun: bool = False) -> None:
     """Print what every pick rule would take from one clip."""
-    clip = Clip(path, find_ffmpeg(), static=static)
+    clip = Clip(path, find_ffmpeg(), static=static, gun=gun)
     report: dict = {"frames": len(clip.cells), "fps": clip.source_fps, "problems": clip.problems()}
+    if gun:
+        report["gunfire"] = [int(round(float(value))) for value in clip.fire]
     if static:
         for rule in ("rest", "burst", "flinch", "recover", "collapse", "settled", "dip", "after_dip", "raise", "aim", "fire"):
             try:
@@ -733,9 +910,10 @@ def main() -> None:
     parser.add_argument("--review", type=Path)
     parser.add_argument("--probe", type=Path, help="print the automatic frame picks for one clip")
     parser.add_argument("--moving", action="store_true", help="with --probe: the clip is a walk or run")
+    parser.add_argument("--gun", action="store_true", help="with --probe: a gun is fired in the clip")
     args = parser.parse_args()
     if args.probe:
-        probe(args.probe, static=not args.moving)
+        probe(args.probe, static=not args.moving, gun=args.gun)
     elif args.spec:
         build(args.spec, args.review)
     else:
