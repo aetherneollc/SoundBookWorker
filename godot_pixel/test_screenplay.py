@@ -130,8 +130,9 @@ def test_one_shot_actions_run_exactly_as_long_as_their_animation(apocalypse, min
                     played = sum(part["end_frame"] - part["start_frame"] for part in run if part.get("rate", 1) != 0)
                     if action in {"slash", "parry"} and "contact" in spec:
                         lands = round(spec["contact"] * FPS / spec["fps"])
-                        shown = [(part.get("anim_offset", 0), part.get("anim_offset", 0) + part["end_frame"] - part["start_frame"])
-                                 for part in run if part.get("rate", 1) != 0]
+                        # A part held at rate 0 shows the one frame it is held on.
+                        shown = [(part.get("anim_offset", 0), part.get("anim_offset", 0)
+                                  + (part["end_frame"] - part["start_frame"] if part.get("rate", 1) != 0 else 1)) for part in run]
                         assert all(0 <= first and last <= whole for first, last in shown), "only frames the sheet has"
                         assert any(first <= lands < last for first, last in shown), "played through the frame it lands on"
                     elif action in {"hit", "stagger"}:
@@ -432,7 +433,8 @@ def test_a_gun_is_fired_from_its_range_and_a_blade_from_its_reach(apocalypse, mi
     assert screenplay.arms_of("assault_rifle")["kind"] == "rifle"
     assert screenplay.arms_of("matchlock_gun")["kind"] == "musket"
     assert screenplay.arms_of("ming_saber")["kind"] == "sword" and not screenplay.Role.is_gun("ming_saber")
-    _, usual, far = screenplay.Role.range("assault_rifle")
+    rifleman = screenplay.Role("raider", _play("apocalypse_ch1")["cast"]["raider"])
+    _, usual, far = rifleman.range("assault_rifle")
     shot = next(shot for shot in apocalypse["shots"] if _effects(shot, "muzzle_flash"))
     flash = _effects(shot, "muzzle_flash")[0]["frame"]
     hero, raider = (next(actor for actor in shot["actors"] if actor["id"] == name) for name in ("hero", "raider"))
@@ -469,13 +471,16 @@ def test_the_score_follows_the_film():
     assert music.cue_of("closeup", "closeup") == "tension" and music.cue_of("calm", "quiet") == "calm"
 
 def test_a_duel_keeps_the_blades_meeting(ming):
-    """A duel is runs of quick cuts: over all the shots it is fought in, blade meets blade (or
-    flesh) more than once a second, and no run of cuts is fought on the spot."""
+    """A duel is runs of quick cuts and moves made at speed: over all the shots it is fought in,
+    the still moment before the last blow included, a cut is thrown about once a second and
+    most of them meet steel (or flesh), and no run of cuts is fought on the spot."""
     fights = [shot for shot in ming["shots"] if len(_effects(shot, "slash_arc")) >= 3]
     assert fights
+    cuts = sum(len(_effects(shot, "slash_arc")) for shot in fights)
     blows = sum(len(_effects(shot, "hit_stop")) for shot in fights)
     seconds = sum(shot["end_frame"] - shot["start_frame"] for shot in fights) / FPS
-    assert blows / seconds >= 1.0
+    assert cuts / seconds >= 0.9
+    assert blows / seconds >= 0.8
     for shot in fights:
         stops = sorted(event["frame"] for event in _effects(shot, "hit_stop"))
         assert any(later - earlier <= 14 for earlier, later in zip(stops, stops[1:])), "cuts follow one another at once"
@@ -555,3 +560,120 @@ def test_nobody_walks_through_anybody(tmp_path):
         if abs(_x_at(hero, frame) - _x_at(foe, frame)) < 20:
             assert lane - _y_at(hero, frame) > 14, "where their paths cross he is on the far lane, behind him"
     assert hero["tracks"][-1]["to"][1] == lane, "and he is back on the street beyond"
+
+@pytest.mark.parametrize("move", ["parry", "flurry", "riposte", "dodge", "leap", "thrust", "swap", "shove", "rebound", "sweep"])
+def test_every_move_of_a_duel_keeps_its_distance(move, tmp_path, monkeypatch):
+    """Whatever a round of a duel is dealt as, every cut is thrown from where the blade reaches,
+    nobody stands in anybody, and nobody passes through anybody except where the move is to go past."""
+    from spatial_solver import collect_spacing_issues
+
+    monkeypatch.setattr(screenplay.Director, "PHRASES", (move,))
+    path, _ = screenplay.direct(_play("ming_ch1"), tmp_path, voice="none")
+    stage = json.loads(path.read_text(encoding="utf-8"))
+    problems = [issue["detail"] for shot in stage["shots"] for issue in collect_spacing_issues(shot, melee_lo=24, melee_hi=42)]
+    assert not problems
+    fights = [shot for shot in stage["shots"] if _effects(shot, "slash_arc")]
+    tracks = [track for shot in fights for actor in shot["actors"] for track in actor["tracks"]]
+    marks = {
+        "leap": any(track["action"] == "slash" and track.get("hop") for track in tracks),
+        "sweep": any(track["action"] != "slash" and track.get("hop") for track in tracks),
+        "thrust": any(track["action"] == "slash" and track.get("rate") == 0 and track.get("ghost") for track in tracks),
+        "swap": any(shot.get("crossings") for shot in fights[:-1]),
+    }
+    assert marks.get(move, True), f"the film has a {move} in it"
+
+def test_a_gun_carries_as_far_as_its_kind_and_a_long_shot_is_cut_in_two(tmp_path):
+    """A rifle is fired from further off than one frame holds without its man walking up: the
+    shot is cut between him and where it lands. A pistol does not carry that far: its man
+    comes up to where a pistol is fired from."""
+    def stage(gun: str) -> dict:
+        play = {
+            "screenplay_version": 1, "title": "\u8fdc\u5c04", "theme": "apocalypse", "language": "zh",
+            "cast": {"hero": {"char": "apoc_survivor_v3", "name": "\u5e78\u5b58\u8005", "weapon": "assault_rifle", "gun": gun},
+                     "raider": {"char": "apoc_raider_v3", "name": "\u63a0\u593a\u8005", "weapon": "assault_rifle"}},
+            "sequences": [{"type": "scene", "place": "apoc_ruined_street", "beats": [
+                {"do": "present", "who": "hero", "at": 0.12, "armed": True, "facing": "right"},
+                {"do": "present", "who": "raider", "at": 0.88, "armed": True},
+                {"do": "hold", "text": "\u8857\u7684\u4e24\u5934\uff0c\u5404\u7ad9\u7740\u4e00\u4e2a\u4eba\u3002"},
+                {"do": "shoot", "who": "hero", "at": "raider", "result": "kill", "text": "\u4ed6\u6263\u4e0b\u4e86\u6273\u673a\u3002"},
+                {"do": "hold", "mood": "aftermath", "text": "\u8857\u4e0a\u53c8\u9759\u4e86\u3002"},
+            ]}],
+        }
+        path, _ = screenplay.direct(play, tmp_path / gun, voice="none")
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def hero_of(shot: dict) -> dict:
+        return next((actor for actor in shot["actors"] if actor["id"] == "hero"), {"tracks": []})
+
+    rifle = stage("rifle")
+    apart = abs(hero_of(rifle["shots"][0])["tracks"][0]["from"][0]
+                - next(actor for actor in rifle["shots"][0]["actors"] if actor["id"] == "raider")["tracks"][0]["from"][0])
+    assert apart > 320, "the two stand further apart than a frame is wide"
+    for shot in rifle["shots"]:
+        tracks = hero_of(shot)["tracks"]
+        assert not tracks or tracks[0]["from"][0] == tracks[-1]["to"][0], "the rifleman fires from where he stands"
+    fired = [index for index, shot in enumerate(rifle["shots"]) if _effects(shot, "muzzle_flash")]
+    fell = next(index for index, shot in enumerate(rifle["shots"]) if _effects(shot, "blood_burst") and _effects(shot, "hit_stop"))
+    assert fired and fell > fired[0], "first the man who fires, then where it lands"
+    assert rifle["shots"][fired[0]]["camera"]["landscape"]["zoom"] == 2, "the shot of the man who fires is close on him"
+    assert not any(_effects(shot, "scope") for shot in rifle["shots"])
+
+    pistol = stage("pistol")
+    walked = [shot for shot in pistol["shots"] if any(track["action"] in {"walk", "run"} for track in hero_of(shot)["tracks"])]
+    assert walked, "a pistol does not carry down the street: he comes up to it"
+
+    sniper = stage("sniper")
+    sight = next(shot for shot in sniper["shots"] if _effects(shot, "scope"))
+    scope = _effects(sight, "scope")[0]
+    flash = _effects(sight, "muzzle_flash")[0]["frame"]
+    assert scope["frame"] == sight["start_frame"] and scope["frame"] + scope["fire"] == flash, "the sight is steady on the frame he fires"
+    raider = next(actor for actor in sight["actors"] if actor["id"] == "raider")
+    assert abs(scope["aim"][0] - _x_at(raider, flash)) <= 2, "and it is on the man"
+    assert sight["camera"]["landscape"]["zoom"] == 2
+    assert any(event["frame"] > flash for event in _effects(sight, "blood_burst")), "what the round does is seen through it"
+
+
+def test_the_panels_settings_are_kept_by_the_whole_film(tmp_path, ming):
+    """What is set for a film on the panel: no body is cut apart (the man still dies), duels are
+    fought for more rounds, and the score is left out."""
+    def cuts(stage: dict) -> int:
+        return sum(len(_effects(shot, "slash_arc")) for shot in stage["shots"])
+
+    def fought(stage: dict) -> int:
+        return sum(shot["end_frame"] - shot["start_frame"] for shot in stage["shots"] if _effects(shot, "slash_arc"))
+
+    assert any(track.get("gore", {}).get("cut") == "head" for _, track in _role_tracks(ming, "foe"))
+    play = {**_play("ming_ch1"), "gore": False, "fight": 2, "music": "none"}
+    path, _ = screenplay.direct(play, tmp_path, voice="none")
+    tame = json.loads(path.read_text(encoding="utf-8"))
+    tracks = [track for _, track in _role_tracks(tame, "foe")]
+    assert tracks[-1]["action"] == "die", "he is still killed"
+    assert not any(track.get("gore", {}).get("cut") in {"head", "arm", "waist"} for track in tracks), "but in one piece"
+    assert cuts(tame) >= cuts(ming) * 1.5 and fought(tame) >= fought(ming) * 1.3, "twice the rounds: far more cuts, longer fights"
+    assert not any(track.get("role") == "music" for track in tame["audio_tracks"])
+
+def test_only_a_gun_that_can_carry_a_sight_is_fired_through_one(tmp_path):
+    """A sniper rifle is always fired through its sight; a rifle when the beat asks; a musket or a
+    pistol never, whatever the beat asks."""
+    def sighted(gun: str, ask) -> bool:
+        shot = {"do": "shoot", "who": "hero", "at": "raider", "result": "kill", "text": "\u4ed6\u6263\u4e0b\u4e86\u6273\u673a\u3002"}
+        if ask is not None:
+            shot["scope"] = ask
+        play = {
+            "screenplay_version": 1, "title": "\u7784\u51c6", "theme": "apocalypse", "language": "zh",
+            "cast": {"hero": {"char": "apoc_survivor_v3", "name": "\u5e78\u5b58\u8005", "weapon": "assault_rifle", "gun": gun},
+                     "raider": {"char": "apoc_raider_v3", "name": "\u63a0\u593a\u8005", "weapon": "assault_rifle"}},
+            "sequences": [{"type": "scene", "place": "apoc_ruined_street", "beats": [
+                {"do": "present", "who": "hero", "at": 0.3, "armed": True, "facing": "right"},
+                {"do": "present", "who": "raider", "at": 0.6, "armed": True},
+                {"do": "hold", "text": "\u4e24\u4e2a\u4eba\u9694\u7740\u534a\u6761\u8857\u3002"},
+                shot,
+            ]}],
+        }
+        path, _ = screenplay.direct(play, tmp_path / f"{gun}_{ask}", voice="none")
+        stage = json.loads(path.read_text(encoding="utf-8"))
+        return any(_effects(shot, "scope") for shot in stage["shots"])
+
+    assert sighted("sniper", None) and not sighted("sniper", False)
+    assert sighted("rifle", True) and not sighted("rifle", None)
+    assert not sighted("musket", True) and not sighted("pistol", True)

@@ -584,6 +584,70 @@ static func _tracer(im: Image, rect: Rect2i, local: int, ev: Dictionary) -> void
 		_plot(im, roundi(lerpf(float(x0), float(x1), u)), roundi(lerpf(float(y0), float(y1), u)), warm)
 
 
+static func paint_scope(im: Image, cam: Dictionary, local: int, length: int, ev: Dictionary) -> void:
+	## The picture as a telescopic sight shows it: black all round a circle of it, fine
+	## cross-hairs with posts and dots, the glass darker toward its rim. The circle is on "aim"
+	## (a point of the scene; the middle of the view when not given), drifts with the rifleman's
+	## breathing ("sway", scene pixels) and has come to rest by the frame he fires ("fire",
+	## counted from the start of the effect); the shot throws it up and it comes back down.
+	var cx0 := int(cam.get("x", 0))
+	var cy0 := int(cam.get("y", 0))
+	var w := int(cam.get("w", 320))
+	var h := int(cam.get("h", 180))
+	if w <= 0 or h <= 0:
+		return
+	var fire := int(ev.get("fire", length))
+	var sway := float(ev.get("sway", 3.0))
+	var unsteady := clampf(1.0 - float(local) / float(maxi(1, fire)), 0.0, 1.0)
+	var ox := (sin(float(local) * 0.23) + cos(float(local) * 0.11)) * sway * unsteady
+	var oy := sin(float(local) * 0.17 + 1.3) * sway * 0.8 * unsteady
+	if local >= fire:
+		var since := float(local - fire)
+		oy -= 8.0 * exp(-since * 0.5)
+		ox += (2.0 if (local - fire) % 2 == 0 else -2.0) * exp(-since * 0.8)
+	var ax := float(cx0) + float(w) * 0.5
+	var ay := float(cy0) + float(h) * 0.5
+	var aim = ev.get("aim", null)
+	if aim is Array and aim.size() >= 2:
+		ax = float(aim[0])
+		ay = float(aim[1])
+	var r := float(mini(w, h)) * 0.45
+	# The whole circle stays in the picture.
+	var ccx := clampf(ax + ox, float(cx0) + r + 1.0, float(cx0 + w) - r - 1.0)
+	var ccy := clampf(ay + oy, float(cy0) + r + 1.0, float(cy0 + h) - r - 1.0)
+	var black := Color8(4, 5, 7, 255)
+	var rim := Color8(30, 34, 40, 255)
+	var hair := Color8(10, 12, 14, 255)
+	var iw := im.get_width()
+	var ih := im.get_height()
+	# Painted a little past the view on every side: a kick of the camera uncovers only more black.
+	var pad := 12
+	for py in range(maxi(0, cy0 - pad), mini(ih, cy0 + h + pad)):
+		var dy := float(py) + 0.5 - ccy
+		for px in range(maxi(0, cx0 - pad), mini(iw, cx0 + w + pad)):
+			var dx := float(px) + 0.5 - ccx
+			var d := sqrt(dx * dx + dy * dy)
+			if d > r:
+				im.set_pixel(px, py, black)
+				continue
+			if d > r - 1.6:
+				im.set_pixel(px, py, rim)
+				continue
+			var adx := absf(dx)
+			var ady := absf(dy)
+			# Fine hairs with a gap where they would cross; thick posts in from the rim at the
+			# sides and the bottom; dots along the level hair to measure by.
+			var on_hair := (ady < 0.6 and adx > 2.5) or (adx < 0.6 and ady > 2.5)
+			on_hair = on_hair or (ady < 1.6 and adx > r * 0.6) or (adx < 1.6 and dy > r * 0.6)
+			on_hair = on_hair or (ady < 1.6 and adx > 5.0 and adx < r * 0.56 and int(adx) % 8 == 0)
+			if on_hair:
+				im.set_pixel(px, py, hair)
+			elif d > r * 0.7:
+				var p := im.get_pixel(px, py)
+				var keep := 1.0 - (d / r - 0.7) / 0.3 * 0.55
+				im.set_pixel(px, py, Color(p.r * keep, p.g * keep, p.b * keep, p.a))
+
+
 static func _speed_lines(im: Image, cam: Dictionary, local: int, dir: int) -> void:
 	var cx := int(cam.get("x", 0))
 	var cy := int(cam.get("y", 0))

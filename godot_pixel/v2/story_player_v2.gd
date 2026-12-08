@@ -3352,8 +3352,16 @@ func _paint_effects(scene: Dictionary, shot: Dictionary, index: int, cam: Dictio
 				if FileAccess.file_exists(exp_path):
 					explosion_sheet = _load_image(exp_path, false)
 			JuiceFX.paint_effect(master, kind, _clamp_rect(rect), index - start, length, ev, cam, explosion_sheet)
-		elif kind != "screen_shake" and kind != "hit_stop" and kind != "hit_flash" and kind != "impact_frame" and kind != "impact_zoom":
+		elif kind != "screen_shake" and kind != "hit_stop" and kind != "hit_flash" and kind != "impact_frame" and kind != "impact_zoom" and kind != "scope":
 			_draw_effect(kind, _clamp_rect(rect), index, ev.get("period", null), scene_data)
+	# A telescopic sight is over everything else that is in the picture.
+	for ev in shot.get("events", []):
+		if str(ev.get("op", "")) != "effect" or str(ev.get("kind", "")) != "scope":
+			continue
+		var scope_start := int(ev.frame)
+		var scope_length := maxi(1, int(ev.get("frames", 1)))
+		if index >= scope_start and index < scope_start + scope_length:
+			JuiceFX.paint_scope(master, cam, index - scope_start, scope_length, ev)
 
 func _night_grade(rect: Rect2i) -> void:
 	# A plate painted in daylight, shown at night: pull every pixel towards a cold dark blue.

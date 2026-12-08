@@ -44,6 +44,12 @@ screenplay line to its track by text and cuts every shot to the length of what i
 - `cast`: `char` is a character in `library/characters/`. `weapon` (or `weapons`, a list) are prop
   ids; a gun is anything named rifle, gun, pistol or musket, everything else is a blade.
   `vehicle` is the car the role drives. `voice` is the TTS voice of the role's spoken lines.
+  `gun` says what kind of gun his gun is fought as when that is not what its name says
+  (`"gun": "sniper"`; the kinds are in `weapons.json`): the sheet draws one long gun, the kind
+  decides how far it carries and how its shot is shown.
+- For the whole film: `"gore": false` lets nobody be cut apart (a `behead`, `sever` or `cleave`
+  is played as a `kill`); `"fight"` (1 to 2) multiplies the rounds of every `duel`; `"music"`
+  and `"music_level"` are under Music below. The panel sets these from its settings page.
 - The title card is put on the first shot and the end card on the last; a credits shot follows.
 
 ## Sequences
@@ -83,7 +89,7 @@ makes) or, for `say`, a `line`. `meanwhile` says what others do during the beat:
 | `say` | `who`, `line`, `wide` | The role speaks. A tight two-shot when the listener is near. |
 | `hold` | `close`, `wide` | Nobody moves. With `mood: aftermath` weapons come down. |
 | `closeup` | `plate`, `sound` | A full-screen picture from `library/closeups/`. |
-| `shoot` | `who`, `at` (a role or a thing), `result` (`miss`, `dodge`, `hit`, `kill`), `shots`, `kills`, `where`, `reaction` | Gunfire. Shooting a thing (a barrel) blows it up and kills the roles in `kills`. `where` is the part of the body a hit lands on (`arm`, `shoulder`, `chest`, `belly`, `leg`, `head`). `reaction` is what the other does when it misses: `cover`, `run`, `duck` or `stand`; left out, the director picks. |
+| `shoot` | `who`, `at` (a role or a thing), `result` (`miss`, `dodge`, `hit`, `kill`), `shots`, `kills`, `where`, `reaction`, `scope` | Gunfire. Shooting a thing (a barrel) blows it up and kills the roles in `kills`. `where` is the part of the body a hit lands on (`arm`, `shoulder`, `chest`, `belly`, `leg`, `head`). `reaction` is what the other does when it misses: `cover`, `run`, `duck` or `stand`; left out, the director picks. `scope: true` shows the shot at a role through a telescopic sight, with a gun that can carry one (a rifle); a sniper rifle is always shown so unless the beat says `scope: false`. |
 | `strike` | `who`, `at`, `result` (`parry`, `dodge`, `hit`, `kill`, `behead`, `sever`, `cleave`), `where` | One blow with a blade: the attacker closes to reach and cuts. |
 | `duel` | `who`, `with`, `rounds`, `result` (`break`, `hit`, `kill`, `behead`, `sever`, `cleave`), `winner`, `pass`, `where`, `wide` | Blades at length: the two trade `rounds` cuts (parried, slipped, answered with a riposte, locked blade on blade) and it ends as `result` says. `winner` lands the last one (default `who`). `pass: true` makes it a cut delivered at a run, past the other man. |
 | `place` | `thing`, `asset`, `at` or `near`, `state` | A prop stands in the street from now on, in the `state` given. A fixture (a prop whose `prop.json` says `"stands": "back"`, like the bar of a gate) is put at the foot of what stands behind the street, exactly at the landmark `at` names. No screen time. |
@@ -111,12 +117,15 @@ width between 0 and 1.
   the car's tail for cover, and at the distance their weapon is used from. Positions carry over
   from shot to shot; nobody jumps.
 - **Weapons.** `godot_pixel/weapons.json` says how each kind of weapon is fought with: for a
-  gun the nearest, usual and furthest distance it is fired from (a rifle 220 px, a pistol 130,
-  a shotgun 90, a musket 200; a wide shot shows 320), how hard it kicks the picture and how far
-  it knocks back a man it hits or kills; for a blade its reach and how far it knocks. A prop is
-  given a kind by its name (`assault_rifle` is a rifle, `ming_saber` a sword) or names one in
-  its own `prop.json` under `weapon`. Someone who threatens with a gun stops at its usual
-  distance; someone further off than it carries walks up before he fires. A blade lands from
+  gun the nearest, usual and furthest distance it is fired from (a pistol 40/130/200 px, a
+  shotgun 30/90/150, a submachine gun 50/150/240, a bow 60/180/300, a musket 60/200/340, a
+  rifle 70/220/500, a sniper rifle 150/250/640; a wide shot shows 320), how hard it kicks the
+  picture and how far it knocks back a man it hits or kills; for a blade its reach and how far
+  it knocks. A prop is given a kind by its name (`assault_rifle` is a rifle, `ming_saber` a
+  sword) or names one in its own `prop.json` under `weapon`; the cast may give a role's gun
+  another kind (`gun`). Someone who threatens with a gun stops at its usual distance; someone
+  further off than it carries walks up before he fires, and someone within what it carries
+  fires from where he stands, however far that is. A blade lands from
   where the character's own sheet has its tip on the frame of the cut (`reach_px`, measured when
   the sheet is traced), so a long lunge lands from further off than a short chop, and a cut
   that is going to be blocked is thrown from a little further still, so the blades meet between
@@ -132,6 +141,14 @@ width between 0 and 1.
   sound and the other person's reaction. Once a fight has started, a volley that hits nobody
   opens tight on the shooter before the street is shown, and the one shot that decides it stays
   on the shooter until the flash and cuts to the street on what it does.
+- **Long shots.** A gun that carries further than a frame is wide is fired from there: the two
+  are never in one picture, so the shooting is cut between the man who fires (close on him) and
+  the place his rounds land, where the other man is hit, runs or drops.
+- **Through the sight.** A sniper rifle's shot, and a rifle's when the beat asks (`scope`), is
+  seen through the sight: first the shooter, close, bringing the rifle up; then the target in
+  the round picture of the scope, everything outside it black, the cross-hairs drifting and
+  settling on him, the kick of the shot, and what the round does seen through the glass before
+  the film goes back to the street. A musket, a bow or a pistol has no sight to look through.
 - **Under fire.** Nobody stands in the open waiting for the next shot. The first one that misses
   sends its target at a run behind the parked car, where he stays low and is drawn half behind
   it; with no car he runs off if he is unarmed, and otherwise drops to a knee, jumps back or
@@ -160,10 +177,18 @@ width between 0 and 1.
   quick cuts: of each cut only the frames around the one it lands on are played, so blade meets
   blade about three times a second, the attacker coming on a step with every cut and the other
   man giving ground, each meeting with its sparks, its knock of the camera and its instant of
-  held picture, the last of a run harder. A round of the screenplay is one such phrase: a run,
-  a longer run, a run answered by a run that drives the fight back the way it came, a spring
-  back out of a full cut and straight in again, or a bind (the last cut is not drawn back: the
-  two stand blade on blade, straining, until one is thrown off). The blow that settles it
+  held picture, the last of a run harder. A round of the screenplay is one phrase, dealt in
+  turn from eleven so that no two rounds running look alike: a run of cuts that are parried; a
+  leap (he springs and comes down on the other's guard with the whole cut); a run answered by
+  a run that drives the fight back the way it came; a swap (they run past each other, blades
+  meeting as they cross, and turn); a longer flurry; a bind (the last cut is not drawn back:
+  the two stand blade on blade, straining, until one is thrown off); a sweep at the legs that
+  the other jumps and answers; a rebound (both cut at once and are thrown apart); a lunge held
+  at full stretch that is slipped and answered; a shove (a cut, then the shoulder: the other is
+  driven back off balance and cut at before he has his feet); and a spring back out of a full
+  cut and straight in again. Every one of them keeps the rules above: a cut is thrown from
+  where the blade reaches, and nobody passes through anybody except where the move is to go
+  past. The blow that settles it
   comes at the end of a combination. Nobody stands waiting for the narrator: when the words
   over a shot run longer than what was staged, the blades go on meeting until they end.
 - **Cars.** A side-view car's driving frames are one full turn of its wheels, and the frame

@@ -25,7 +25,7 @@
       {"do": "shoot", "who": "raider", "at": "hero", "result": "miss", "shots": 3,
        "text": "他没有答话，扭身扑向车尾。子弹追着他，一发接一发钉在车身上。"},
       {"do": "closeup", "plate": "apoc_trigger_hand", "text": "数到第七声，对面停了。他拨开了保险。"},
-      {"do": "shoot", "who": "hero", "at": "raider", "result": "hit", "where": "shoulder",
+      {"do": "shoot", "who": "hero", "at": "raider", "result": "hit", "where": "shoulder", "scope": true,
        "text": "他探出身还了一枪。那人肩头炸开一团血，跪倒在水塔的铁架下。"},
       {"do": "say", "who": "raider", "wide": true, "line": "你跑不远的！"},
       {"do": "leave", "who": "hero", "offscreen": {"sound": "rifle_burst.wav", "at": 0.42},

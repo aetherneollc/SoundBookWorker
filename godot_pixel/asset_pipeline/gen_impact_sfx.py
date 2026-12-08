@@ -195,6 +195,23 @@ def blade_flesh(rng) -> np.ndarray:
     return np.tanh(1.5 * (slice_ * 0.8 + ring + wet))
 
 
+def sniper_shot(rng) -> np.ndarray:
+    """A heavy rifle fired in the open: the crack of the round, the blast behind it, and the
+    report rolling away off whatever stands around."""
+    seconds = 1.9
+    t = _t(seconds)
+    noise = rng.standard_normal(len(t))
+    crack = _highpass(noise, 2400.0) * np.exp(-t * 240.0) * 1.4
+    blast = _highpass(_lowpass(noise, 1500.0), 120.0) * np.exp(-t * 22.0) * 1.2
+    thump = _sweep(seconds, 140.0, 42.0) * np.exp(-t * 9.0) * 1.3
+    roll = np.zeros(len(t))
+    for delay, gain in ((0.16, 0.42), (0.33, 0.3), (0.55, 0.2), (0.82, 0.13), (1.15, 0.08)):
+        start = int(SR * delay)
+        tail = t[:len(t) - start]
+        roll[start:] += gain * 3.0 * _lowpass(rng.standard_normal(len(tail)), 900.0 - 500.0 * delay) * np.exp(-tail * 7.0)
+    return np.tanh(2.0 * (crack + blast + thump) + roll)
+
+
 SOUNDS = {
     "impact_boom.wav": (impact_boom, 0.92),
     "whoosh.wav": (whoosh, 0.8),
@@ -207,6 +224,7 @@ SOUNDS = {
     "tension_hit.wav": (tension_hit, 0.85),
     "hit_heavy.wav": (hit_heavy, 0.95),
     "blade_flesh.wav": (blade_flesh, 0.85),
+    "sniper_shot.wav": (sniper_shot, 0.97),
 }
 
 

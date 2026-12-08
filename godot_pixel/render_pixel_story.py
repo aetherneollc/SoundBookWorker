@@ -45,7 +45,7 @@ V2_EFFECTS = {
     "speed_lines", "screen_shake", "hit_stop", "hit_flash",
     "parry_sparks", "wall_ricochet", "armor_chips", "dust_haze", "embers", "night_grade",
     "blood_burst", "blood_pool", "dust_puff",
-    "impact_burst", "screen_flash", "tracer", "impact_frame", "impact_zoom",
+    "impact_burst", "screen_flash", "tracer", "impact_frame", "impact_zoom", "scope",
 }
 V2_CARDS = {"phone", "sms", "notice", "title"}
 V2_OPTIONAL = {
