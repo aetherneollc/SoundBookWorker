@@ -44,16 +44,22 @@ TRACED = PIPELINE / "traced"
 VIDEO_MODEL = "fal-ai/kling-video/v2.1/standard/image-to-video"
 CLIP_SECONDS = 5
 # The video models a clip may be filmed with, cheapest first. A first take is made with the
-# cheapest the casting allows ("video": "economy" or "standard", or PIXEL_VIDEO_TIER); a take
-# that fails the checks is made again with the next one up, so the dear model is only paid for
-# the clips the cheap one cannot do. "economy" films at 512p, which is still four times the
-# height of the sprite it is traced into.
+# cheapest the casting allows ("video": "economy" or "standard", or PIXEL_VIDEO_TIER). A take
+# that fails the checks is made again with the same model steered differently ("again"), and a
+# clip the character cannot do without (ALWAYS) gets a third take with the next model up: the
+# dear model is only paid for what the cheap one cannot do twice running. "economy" films at
+# 512p, which is still four times the height of the sprite it is traced into.
 VIDEO_TIERS = {
     "economy": {"model": "fal-ai/minimax/hailuo-02-fast/image-to-video", "seconds": 6,
-                "options": {"prompt_optimizer": False}},
-    "standard": {"model": VIDEO_MODEL, "seconds": CLIP_SECONDS, "options": {"negative_prompt": ""}},
+                "options": {"prompt_optimizer": False}, "again": {"prompt_optimizer": True}},
+    "standard": {"model": VIDEO_MODEL, "seconds": CLIP_SECONDS, "options": {"negative_prompt": ""},
+                 "again": {"cfg_scale": 0.65}},
 }
 DEFAULT_TIER = "economy"
+# Raised when the checks on a clip or the wording of the clips change. A clip looked over under
+# an older number is looked over again the next time its character is made or added to: one
+# that today's checks refuse is filmed again, once, with today's wording.
+CHECKS = 2
 # Clips a character has whatever the story (a body that can stand, walk, fight with what it
 # carries, be hit and fall), and the engine actions the others give: with "needs" in the casting
 # an optional clip is filmed only when the story uses one of its actions.
@@ -64,7 +70,8 @@ REFERENCE_SIZE = (832, 1024)
 STAGE_SIZE = (1344, 768)
 FIGURE_SHARE = 0.66           # standing height of the figure as a share of the stage height
 FLOOR_SHARE = 0.90
-AVOID = "camera movement, zoom, pan, background change, scenery, floor shadow, blur, text"
+AVOID = ("camera movement, zoom, pan, background change, scenery, floor shadow, blur, text, second person, "
+         "opponent, projectile, flying object, impact flash, sparks, motion streak, explosion, blood")
 
 LOOK = ("2D side-scrolling game character art, clean cel-shaded illustration with bold dark outlines and flat "
         "colours, crisp shapes, no gradients, no blur. ")
@@ -81,6 +88,12 @@ CARRY = {
              "right, away from {his} body.",
 }
 STILL = "The camera is completely still and locked, side view, the plain {backdrop} background never changes. "
+# A video model asked for someone being hit likes to draw what hits him: the other man's blade,
+# a spear, a burst of light. All of it would be traced into the sprite, so the clips ask for the
+# reaction alone and say that nothing else is in the picture. (Gunfire is the exception: it is
+# wanted in the clip, to time the shot by, and taken out by the tracer.)
+ALONE = (" {Who} is the only thing in the picture from start to finish: no other person, nothing flies or "
+         "reaches in from outside, and no flash, spark, streak, smoke, dust or blood is drawn.")
 TRACK = ("Side-view tracking shot. {Who} {motion}. The camera travels with {him} so {he} stays in the centre of "
          "the frame at the same size. Plain {backdrop} background the whole time.")
 
@@ -99,15 +112,15 @@ PLAIN_CLIPS = {
                         "with one hand, picks up a small object, stands back up and looks at it in {his} hand."},
     "kneel": {"still": "{Who} drops down onto one knee, lowers {his} head and stays kneeling, one hand resting "
                        "on the raised knee. {He} stays kneeling."},
-    "hit": {"still": "{Who} is struck hard on the shoulder from the right: {he} flinches, {his} shoulder jerks "
+    "hit": {"still": "{Who} suddenly flinches hard as if something had hit {his} shoulder: the shoulder jerks "
                      "back, {he} staggers one step backwards, then steadies {him}self and stands {his} ground. "
                      "{He} stays on {his} feet.", "place": 0.56},
-    "fall": {"still": "{Who} is struck in the chest from the right: {he} jerks backwards, staggers and "
-                      "collapses onto the ground on {his} back, then lies still.", "place": 0.64},
+    "fall": {"still": "{Who} suddenly jerks as if hit in the chest, {his} knees give way and {he} collapses "
+                      "where {he} stands onto {his} back, then lies still.", "place": 0.64},
 }
 RIFLE_CLIPS = {
     "shoot": {"still": "{Who} raises {his} {arm} to {his} shoulder, aims to the right and {fires}, then lowers "
-                       "the {arm}. {His} feet stay planted.", "place": 0.42},
+                       "the {arm}. {His} feet stay planted.", "place": 0.42, "gunfire": True},
     # "pose": the clip is nothing but a pose that is held, so it is first tried as one picture
     # (an image edit, a tenth of the price of the cheapest clip) and only filmed if that fails.
     "kneel": {"still": "{Who} drops quickly onto {his} right knee, raises {his} {arm} to {his} shoulder, aims "
@@ -117,11 +130,11 @@ RIFLE_CLIPS = {
                        "ready, alert"},
     "run": {"motion": "runs forward to the right holding {his} {arm} in both hands across {his} chest, knees "
                       "lifting"},
-    "hit": {"still": "{Who} is grazed by a bullet on {his} upper arm: {he} flinches hard, {his} shoulder jerks "
-                     "back, {he} staggers one step backwards, then steadies {him}self and stands {his} ground, "
-                     "still holding {his} {arm}. {He} stays on {his} feet.", "place": 0.56},
-    "fall": {"still": "{Who} is hit in the chest by a bullet: {he} jerks backwards, staggers, drops {his} {arm} "
-                      "and collapses onto the ground on {his} back, then lies still.", "place": 0.64},
+    "hit": {"still": "{Who} suddenly flinches hard as if something had hit {his} upper arm: the shoulder "
+                     "jerks back, {he} staggers one step backwards, then steadies {him}self and stands {his} "
+                     "ground, still holding {his} {arm}. {He} stays on {his} feet.", "place": 0.56},
+    "fall": {"still": "{Who} suddenly jerks as if hit in the chest, drops {his} {arm}, {his} knees give way and "
+                      "{he} collapses where {he} stands onto {his} back, then lies still.", "place": 0.64},
 }
 BLADE_CLIPS = {
     "guard": {"still": "{Who} raises {his} {arm} into a fighting guard stance, the blade held in front of {him} "
@@ -130,19 +143,20 @@ BLADE_CLIPS = {
     "slash": {"still": "{Who} lunges half a step forward and swings {his} {arm} in one fast powerful cut from "
                        "above {his} shoulder down and forward to the right, then pulls back to where {he} "
                        "started and stands ready.", "place": 0.42},
-    "parry": {"still": "{Who} snaps {his} {arm} up across {his} body to block a heavy blow coming from the "
-                       "right, is jolted back by the impact, braces, then lowers the {arm} and stands ready. "
-                       "{His} feet barely move.", "place": 0.5},
-    "dodge": {"still": "{Who} jerks {his} upper body back and hops one short step backwards to avoid a blow "
-                       "from the right, then steps forward again to where {he} started and stands ready.",
+    "parry": {"still": "{Who} snaps {his} {arm} up across {his} body into a high block and braces as if stopping "
+                       "a heavy blow: {he} is jolted back a little, holds the block, then lowers the {arm} and "
+                       "stands ready. {His} feet barely move. The {arm} stays in {his} hand the whole time.",
+              "place": 0.5},
+    "dodge": {"still": "{Who} jerks {his} upper body back and hops one short step backwards as if avoiding a "
+                       "blow, then steps forward again to where {he} started and stands ready.",
               "place": 0.56},
     "walk": {"motion": "walks forward to the right at a steady pace holding {his} {arm} low at {his} side, alert"},
     "run": {"motion": "charges forward to the right at a run holding {his} {arm} ready at {his} side"},
-    "hit": {"still": "{Who} is struck on the chest by a blow from the right: {he} flinches hard, {his} shoulder "
-                     "jerks back, {he} staggers one step backwards, then steadies {him}self and stands {his} "
-                     "ground, still holding {his} {arm}. {He} stays on {his} feet.", "place": 0.56},
-    "fall": {"still": "{Who} is cut down by a blow from the right: {he} jerks backwards, staggers, drops {his} "
-                      "{arm} and collapses onto the ground on {his} back, then lies still.", "place": 0.64},
+    "hit": {"still": "{Who} suddenly flinches hard as if something had struck {his} chest: the shoulder jerks "
+                     "back, {he} staggers one step backwards, then steadies {him}self and stands {his} ground, "
+                     "still holding {his} {arm}. {He} stays on {his} feet.", "place": 0.56},
+    "fall": {"still": "{Who} suddenly jerks as if struck in the chest, drops {his} {arm}, {his} knees give way "
+                      "and {he} collapses where {he} stands onto {his} back, then lies still.", "place": 0.64},
 }
 KIT_CLIPS = {"rifle": RIFLE_CLIPS, "blade": BLADE_CLIPS}
 
@@ -212,7 +226,7 @@ def wording(casting: dict, loadout: dict | None = None) -> dict:
 def clip_prompt(text: dict, words: dict) -> str:
     if "motion" in text:
         return TRACK.format(motion=text["motion"].format(**words), **words)
-    return (STILL + text["still"]).format(**words)
+    return (STILL + text["still"] + ("" if text.get("gunfire") else ALONE)).format(**words)
 
 
 # ---------------------------------------------------------------- the plan
@@ -222,6 +236,8 @@ def wanted_clips(casting: dict) -> list[dict]:
     lead = casting.get("grade", "support") == "lead"
     loadouts = casting.get("loadouts", [])
     needs = set(casting["needs"]) if casting.get("needs") is not None else None
+
+    essential: set[tuple[str, str]] = set()      # (sheet, clip) the character cannot do without
 
     def wanted(names: list[str], table: dict, always: set[str], used: set[str] | None = None) -> list[str]:
         """With `needs`, the clips every character has plus those the story uses an action of."""
@@ -237,7 +253,9 @@ def wanted_clips(casting: dict) -> list[dict]:
     jobs = []
     if casting.get("unarmed", True):
         names = ["look", "stride"] + (["run", "talk", "pickup"] if lead else []) + ([] if loadouts else ["hit", "fall"])
-        names = wanted(names, PLAIN_ACTIONS, ALWAYS["plain"] | (set() if loadouts else ALWAYS["first"]), plain_needs)
+        always = ALWAYS["plain"] | (set() if loadouts else ALWAYS["first"])
+        names = wanted(names, PLAIN_ACTIONS, always, plain_needs)
+        essential |= {("base", name) for name in always}
         names += [name for name in casting.get("extras", []) if name not in names]
         names = [name for name in names if name not in casting.get("skip", [])]
         for name in names:
@@ -250,7 +268,9 @@ def wanted_clips(casting: dict) -> list[dict]:
             names = names + {"rifle": ["run", "kneel"], "blade": ["dodge", "run"]}[kind]
         if index == 0:
             names = names + ["hit", "fall"]
-        names = wanted(names, KIT_ACTIONS[kind], ALWAYS[kind] | (ALWAYS["first"] if index == 0 else set()))
+        always = ALWAYS[kind] | (ALWAYS["first"] if index == 0 else set())
+        names = wanted(names, KIT_ACTIONS[kind], always)
+        essential |= {(loadout["prop"], name) for name in always}
         names = names + [name for name in loadout.get("extras", []) if name not in names]
         names = [name for name in names if name not in loadout.get("skip", [])]
         for name in names:
@@ -258,6 +278,7 @@ def wanted_clips(casting: dict) -> list[dict]:
                          "reference": f"reference.{loadout['prop']}.png", "text": KIT_CLIPS[kind][name],
                          "words": wording(casting, loadout), "actions": KIT_ACTIONS[kind][name]})
     for job in jobs:
+        job["essential"] = (job["sheet"], job["file"][:-4].rsplit(".", 1)[-1]) in essential
         job["prompt"] = clip_prompt(job["text"], job["words"])
         job["moving"] = "motion" in job["text"]
         job["place"] = float(job["text"].get("place", 0.5))
@@ -513,14 +534,16 @@ def clip_price(take: dict) -> Decimal:
 
 
 def takes_for(tier: str) -> list[dict]:
-    """The two takes a clip may get: (model, seconds, options). The first with the casting's tier,
-    the second with the dearer model when there is one, otherwise the same model steered harder."""
+    """The takes a clip may get, in order: (model, seconds, options). The first with the casting's
+    tier, the second with the same model steered differently, the third (only filmed for a clip
+    the character cannot do without) with the next model up when there is one."""
     names = list(VIDEO_TIERS)
-    first = VIDEO_TIERS[tier if tier in VIDEO_TIERS else DEFAULT_TIER]
-    later = names[names.index(tier) + 1:] if tier in names else []
-    second = dict(VIDEO_TIERS[later[0]]) if later else {**first, "options": {**first["options"], "cfg_scale": 0.65}}
+    tier = tier if tier in VIDEO_TIERS else DEFAULT_TIER
+    first = VIDEO_TIERS[tier]
+    chosen = [first, {**first, "options": {**first["options"], **first["again"]}}]
+    chosen += [VIDEO_TIERS[name] for name in names[names.index(tier) + 1:][:1]]
     plan = []
-    for take in (first, second):
+    for take in chosen:
         options = dict(take["options"])
         if "negative_prompt" in options:
             options["negative_prompt"] = AVOID
@@ -539,7 +562,8 @@ def film(job: dict, folder: Path, price: Decimal, purse: Purse, ffmpeg: str, tag
         if not wrong:
             return {**report, "picture": job["picture"], "tries": 1, "model": fal_client.EDIT_MODEL}
         print(f"{job['picture']}: {'; '.join(wrong)}; filming the pose instead", flush=True)
-    for attempt, take_with in enumerate(takes_for(tier)):
+    takes = takes_for(tier)
+    for attempt, take_with in enumerate(takes if job.get("essential") else takes[:2]):
         price = clip_price(take_with)
         if not purse.take(price):
             report["problems"] = report["problems"] or ["budget reached before this clip"]
@@ -593,7 +617,23 @@ def make(casting_path: Path, *, plan_only: bool = False, pictures_only: bool = F
         """The job's clip exists, or the picture that stands in for it."""
         return (folder / job["file"]).is_file() or bool(job.get("picture") and (folder / job["picture"]).is_file())
 
-    todo = [job for job in jobs if not made(job)]
+    ffmpeg = tracer.find_ffmpeg()
+    reports_file = folder / "report.json"
+    reports = json.loads(reports_file.read_text(encoding="utf-8")) if reports_file.is_file() else {}
+
+    def note(report: dict) -> None:
+        # Written after every clip: a run that is cut short keeps what it has already checked.
+        reports[report["file"]] = {"checks": CHECKS, **report}
+        reports_file.write_text(json.dumps(reports, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+    for job in jobs if not plan_only else []:
+        earlier = reports.get(job["file"])
+        if earlier and int(earlier.get("checks", 1)) < CHECKS and (folder / job["file"]).is_file():
+            problems = clip_problems(job, folder / job["file"], ffmpeg)
+            note({**earlier, "problems": problems, "checks": CHECKS, "again": bool(problems)})
+            if problems:
+                print(f"{job['file']} no longer passes: {'; '.join(problems)}; filming it again", flush=True)
+    todo = [job for job in jobs if not made(job) or reports.get(job["file"], {}).get("again")]
     print(f"{char_id}: {len(jobs)} clips, {len(todo)} still to film, about ${price * len(todo):.2f} "
           f"(${price:.2f} each); ledger ${Purse.spent():.2f} of ${fal_client.budget_limit():.2f}", flush=True)
     if plan_only:
@@ -613,16 +653,7 @@ def make(casting_path: Path, *, plan_only: bool = False, pictures_only: bool = F
         print(json.dumps({"char_id": char_id, "pictures": str(folder), "ledger_usd": float(Purse.spent())}))
         return {"char_id": char_id}
 
-    ffmpeg = tracer.find_ffmpeg()
     purse = Purse()
-    reports_file = folder / "report.json"
-    reports = json.loads(reports_file.read_text(encoding="utf-8")) if reports_file.is_file() else {}
-
-    def note(report: dict) -> None:
-        # Written after every clip: a run that is cut short keeps what it has already checked.
-        reports[report["file"]] = report
-        reports_file.write_text(json.dumps(reports, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-
     with ThreadPoolExecutor(max_workers=4) as pool:
         for report in pool.map(lambda job: film(job, folder, price, purse, ffmpeg, f"character-{char_id}", tier), todo):
             note(report)

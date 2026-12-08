@@ -50,6 +50,12 @@ GAIT_STEP_S = {
     "walk": {"search": (0.30, 1.10), "natural": (0.40, 0.50)},
     "run": {"search": (0.18, 0.50), "natural": (0.26, 0.42)},
 }
+# Ground speed of a gait in sprite pixels a second (the body is 75 px tall): what it usually is,
+# and the range in which a measured one is believed.
+GAIT_SPEED = {"walk": (44.0, 22.0, 85.0), "run": (86.0, 55.0, 190.0)}
+# Light or colour that is not the actor's own, as a share of his body, past which a frame counts
+# as painted over (Clip.foreign). Clean clips stay under 0.09; a burst or a beam is 0.1 to 0.5.
+FOREIGN_SHARE = 0.10
 
 
 class ClipError(Exception):
@@ -332,6 +338,26 @@ class Clip:
             flash.append(int(((r > 232) & (g > 196) & (b < 190) & (a > 0)).sum()))
         self.gun = getattr(self, "gun", False)
         self.flash = self.fire if self.gun else np.array(flash)
+        # What is in the picture that is not the actor's own, as a share of his body: colours his
+        # first frames do not have (a pink beam, a yellow flare) and near-white beyond what he
+        # starts with (a burst, sparks). A video model asked for someone being hit paints these.
+        own = np.zeros((8, 8, 8), dtype=bool)
+        for cell in self.cells[:4]:
+            shades = cell[..., :3][cell[..., 3] > 0] // 32
+            own[shades[:, 0], shades[:, 1], shades[:, 2]] = True
+        near = own.copy()                # a shade next to one of his is his too
+        for axis in range(3):
+            his, grown = np.swapaxes(own, 0, axis), np.swapaxes(near, 0, axis)
+            grown[1:] |= his[:-1]
+            grown[:-1] |= his[1:]
+        strange, pale = [], []
+        for cell in self.cells:
+            colours = cell[..., :3][cell[..., 3] > 0]
+            shades = colours // 32
+            strange.append(float((~near[shades[:, 0], shades[:, 1], shades[:, 2]]).sum()) / body)
+            pale.append(float((colours.min(-1) > 205).sum()) / body)
+        usual = float(np.median(pale[:6])) if pale else 0.0
+        self.foreign = np.maximum(np.array(strange), np.array(pale) - usual)
 
     def problems(self) -> list[str]:
         """Reasons this clip should be made again rather than traced."""
@@ -344,6 +370,12 @@ class Clip:
             found.append("actor leaves the picture")
         if not self.static and float(self.area.max()) > 1.9:
             found.append("actor grows: the camera zooms")
+        # No pose of someone who stays on his spot doubles his silhouette: that is another figure
+        # or a weapon the model added.
+        if self.static and float(self.area.max()) > 2.1:
+            found.append("something else is in the picture")
+        if self.static and not self.gun and int((self.foreign > FOREIGN_SHARE).sum()) >= 2:
+            found.append("a flash, sparks or a beam is painted over the actor")
         if len(self.cells) < 24:
             found.append(f"only {len(self.cells)} distinct frames")
         return found
@@ -594,6 +626,14 @@ def cut_action(clip: Clip, entry: dict) -> dict:
         # next action starts where this one ended without a jump.
         step = row["end_shift_px"] / (len(cells) - 1)
         cells = [_slide(cell, -int(round(step * index))) for index, cell in enumerate(cells)]
+    if stride is not None and entry.get("gait"):
+        usual, slowest, fastest = GAIT_SPEED[entry["gait"]]
+        if not slowest <= stride * fps <= fastest:
+            # The legs keep a steady step (gait_cycle found it) but the planted foot could not be
+            # followed: dark legs against each other, feet that hardly leave the floor. He is
+            # given the ground speed such a gait usually has rather than none.
+            stride = usual / fps
+            row["stride_estimated"] = True
     row.update(cells=cells, fps=round(fps, 2))
     if stride is not None:
         row["stride_px"] = round(stride, 2)
