@@ -520,3 +520,38 @@ def test_a_car_rolls_on_its_wheels():
         turn = state["roll_px"] * state["frames"]
         assert 100 <= turn <= 140, "a wheel 19 px in radius covers about 120 px in one turn"
         assert states[state["fast"]["state"]]["frames"] == state["frames"]
+
+def _y_at(actor: dict, frame: int) -> float:
+    track = next(track for track in actor["tracks"] if track["start_frame"] <= frame < track["end_frame"])
+    along = (frame - track["start_frame"]) / (track["end_frame"] - track["start_frame"])
+    return track["from"][1] + (track["to"][1] - track["from"][1]) * along
+
+
+def test_nobody_walks_through_anybody(tmp_path):
+    """People on the street are solid. Someone sent past a man who stands in his way goes round
+    behind him, on the far lane; someone who walks in and is sent to where a man already stands
+    stops on the side he came in from."""
+    play = {
+        "screenplay_version": 1, "title": "\u8fc7\u8def", "theme": "ming", "language": "zh",
+        "cast": {"hero": {"char": "ming_soldier_v3", "name": "\u5b88\u95e8\u5175", "weapon": "ming_saber"},
+                 "foe": {"char": "qing_bannerman_v3", "name": "\u65d7\u7532", "weapons": ["ming_saber"]}},
+        "sequences": [{"type": "scene", "place": "ming_city_wall_rain", "beats": [
+            {"do": "present", "who": "foe", "at": 0.5},
+            {"do": "enter", "who": "hero", "from": "right", "to": 0.5, "text": "\u4ed6\u4ece\u96e8\u91cc\u8d70\u6765\u3002"},
+            {"do": "walk", "who": "hero", "to": 0.2, "text": "\u4ed6\u4ece\u90a3\u4eba\u8eab\u540e\u7ed5\u4e86\u8fc7\u53bb\u3002"},
+            {"do": "hold", "text": "\u96e8\u8fd8\u5728\u4e0b\u3002"},
+        ]}],
+    }
+    path, _ = screenplay.direct(play, tmp_path, voice="none")
+    stage = json.loads(path.read_text(encoding="utf-8"))
+    entered, walked = stage["shots"][0], stage["shots"][1]
+    hero, foe = (next(actor for actor in entered["actors"] if actor["id"] == name) for name in ("hero", "foe"))
+    stood = foe["tracks"][0]["from"][0]
+    assert hero["tracks"][-1]["to"][0] - stood >= 40, "he came from the right and stops to the right of the man"
+    hero, foe = (next(actor for actor in walked["actors"] if actor["id"] == name) for name in ("hero", "foe"))
+    assert hero["tracks"][-1]["to"][0] < stood < hero["tracks"][0]["from"][0], "the walk does take him past the man"
+    lane = foe["tracks"][0]["from"][1]
+    for frame in range(walked["start_frame"], walked["end_frame"]):
+        if abs(_x_at(hero, frame) - _x_at(foe, frame)) < 20:
+            assert lane - _y_at(hero, frame) > 14, "where their paths cross he is on the far lane, behind him"
+    assert hero["tracks"][-1]["to"][1] == lane, "and he is back on the street beyond"

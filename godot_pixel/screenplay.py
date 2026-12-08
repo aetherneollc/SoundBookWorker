@@ -83,6 +83,7 @@ HURRY = 1.5                 # a walk played this much faster stands in for a run
 LIMP, LIMP_LEG = 0.85, 0.7  # how much slower a wounded man walks
 SHUFFLE = 1.2               # px a frame someone with no walk and no run drawn is moved, standing
 PERSONAL = 44               # how far from someone a person stops who is sent to the very spot he stands on
+LANE_APART = 14             # two people whose feet are no further apart than this up the picture share a lane
 KNOCK = 4                   # px a blow moves a man whose flinch was drawn on the spot
 WOUND_UP = {"head": 68, "shoulder": 57, "arm": 54, "chest": 50, "belly": 40, "leg": 22}   # px above the feet
 GORE = {"behead": "head", "sever": "arm", "cleave": "waist"}      # result -> where the body is cut
@@ -388,7 +389,7 @@ class Timeline:
         if not self.role.has(action):
             if not self.role.has("run"):
                 # No gait was drawn for him at all: he shifts across as he stands, at a walk's speed.
-                self.facing = 1 if x > self.x else -1
+                self.facing = self.facing if abs(x - self.x) < 1 else 1 if x > self.x else -1
                 self._add(self.role.act("idle", self.holding), max(4, round(distance / SHUFFLE)), to_x=x, to_y=end_y)
                 return self
             action, slow = "run", 0.6        # no walk drawn: his run, taken slowly
@@ -396,7 +397,8 @@ class Timeline:
         if self.holding and not self.role.shown_armed(action, self.holding) and self.role.has(other) \
                 and self.role.shown_armed(other, self.holding):
             action = other       # the gait that is drawn with the weapon in hand
-        self.facing = 1 if x > self.x else -1
+        # He faces the way he goes; stepping straight up or down the picture he keeps facing as he was.
+        self.facing = self.facing if abs(x - self.x) < 1 else 1 if x > self.x else -1
         # The feet must cover the ground the sprites were drawn for. A long way is exact to within a
         # frame; a few steps are taken at whichever gait fits them; a hand's breadth is a shuffle.
         # The animation's rate scales both: a sheet with no run hurries its walk, a wounded man drags.
@@ -742,7 +744,8 @@ class Director:
             me.hold("idle", 4 if rushed else 14)
             me.holding = role.always_holds      # slung over the shoulder: the way to the door is unarmed
         walk.poses[role.id] = "stand"
-        me.go(car_x + stand, "run" if rushed else "walk").turn(-1).hold("idle", 3 if rushed else 8)
+        self._walk(walk, role, car_x + stand, "run" if rushed else "walk")
+        me.turn(-1).hold("idle", 3 if rushed else 8)
         if abs(start_x - car_x) > VIEW_W // 2 - 40:
             walk.camera = ("pan", place.camera_x(start_x), place.camera_x(car_x))
         else:
@@ -771,12 +774,15 @@ class Director:
 
     # ---- people moving and doing things
 
-    def _target_x(self, role: Role, target, short: int = 0) -> int:
-        """Scene x of a walk target: a landmark, the car, another person, or a share of the street."""
+    def _target_x(self, role: Role, target, short: int = 0, coming: int | None = None) -> int:
+        """Scene x of a walk target: a landmark, the car, another person, or a share of the street.
+        `coming`: for someone who is not in the place yet, the side of the frame he comes in from
+        (1 the right, -1 the left)."""
         place = self.place
-        here = place.spots[role.id]["x"] if role.id in place.spots else 0
+        outside = place.width + 100 if (coming or 0) > 0 else -100
+        here = place.spots[role.id]["x"] if role.id in place.spots else outside if coming else 0
         if isinstance(target, (int, float)):
-            return self._clear(role, place.clamp(target * place.width if 0 < target <= 1 else target))
+            return self._clear(role, place.clamp(target * place.width if 0 < target <= 1 else target), coming)
         target = str(target)
         if target in place.landmarks:
             x = place.landmarks[target]
@@ -791,12 +797,13 @@ class Director:
         else:
             raise ScreenplayError(f"'{target}' is not a landmark, a person or a thing in {place.scene_id}; "
                                   f"landmarks here: {sorted(place.landmarks)}")
-        return self._clear(role, place.clamp(x - (1 if x > here else -1) * short))
+        return self._clear(role, place.clamp(x - (1 if x > here else -1) * short), coming)
 
-    def _clear(self, role: Role, x: int) -> int:
+    def _clear(self, role: Role, x: int, coming: int | None = None) -> int:
         """Two people are never stood on one spot. Someone sent to where another already stands
         (the same landmark, the same share of the street) stops a pace short of him, on the side
-        he comes from; the dead are not in anyone's way."""
+        he comes from (for someone walking into the place, the side of the frame he enters by);
+        the dead are not in anyone's way."""
         place = self.place
         mine = place.spots.get(role.id)
         for other_id, spot in place.spots.items():
@@ -804,10 +811,44 @@ class Director:
                 continue
             if mine is not None and mine["x"] != spot["x"]:
                 side = 1 if mine["x"] > spot["x"] else -1
+            elif coming:
+                side = 1 if coming > 0 else -1
             else:
                 side = 1 if spot["x"] < place.width / 2 else -1       # where there is more room
             return place.clamp(spot["x"] + side * PERSONAL)
         return x
+
+    def _walk(self, shot: Shot, role: Role, goal: float, pace: str = "walk", y: int | None = None) -> None:
+        """Walk someone to `goal`, on his own lane or ending on the lane `y`, without walking
+        through anybody. People on the street are solid: when someone stands between him and
+        where he is going, he goes round behind them, along the far lane, and comes back to his
+        lane beyond the last of them. Where the place has no far lane he stops a pace short of
+        the first."""
+        place = self.place
+        me = shot.actors[role.id]
+        lane = me.ground if y is None else int(y)
+        side = 1 if goal > me.x else -1
+        low, high = min(me.x, goal) + 2, max(me.x, goal) - 2
+        standing = [other for name, other in shot.actors.items()
+                    if name != role.id and shot.poses.get(name) != "down" and low < other.x < high]
+        near = sorted((other.x for other in standing if abs(other.y - me.ground) <= LANE_APART), key=lambda x: x * side)
+        if not near:
+            me.go(goal, pace, y=y)
+            return
+        behind = place.far < me.ground - LANE_APART and not any(abs(other.y - place.far) <= LANE_APART for other in standing)
+        if not behind:
+            me.go(near[0] - side * PERSONAL, pace, y=y)       # nowhere to pass: he comes up to the first and stops
+            return
+        before, beyond = near[0] - side * PERSONAL, near[-1] + side * PERSONAL
+        # Onto the far lane by a pace before the first of them (straight up to it when he is nearer than that already).
+        me.go(before if (before - me.x) * side > 2 else me.x, pace, y=place.far)
+        if lane == place.far or (goal - beyond) * side <= 2:
+            me.go(goal, pace, y=place.far)
+            if lane != place.far:
+                me.go(goal, pace, y=lane)
+        else:
+            me.go(beyond, pace, y=place.far)
+            me.go(goal, pace, y=lane)
 
     def _do(self, shot: Shot, role: Role, activity: str, least: int = 0) -> None:
         """Stage one activity for a person who is already where it happens."""
@@ -894,9 +935,9 @@ class Director:
             apart = int(beat.get("apart") or (Role.range(holding)[1] if Role.is_gun(holding) else BLADE_RANGE))
             stop = place.clamp(other + side * apart)
         elif beat.get("to") is not None:
-            stop = self._target_x(role, beat["to"])
+            stop = self._target_x(role, beat["to"], coming=side)
         else:
-            stop = place.clamp(place.width / 2 + side * 60)
+            stop = self._clear(role, place.clamp(place.width / 2 + side * 60), side)
         lines = self._lines_of(beat)
         shot = self._open("calm", beat.get("mood", "threat" if holding else "quiet"))
         camera_x = place.camera_x(*(self._everyone(shot) + [stop]))
@@ -908,7 +949,8 @@ class Director:
         shot.poses[role.id] = "ready" if beat.get("aiming", bool(holding)) else "stand"
         place.spots[role.id] = {"x": start, "facing": -side, "holding": holding, "pose": shot.poses[role.id]}
         me.hold("idle", int(beat.get("after", 10)))
-        me.go(stop, beat.get("pace", "walk")).turn(-side)
+        self._walk(shot, role, stop, beat.get("pace", "walk"))
+        me.turn(-side)
         if holding and shot.poses[role.id] == "ready":
             # Someone walks in with a weapon up: whoever is standing about turns to face it.
             for other_id, other in shot.actors.items():
@@ -936,7 +978,8 @@ class Director:
         # With a weapon pointed at him, or when the beat is urgent, he runs.
         hurried = beat.get("mood") in {"urgent", "alarm", "fight"} or any(
             pose == "ready" for name, pose in shot.poses.items() if name != role.id)
-        me.hold("idle", 3 if hurried else 8).go(goal, beat.get("pace") or ("run" if hurried else "walk"))
+        me.hold("idle", 3 if hurried else 8)
+        self._walk(shot, role, goal, beat.get("pace") or ("run" if hurried else "walk"))
         if beat.get("then"):
             self._do(shot, role, str(beat["then"]))
         elif beat.get("face"):
@@ -982,7 +1025,8 @@ class Director:
             if abs(goal - me.x) >= 2 or lane != me.y:
                 if shot.poses[role.id] in {"cover", "kneel", "ready"}:
                     shot.poses[role.id] = "stand"
-                me.hold("idle", 6).go(goal, beat.get("pace", "walk"), y=lane)
+                me.hold("idle", 6)
+                self._walk(shot, role, goal, beat.get("pace", "walk"), y=lane)
             if thing is not None and abs(thing["x"] - me.x) >= 2:
                 me.turn(1 if thing["x"] > me.x else -1)
         if thing is not None:
