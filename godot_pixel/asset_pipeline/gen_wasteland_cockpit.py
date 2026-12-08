@@ -27,7 +27,7 @@ CACHE = PIPELINE / ".cache" / "vehicles_v8"
 OUT = ROOT / "library" / "vehicles" / "wasteland_suv"
 SIZE = (320, 180)
 CELL = (248, 132)                       # the part of the steering layer's cell that is inside the frame
-EXTRA = 16                              # rows of it below the frame's bottom edge: the player moves the
+EXTRA = 28                              # rows of it below the frame's bottom edge: the player moves the
                                         # layer a little with the suspension and the driver's head, and
                                         # the wrists must not end in a cut when it moves up
 TURNS = (-6.0, -3.0, 0.0, 3.0, 6.0)     # drawn rotation of the five steering frames, degrees
@@ -162,7 +162,10 @@ def build(review: Path | None = None) -> Path:
     upward = np.degrees(np.arctan2(xx - cx, cy - yy))          # 0 straight up, +-90 sideways
     opening = (reach > radius * 0.42) & (reach < radius * 0.86) & (np.abs(upward) < 62)
     arms = (yy > cy) & (np.abs(xx - cx) < radius * 1.7)
-    layer &= (reach < radius * 1.06) | arms
+    # A hand grips the rim from outside: the back of it and the wrist lie beyond the wheel's
+    # circle, level with its middle. Cut off at the circle, the hand ends in a straight edge.
+    beside = (reach < radius * 1.5) & (np.abs(yy - cy) < radius * 0.8)
+    layer &= (reach < radius * 1.06) | arms | beside
     layer |= dark & (reach > radius * 0.86) & (reach < radius * 1.05)
     layer |= dark & (reach < radius * 0.42)
     layer &= ~opening

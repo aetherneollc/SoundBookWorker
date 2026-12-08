@@ -32,11 +32,11 @@
   "wheel_hands_sheet": "wheel_hands_rot_sheet.png",
   "wheel_hands_pos": [
     110,
-    122
+    128
   ],
   "wheel_hands_cell": [
     248,
-    148
+    160
   ],
   "wheel_hands_frames": 5,
   "hands_style": "bare_car",
