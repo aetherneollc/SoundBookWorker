@@ -586,10 +586,13 @@ static func _tracer(im: Image, rect: Rect2i, local: int, ev: Dictionary) -> void
 
 static func paint_scope(im: Image, cam: Dictionary, local: int, length: int, ev: Dictionary) -> void:
 	## The picture as a telescopic sight shows it: black all round a circle of it, fine
-	## cross-hairs with posts and dots, the glass darker toward its rim. The circle is on "aim"
-	## (a point of the scene; the middle of the view when not given), drifts with the rifleman's
-	## breathing ("sway", scene pixels) and has come to rest by the frame he fires ("fire",
-	## counted from the start of the effect); the shot throws it up and it comes back down.
+	## cross-hairs with posts and dots, the glass darker toward its rim. The glass is in the
+	## middle of the view and what it is on is "aim" (a point of the scene; the middle of the
+	## view when not given): the scene is moved under it, so the man aimed at is in the middle
+	## even where the camera could not go (it stops at the edge of the scene). What is seen
+	## drifts with the rifleman's breathing ("sway", scene pixels) and has come to rest by the
+	## frame he fires ("fire", counted from the start of the effect); the shot throws the rifle
+	## up and it comes back down.
 	var cx0 := int(cam.get("x", 0))
 	var cy0 := int(cam.get("y", 0))
 	var w := int(cam.get("w", 320))
@@ -612,10 +615,18 @@ static func paint_scope(im: Image, cam: Dictionary, local: int, length: int, ev:
 		ax = float(aim[0])
 		ay = float(aim[1])
 	var r := float(mini(w, h)) * 0.45
-	# The whole circle stays in the picture.
-	var ccx := clampf(ax + ox, float(cx0) + r + 1.0, float(cx0 + w) - r - 1.0)
-	var ccy := clampf(ay + oy, float(cy0) + r + 1.0, float(cy0 + h) - r - 1.0)
 	var black := Color8(4, 5, 7, 255)
+	# The part of the scene the sight is on is put where the view is; past the edge of the
+	# scene there is nothing to see.
+	var from_x := roundi(ax + ox - float(w) * 0.5)
+	var from_y := roundi(ay + oy - float(h) * 0.5)
+	if from_x != cx0 or from_y != cy0:
+		var seen := Image.create(w, h, false, im.get_format())
+		seen.fill(black)
+		seen.blit_rect(im, Rect2i(from_x, from_y, w, h), Vector2i.ZERO)
+		im.blit_rect(seen, Rect2i(0, 0, w, h), Vector2i(cx0, cy0))
+	var ccx := float(cx0) + float(w) * 0.5
+	var ccy := float(cy0) + float(h) * 0.5
 	var rim := Color8(30, 34, 40, 255)
 	var hair := Color8(10, 12, 14, 255)
 	var iw := im.get_width()
