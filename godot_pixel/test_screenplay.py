@@ -454,7 +454,12 @@ def test_the_score_follows_the_film():
     shots = [(0, 240, "calm", "street"), (240, 300, "tension", "street"), (300, 420, "battle", "street"),
              (420, 500, "tension", "street"), (500, 620, "battle", "street"), (620, 760, "calm", "street"),
              (760, 1000, "chase", ""), (1000, 1200, "calm", "town")]
-    assert music.plan(shots) == [(0, 300, "calm"), (300, 620, "battle"), (620, 760, "aftermath"),
-                                 (760, 1000, "chase"), (1000, 1200, "calm")]
+    # The glance of tension before the fight is too short to score; the close-up between the two
+    # bouts does not stop the battle; the few seconds after it are not worth a cue of their own.
+    assert music.plan(shots) == [(0, 300, "calm"), (300, 760, "battle"), (760, 1000, "chase"), (1000, 1200, "calm")]
+    longer = [(0, 240, "calm", "gate"), (240, 360, "tension", "gate"), (360, 600, "battle", "gate"),
+              (600, 840, "calm", "gate"), (840, 980, "calm", ""), (980, 1300, "calm", "street")]
+    assert music.plan(longer) == [(0, 240, "calm"), (240, 360, "tension"), (360, 600, "battle"),
+                                  (600, 980, "aftermath"), (980, 1300, "calm")]
     assert music.cue_of("fight", "fight") == "battle" and music.cue_of("drive", "road") == "chase"
     assert music.cue_of("closeup", "closeup") == "tension" and music.cue_of("calm", "quiet") == "calm"

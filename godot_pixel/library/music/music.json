@@ -1,0 +1,85 @@
+{
+ "sets": {
+  "ming": {
+   "battle": {
+    "file": "ming/battle.ogg",
+    "seconds": 90.2,
+    "onsets_per_s": 6.82,
+    "model": "fal-ai/stable-audio-25/text-to-audio",
+    "prompt": "Epic Chinese martial arts sword fight music, wuxia action film. Thunderous taiko war drums, fast pipa runs, piercing dizi flute, aggressive string ostinato, intense and relentless. 160 BPM. Instrumental.",
+    "seed": 4203
+   },
+   "calm": {
+    "file": "ming/calm.ogg",
+    "seconds": 94.2,
+    "onsets_per_s": 5.73,
+    "model": "fal-ai/stable-audio-25/text-to-audio",
+    "prompt": "Ancient Chinese ambient music. Solo guqin and xiao bamboo flute, soft rain atmosphere, slow and melancholic, sparse, meditative, historical drama underscore. 60 BPM. Instrumental.",
+    "seed": 4201
+   },
+   "tension": {
+    "file": "ming/tension.ogg",
+    "seconds": 65.3,
+    "onsets_per_s": 6.88,
+    "model": "fal-ai/stable-audio-25/text-to-audio",
+    "prompt": "Tense ancient Chinese suspense underscore. Low war drum heartbeat, erhu tremolo, dark sustained strings, ominous gong swells, building dread. 90 BPM. Instrumental.",
+    "seed": 4202
+   },
+   "aftermath": {
+    "file": "ming/aftermath.ogg",
+    "seconds": 67.8,
+    "onsets_per_s": 5.74,
+    "model": "fal-ai/stable-audio-25/text-to-audio",
+    "prompt": "Sorrowful ancient Chinese lament. Solo erhu over soft guzheng and strings, slow, mournful, a hero's sacrifice, rain. 60 BPM. Instrumental.",
+    "seed": 4204
+   }
+  },
+  "wasteland": {
+   "calm": {
+    "file": "wasteland/calm.ogg",
+    "seconds": 92.3,
+    "onsets_per_s": 6.25,
+    "model": "fal-ai/stable-audio-25/text-to-audio",
+    "prompt": "Post-apocalyptic desert western ambient. Lonely slide guitar, sparse acoustic guitar plucks, low analog synth drone, distant wind. Slow, desolate, melancholic, cinematic underscore. 70 BPM. Instrumental.",
+    "seed": 4101
+   },
+   "tension": {
+    "file": "wasteland/tension.ogg",
+    "seconds": 61.7,
+    "onsets_per_s": 8.51,
+    "model": "fal-ai/stable-audio-25/text-to-audio",
+    "prompt": "Dark suspense underscore. Pulsing low synth bass, ticking muted percussion, dissonant strings slowly swelling, heartbeat kick drum. Tense, ominous, building dread. 100 BPM. Instrumental.",
+    "seed": 4102
+   },
+   "battle": {
+    "file": "wasteland/battle.ogg",
+    "seconds": 91.9,
+    "onsets_per_s": 4.56,
+    "model": "fal-ai/stable-audio-25/text-to-audio",
+    "prompt": "High-energy action battle music for a side-scrolling beat 'em up video game. Driving distorted electric guitar riffs, pounding rock drums, aggressive synth bass, fast and relentless, heroic and gritty. 160 BPM. Instrumental.",
+    "seed": 4103
+   },
+   "chase": {
+    "file": "wasteland/chase.ogg",
+    "seconds": 76.5,
+    "onsets_per_s": 6.18,
+    "model": "fal-ai/stable-audio-25/text-to-audio",
+    "prompt": "Fast car chase music. Driving synthwave rock, galloping sixteenth-note bass, big gated drums, urgent lead synth, adrenaline. 170 BPM. Instrumental.",
+    "seed": 4104
+   },
+   "aftermath": {
+    "file": "wasteland/aftermath.ogg",
+    "seconds": 59.1,
+    "onsets_per_s": 5.69,
+    "model": "fal-ai/stable-audio-25/text-to-audio",
+    "prompt": "Quiet aftermath of a fight. Solo acoustic guitar and warm synth pads, bittersweet and weary, slow and sparse, sunset mood. 65 BPM. Instrumental.",
+    "seed": 4105
+   }
+  }
+ },
+ "themes": {
+  "apocalypse": "wasteland",
+  "ming": "ming"
+ },
+ "default": "wasteland"
+}

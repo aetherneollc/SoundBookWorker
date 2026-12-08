@@ -8,7 +8,8 @@ decides which cue plays where and writes the track:
   which   a fight plays the battle cue, and it keeps playing through the close-ups and the lines
           between two bouts of it; the road plays the chase cue; what follows a fight plays the
           aftermath; a weapon raised or a close-up plays tension; everything else is calm. A
-          stretch of a few seconds does not get a cue of its own, except a fight.
+          stretch of a few seconds does not get a cue of its own, except a fight and the
+          tension that builds straight into one.
   how     cues cross-fade into each other (a fight comes in at once), every cue carries on from
           where it last stopped instead of starting over, the music drops under every spoken
           line and comes back after it, and it fades out with the film.
@@ -32,10 +33,13 @@ RATE = 48_000
 CUES = ("calm", "tension", "battle", "chase", "aftermath")
 STAND_IN = {"chase": ("battle", "tension"), "tension": ("calm",), "aftermath": ("calm",), "battle": ("chase", "tension"),
             "calm": ("aftermath", "tension")}
-GAIN = {"calm": 0.5, "tension": 0.6, "battle": 0.9, "chase": 0.85, "aftermath": 0.55}
-UNDER_SPEECH = {"calm": 0.45, "tension": 0.45, "battle": 0.42, "chase": 0.42, "aftermath": 0.45}
+# Recordings are all at one loudness (-20 dB RMS; a voice line is about -22). Between lines the
+# score plays at GAIN; under a line it drops to GAIN x UNDER_SPEECH, some 7 dB below the voice.
+GAIN = {"calm": 0.8, "tension": 0.85, "battle": 1.05, "chase": 1.0, "aftermath": 0.8}
+UNDER_SPEECH = {"calm": 0.42, "tension": 0.42, "battle": 0.45, "chase": 0.45, "aftermath": 0.42}
 FADE_S = {"calm": 1.4, "tension": 1.0, "battle": 0.15, "chase": 0.5, "aftermath": 1.6}     # how a cue comes in
-SHORTEST_S = 4.0            # a stretch shorter than this joins the cue before it, unless it is a fight
+BRIEF_S = 8.0               # a stretch shorter than this joins the cue before it, unless it is a fight
+SHORTEST_S = 4.0            # the same for tension that leads straight into a fight: the build-up is kept
 BRIDGE_S = 14.0             # two bouts of fighting this close together are scored as one
 LOOP_S = 2.0                # the end of a recording is folded into its start over this long, to loop
 
@@ -70,10 +74,11 @@ def plan(shots: list[tuple[int, int, str, str]], fps: int = 24) -> list[tuple[in
             for between in range(last_fight + 1, index):
                 cues[between] = "battle"
         last_fight = index
-    # What comes straight after a fight in the same place is its aftermath, not a fresh calm.
+    # What comes straight after a fight in the same place is its aftermath, not a fresh calm; so
+    # is a look at the map that is cut in after it (a shot with no place of its own).
     for index in range(1, len(shots)):
         if cues[index] in {"calm", "tension"} and cues[index - 1] in {"battle", "aftermath"} \
-                and shots[index][3] == shots[index - 1][3] and shots[index][3]:
+                and (shots[index][3] == shots[index - 1][3] or not shots[index][3]):
             cues[index] = "aftermath"
     stretches: list[list] = []
     for (start, end, _, _), cue in zip(shots, cues):
@@ -83,11 +88,13 @@ def plan(shots: list[tuple[int, int, str, str]], fps: int = 24) -> list[tuple[in
             stretches.append([start, end, cue])
     # A few seconds are not worth a change of music.
     merged: list[list] = []
-    for stretch in stretches:
-        short = (stretch[1] - stretch[0]) / fps < SHORTEST_S
-        if merged and short and stretch[2] != "battle":
+    for number, stretch in enumerate(stretches):
+        follows = stretches[number + 1][2] if number + 1 < len(stretches) else None
+        least = SHORTEST_S if stretch[2] == "tension" and follows == "battle" else BRIEF_S
+        short = (stretch[1] - stretch[0]) / fps < least
+        if merged and merged[-1][2] == stretch[2]:
             merged[-1][1] = stretch[1]
-        elif merged and merged[-1][2] == stretch[2]:
+        elif merged and short and stretch[2] != "battle":
             merged[-1][1] = stretch[1]
         else:
             merged.append(stretch)

@@ -1,0 +1,27 @@
+{
+  "about": [
+    "The music of each world, as words. make_music.py turns every cue into a recording once and keeps it in",
+    "library/music/<set>/<cue>.ogg; a film is scored from those recordings (godot_pixel/music.py), never from",
+    "the model. A world gets a set by its theme id (themes), or the default set when it has none of its own.",
+    "Cues: calm (nothing is wrong yet), tension (someone has a weapon up), battle (a fight is on),",
+    "chase (on the road), aftermath (it is over). A set may leave out chase: battle stands in for it."
+  ],
+  "model": "fal-ai/stable-audio-25/text-to-audio",
+  "themes": {"apocalypse": "wasteland", "ming": "ming"},
+  "default": "wasteland",
+  "sets": {
+    "wasteland": {
+      "calm": {"seconds": 95, "seed": 4101, "prompt": "Post-apocalyptic desert western ambient. Lonely slide guitar, sparse acoustic guitar plucks, low analog synth drone, distant wind. Slow, desolate, melancholic, cinematic underscore. 70 BPM. Instrumental."},
+      "tension": {"seconds": 70, "seed": 4102, "prompt": "Dark suspense underscore. Pulsing low synth bass, ticking muted percussion, dissonant strings slowly swelling, heartbeat kick drum. Tense, ominous, building dread. 100 BPM. Instrumental."},
+      "battle": {"seconds": 95, "seed": 4103, "prompt": "High-energy action battle music for a side-scrolling beat 'em up video game. Driving distorted electric guitar riffs, pounding rock drums, aggressive synth bass, fast and relentless, heroic and gritty. 160 BPM. Instrumental."},
+      "chase": {"seconds": 80, "seed": 4104, "prompt": "Fast car chase music. Driving synthwave rock, galloping sixteenth-note bass, big gated drums, urgent lead synth, adrenaline. 170 BPM. Instrumental."},
+      "aftermath": {"seconds": 70, "seed": 4105, "prompt": "Quiet aftermath of a fight. Solo acoustic guitar and warm synth pads, bittersweet and weary, slow and sparse, sunset mood. 65 BPM. Instrumental."}
+    },
+    "ming": {
+      "calm": {"seconds": 95, "seed": 4201, "prompt": "Ancient Chinese ambient music. Solo guqin and xiao bamboo flute, soft rain atmosphere, slow and melancholic, sparse, meditative, historical drama underscore. 60 BPM. Instrumental."},
+      "tension": {"seconds": 70, "seed": 4202, "prompt": "Tense ancient Chinese suspense underscore. Low war drum heartbeat, erhu tremolo, dark sustained strings, ominous gong swells, building dread. 90 BPM. Instrumental."},
+      "battle": {"seconds": 95, "seed": 4203, "prompt": "Epic Chinese martial arts sword fight music, wuxia action film. Thunderous taiko war drums, fast pipa runs, piercing dizi flute, aggressive string ostinato, intense and relentless. 160 BPM. Instrumental."},
+      "aftermath": {"seconds": 70, "seed": 4204, "prompt": "Sorrowful ancient Chinese lament. Solo erhu over soft guzheng and strings, slow, mournful, a hero's sacrifice, rain. 60 BPM. Instrumental."}
+    }
+  }
+}
