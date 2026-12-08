@@ -302,3 +302,21 @@ def test_everyone_who_speaks_has_a_voice_of_their_own(ming):
     assert len(set(voices.values())) == len(voices) == 3, "narrator, defender and bannerman each sound different"
     spoken = [cue for cue in ming["captions"] if cue["kind"] == "dialogue"]
     assert spoken and all(cue.get("speaker") for cue in spoken), "a spoken line is shown with who says it"
+
+
+def test_a_face_nobody_has_drawn_does_not_stop_the_film(tmp_path):
+    play = _play("apocalypse_ch1")
+    plate = f"{play['cast']['raider']['char']}_eyes"
+    if (ROOT / "library" / "closeups" / plate).is_dir():
+        pytest.skip("the raider's face has been drawn since")
+    scene = next(seq for seq in play["sequences"]
+                 if any(beat.get("do") == "enter" and beat.get("who") == "raider" for beat in seq.get("beats") or []))
+    at = next(i for i, beat in enumerate(scene["beats"]) if beat.get("do") == "enter" and beat.get("who") == "raider")
+    scene["beats"].insert(at + 1, {"do": "closeup", "plate": plate, "text": "他盯着对面的人。"})
+    path, _ = screenplay.direct(play, tmp_path / "a", voice="none")
+    stage = json.loads(path.read_text(encoding="utf-8"))
+    assert plate not in json.dumps(stage), "the shot stays on the people instead"
+    assert any(caption["text"] == "他盯着对面的人。" for caption in stage["captions"]), "and the line is still spoken"
+    scene["beats"][at + 1]["plate"] = "nobody_eyes"
+    with pytest.raises(screenplay.ScreenplayError, match="nobody_eyes"):
+        screenplay.direct(play, tmp_path / "b", voice="none")

@@ -162,7 +162,7 @@ def _motion_issues(actors: list, shot: dict, *, min_gap_px: int, same_lane_dy: i
                 continue
             aid = str(actor.get("id", "?"))
             x, y, action, _facing = pose
-            if action == "die":
+            if action == "die" or _felled(actor, frame):
                 continue
             living.append((aid, int(round(x)), int(round(y))))
         for i in range(len(living)):
@@ -265,6 +265,13 @@ def _melee_separation(poses: list) -> tuple[int, str, str] | None:
     other = min(group, key=lambda item: abs(item[1][0] - ax))
     sep = abs(int(round(other[1][0])) - int(round(ax)))
     return sep, str(attacker[0]), str(other[0])
+
+
+def _felled(actor: dict, frame: int) -> bool:
+    """A body lying where it was cut down: its track carries `gore`, whatever pose it names."""
+    return any(isinstance(track, dict) and track.get("gore")
+               and int(track.get("start_frame", 0)) <= frame < int(track.get("end_frame", 0))
+               for track in actor.get("tracks") or [])
 
 
 def _actor_pose(actor: dict, frame: int):

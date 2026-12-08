@@ -53,6 +53,7 @@ COVER_TUCK = 16             # taking cover, he stands this far in from that spot
 COVER_DY = -4               # and this far up the picture, so the car is drawn in front of him
 HURRY = 1.5                 # a walk played this much faster stands in for a run the sheet does not have
 LIMP, LIMP_LEG = 0.85, 0.7  # how much slower a wounded man walks
+SHUFFLE = 1.2               # px a frame someone with no walk and no run drawn is moved, standing
 WOUND_UP = {"head": 68, "shoulder": 57, "arm": 54, "chest": 50, "belly": 40, "leg": 22}   # px above the feet
 GORE = {"behead": "head", "sever": "arm", "cleave": "waist"}      # result -> where the body is cut
 # Voices of the speech engines by language: the narrator's, then the ones handed out to the cast.
@@ -230,6 +231,14 @@ class Timeline:
         if self.wounds:
             pace = "walk"        # nobody runs with a bullet or a blade in him
         action = pace if self.role.has(pace) else "walk"
+        slow = 1.0
+        if not self.role.has(action):
+            if not self.role.has("run"):
+                # No gait was drawn for him at all: he shifts across as he stands, at a walk's speed.
+                self.facing = 1 if x > self.x else -1
+                self._add(self.role.act("idle", self.holding), max(4, round(distance / SHUFFLE)), to_x=x, to_y=end_y)
+                return self
+            action, slow = "run", 0.6        # no walk drawn: his run, taken slowly
         other = "run" if action == "walk" else "walk"
         if self.holding and not self.role.shown_armed(action, self.holding) and self.role.has(other) \
                 and self.role.shown_armed(other, self.holding):
@@ -241,6 +250,7 @@ class Timeline:
         hurry = HURRY if pace == "run" and action == "walk" else 1.0
         if self.wounds:
             hurry = LIMP_LEG if "leg" in self.wounds else LIMP
+        hurry *= slow
         gaits = [(action, hurry)] + ([("walk", hurry if action == "walk" else 1.0)] if action != "walk"
                                      and self.role.has("walk")
                                      and (not self.holding or self.role.shown_armed("walk", self.holding)) else [])
@@ -778,6 +788,12 @@ class Director:
         """A full-screen close-up picture: eyes, a hand on a trigger, a grip on a hilt."""
         plate = str(beat.get("plate") or "")
         if not (LIBRARY / "closeups" / plate).is_dir():
+            if any(plate == f"{role.char_id}_eyes" for role in self.cast.values()):
+                # The face of someone in the cast that nobody has drawn (yet): stay close on the
+                # people, with the same words over it.
+                stay = {**beat, "do": "hold", "close": True}
+                self.spoken[id(stay)] = self._lines_of(beat)
+                return self.hold(stay)
             raise ScreenplayError(f"no close-up {plate!r} in the library")
         lines = self._lines_of(beat)
         shot = self._open("closeup", "closeup")
@@ -815,6 +831,19 @@ class Director:
             me.hold(role.stance(weapon), 8)      # rises out of cover to fire
         shot.poses[role.id] = "ready"
         return me
+
+    @staticmethod
+    def _fall(victim: Timeline, push: int, rest: str) -> None:
+        """He goes down dead. With a fall drawn for him he plays it; without one the body goes over
+        as it stands, in one piece, and lies there (the player lays it down: gore "none")."""
+        role = victim.role
+        if role.has("die"):
+            victim.play("die", 16)
+            return
+        pose = role.act(rest, victim.holding)
+        victim.gore = {"cut": "none", "dir": push, "pose": pose, "pose_index": 0}
+        victim.gore_at = victim.cursor
+        victim._add(pose, 30, gore={**victim.gore, "elapsed": 0})
 
     def _struck(self, shot: Shot, target: Role, at: int, outcome: str, push: int, gun: bool,
                 where: str | None = None) -> None:
@@ -877,13 +906,13 @@ class Director:
             victim.gore = {"cut": GORE[outcome], "dir": push, "pose": target.act(rest, victim.holding),
                            "pose_index": 0}
             victim.gore_at = victim.cursor
-            victim._add("die", 46, gore={**victim.gore, "elapsed": 0})
+            victim._add(target.act("die", victim.holding), 46, gore={**victim.gore, "elapsed": 0})
             shot.poses[target.id] = "down"
             shot.sound(at + 1, "sword_slash.wav", 0.7)
             shot.sound(at + 20, "body_fall.wav", 0.75)
         elif outcome == "kill":
             target.wounds.append(part)
-            victim.play("die", 16)
+            self._fall(victim, push, rest)
             shot.poses[target.id] = "down"
             shot.sound(victim.cursor - 6, "body_fall.wav", 0.7)
             lies = place.clamp(victim.x - victim.facing * 22)
@@ -1074,7 +1103,7 @@ class Director:
             victim = shot.actors[name]
             rest, extra = self._rest(victim.role, shot.poses[name], victim.holding)
             victim.until(at + 2, rest, **extra)
-            victim.play("die", 16)
+            self._fall(victim, push, rest)
             shot.poses[name] = "down"
 
     def strike(self, beat: dict) -> None:

@@ -2756,6 +2756,10 @@ func _gore_parts(image: Image, anchor: Vector2i, cut: String, forward: int, body
 		from_y = anchor.y - roundi(float(body_h) * 0.82)
 		to_y = anchor.y - roundi(float(body_h) * 0.40)
 		wound = Vector2i(anchor.x + forward * 9, anchor.y - roundi(float(body_h) * 0.66))
+	elif cut == "none":
+		# Nothing is cut off: the body goes over whole (a sheet with no fall drawn).
+		to_y = 0
+		wound = Vector2i(anchor.x, anchor.y - roundi(float(body_h) * 0.62))
 	var body: Image = image.duplicate()
 	var piece := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
 	var clear := Color(0, 0, 0, 0)
@@ -2780,7 +2784,7 @@ func _gore_parts(image: Image, anchor: Vector2i, cut: String, forward: int, body
 	return result
 
 func _draw_gore(image: Image, top: Vector2i, anchor: Vector2i, gore: Dictionary, t: int, ground_y: int, body_h: int, forward: int) -> void:
-	# A body cut apart: {"cut": "head" | "arm" | "waist", "dir": the way the blow travelled,
+	# A body cut apart: {"cut": "head" | "arm" | "waist" | "none", "dir": the way the blow travelled,
 	# "pose"/"pose_index": the sprite frame the body was in, "elapsed": frames since the cut when
 	# this track began}. The cell is frozen and split. What was cut off flies clear, tumbles and
 	# comes to rest; the body stands a moment and falls over as one piece; blood spurts from the
