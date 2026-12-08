@@ -308,17 +308,20 @@
    "sha256": "28c6a0db8fa986e187349a50128e7298931b96349f586b72e2d6274161b55fed"
   },
   "pipeline": {
-   "bytes": 58097,
-   "digest": "9a0b7f7e6b7ab36ea91cf3511445548a2ddfe7548a9f3feb56d20257ca3909fc",
+   "bytes": 2980772,
+   "digest": "148d7f57f76fc1a9364a727df2f7bd464b0a94878b02cb867fb90c96f3da433e",
    "files": {
     "godot_pixel/asset_pipeline/char_bases/armor_front.png": "b409fdfb461e06c83acfbc9dd0670accc56041b2b1fc4ba7ee7da51e6a35ff10",
     "godot_pixel/asset_pipeline/char_bases/armor_side.png": "a3d87cb7be4d71e354c3cb6a0bbd1ff518637d90abf15878b9da9c4316007488",
     "godot_pixel/asset_pipeline/char_bases/coat_back.png": "0e2f8b3ca6c496fcaeab4fc68646d1cea7bc7e956e5ed5989f749e2aaf6ce511",
     "godot_pixel/asset_pipeline/char_bases/coat_side.png": "e1dbbf2ec5f84d3966ecbed89c51e9f293b1860ea754a9ada0c8288e585e735a",
+    "godot_pixel/asset_pipeline/sources/suv_flat_7702.png": "04b0136ddf44461782398977baf6a02b61097721bfeac61cc605e65bb556e4e9",
+    "godot_pixel/asset_pipeline/sources/wasteland_suv_cockpit_empty.png": "2477e464048644f250d918331c3fa12bf9dfb43495033547e2c8a091836c76ea",
+    "godot_pixel/asset_pipeline/sources/wasteland_suv_cockpit_full.png": "971270d454742928146de685cce24876a1ce02a27267a3b2dfb418ff9be99f27",
     "godot_pixel/palettes/preview.png": "18fb361cab8e4c54e2a1ed03ad93a1996372a83f8187c103b1536b4645ec76de"
    },
-   "key": "pixel_library/base/pipeline-9a0b7f7e6b7ab36e.zip",
-   "sha256": "0cd2051cf64d54fdd02bba2df52ac8339e227e72b766b5b4604c5a8b80d562df"
+   "key": "pixel_library/base/pipeline-148d7f57f76fc1a9.zip",
+   "sha256": "d4a261e12cfcf8b28666289a14d0a735236472741001296b757b33a2678715b3"
   },
   "proof": {
    "bytes": 850424,

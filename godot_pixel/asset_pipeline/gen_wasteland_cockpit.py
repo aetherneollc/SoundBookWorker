@@ -3,7 +3,7 @@
 
     python asset_pipeline/gen_wasteland_cockpit.py [--review PNG]
 
-Two source pictures in .cache/vehicles_v8/ (fal klein edits, prompts in their sidecars):
+Two source pictures in asset_pipeline/sources/ (fal klein edits, prompts in their sidecars):
   wasteland_suv_cockpit_full.png   the cockpit with the steering wheel, hands and sleeves
   wasteland_suv_cockpit_empty.png  the same cockpit with them removed, dashboard painted in
 Both have a green screen outside the glass. The empty one becomes cockpit.png (glass keyed out).
@@ -23,7 +23,7 @@ from PIL import Image, ImageFilter
 
 PIPELINE = Path(__file__).resolve().parent
 ROOT = PIPELINE.parent
-CACHE = PIPELINE / ".cache" / "vehicles_v8"
+CACHE = PIPELINE / "sources"
 OUT = ROOT / "library" / "vehicles" / "wasteland_suv"
 SIZE = (320, 180)
 CELL = (248, 132)                       # the part of the steering layer's cell that is inside the frame

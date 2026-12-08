@@ -51,7 +51,7 @@ OTHER = {
     "docs": ["godot_pixel/docs", "docs/img"],
     "proof": ["proof/fromart-state"],
     "manju-demo": ["manju/demo/source"],
-    "pipeline": ["godot_pixel/asset_pipeline/char_bases", "godot_pixel/palettes"],
+    "pipeline": ["godot_pixel/asset_pipeline/char_bases", "godot_pixel/asset_pipeline/sources", "godot_pixel/palettes"],
 }
 
 

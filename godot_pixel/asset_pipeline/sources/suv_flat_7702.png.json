@@ -1,0 +1,16 @@
+{
+  "provider": "siliconflow",
+  "model": "Kwai-Kolors/Kolors",
+  "prompt": "2D横版像素赛车游戏纯侧面车辆贴图，Pixel Car Racer风格，纯平正侧面视角，绝对90度水平侧影轮廓。一辆末日废土哑光橄榄绿与沙土色方盒子经典硬派越野SUV纯侧面（类似切诺基/路虎发现/老款兰德酷路泽侧影），水平朝右。方正平直长车顶，黑色金属车顶行李架紧贴稳固安装在车顶上方，两个正圆形厚实越野大轮胎，方正深色侧车窗与两扇侧门，哑光橄榄绿与土黄色双色做旧车身，厚实前后保险杠侧面轮廓。精美16位像素艺术光影与深色像素轮廓线，孤立在纯平单一亮绿色#00FF00绿幕正中央。Exact flat 2D side-profile pixel art car sprite (Pixel Car Racer game side view), strictly 90-degree flat lateral silhouette facing straight right. One rugged post-apocalyptic weathered matte olive-green and tan boxy off-road SUV (classic Land Cruiser / Defender / Cherokee side profile) seen strictly flat from the side. Flat boxy SUV roofline with black steel roof rack bolted solidly flush to roof, two perfectly circular chunky off-road wheels in pure flat side profile, rectangular tinted side windows, matte olive and tan weathered body panels, crisp dark pixel outline. Isolated centered on flat uniform pure solid #00FF00 green screen background.",
+  "negative": "3/4 view, three-quarter view, angled, perspective, isometric, oblique, diagonal, turned, front grille, front view, rear view, headlights facing camera, windshield front, four wheels, three wheels, ground, road, asphalt, dirt, floor, platform, shadow, drop shadow, sky, scenery, multiple cars, text, watermark, UI, blurry, cropped, sports car, sedan",
+  "size": [
+    1024,
+    1024
+  ],
+  "seed": 7702,
+  "steps": 24,
+  "guidance": 7.5,
+  "input_hash": "18b9f797a4064efa010c9317f58f63f7a6655feed3751db99d8c55596747244b",
+  "cost_usd": 0.0,
+  "cached": false
+}

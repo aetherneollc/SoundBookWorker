@@ -1,0 +1,15 @@
+{
+  "provider": "fal",
+  "model": "fal-ai/flux-2/klein/4b",
+  "prompt": "Detailed 16-bit pixel art for a 2D game cutscene, wide 16:9 frame. First-person view from the driver's seat of a rugged old two-seat off-road SUV with left-hand drive, looking straight ahead; the whole width of the cabin is in frame. In the LEFT half of the picture a large black steering wheel, with two bare hands gripping it at the 9 o'clock and 3 o'clock positions, thumbs resting along the rim, knuckles towards the viewer; the forearms wear olive-green canvas jacket sleeves and come up from the bottom edge. Behind the wheel an analog instrument cluster with a speedometer and a rev counter. In the middle of the picture the centre console with air vents and a radio. In the RIGHT half the passenger side of the dashboard with a glovebox, and the right A-pillar at the right edge. The left A-pillar and a door mirror at the left edge. A small rectangular rear-view mirror hangs at the top centre of the wide windshield. A worn tan and olive dashboard. Everything outside the glass, the whole windshield and both side windows, is one flat solid bright green colour with no scenery at all. No text, no watermark.",
+  "size": [
+    1344,
+    768
+  ],
+  "seed": 8302,
+  "input_hash": "cadf6b073c46d4b9a2346553be7e52ce3fcd5df7663bdd58abef79ed3d2bd722",
+  "estimated_cost_usd": 0.005161,
+  "megapixels": 1.032192,
+  "tag": "cockpit-v3-full",
+  "cached": false
+}

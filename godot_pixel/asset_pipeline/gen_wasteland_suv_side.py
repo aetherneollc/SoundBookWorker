@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Side-view wasteland SUV whose driver door opens and whose driver climbs in and out.
 
-The body comes from one AI side elevation (.cache/side_vehicles_v2/suv_flat_7702.png):
+The body comes from one AI side elevation (asset_pipeline/sources/suv_flat_7702.png):
 keyed off its green screen, averaged over 5x5 blocks and snapped to a fitted palette.
 The car faces left, so the camera sees the driver's side of a left-hand-drive car.
 
@@ -39,7 +39,9 @@ import gen_cinematic_characters as rig  # noqa: E402
 ROOT = PIPELINE.parent
 LIBRARY = ROOT / "library" / "props"
 PALETTES = ROOT / "palettes"
-RAW = PIPELINE / ".cache" / "side_vehicles_v2" / "suv_flat_7702.png"
+# The source picture is part of the pipeline, not a cache: the render workflow builds this car
+# for every new driver, so it has to be there on a clean checkout (library_store.py pull).
+RAW = PIPELINE / "sources" / "suv_flat_7702.png"
 PROP_ID = "wasteland_suv_side"
 HERO_ID = "apoc_survivor"
 CREATED_AT = "2026-12-08T00:00:00Z"

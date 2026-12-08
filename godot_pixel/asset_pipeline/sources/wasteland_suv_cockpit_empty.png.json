@@ -1,0 +1,15 @@
+{
+  "provider": "fal",
+  "model": "fal-ai/flux-2/klein/4b/edit",
+  "prompt": "Keep this exact pixel art image: the same dashboard, instrument cluster, pillar, mirror, colours and the same flat green outside the glass. Remove the steering wheel, both hands and both arms completely, and paint what is behind them: the full instrument cluster with both dials, the steering column cover and the lower dashboard. Nothing else changes.",
+  "size": [
+    1344,
+    768
+  ],
+  "seed": 8403,
+  "input_hash": "dfa6024a4c391a13b24363561329e8d8c5b29cc9694d61891f0b9746eee27bbf",
+  "estimated_cost_usd": 0.010322,
+  "megapixels": 1.032192,
+  "tag": "cockpit-v2-empty",
+  "cached": false
+}
