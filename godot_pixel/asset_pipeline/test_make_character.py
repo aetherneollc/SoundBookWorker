@@ -179,3 +179,75 @@ def test_the_stage_picture_stands_the_figure_where_the_clip_needs_room(tmp_path)
     rows = np.nonzero((np.abs(np.asarray(left).astype(int) - np.asarray(left).astype(int)[2, 2]).sum(-1) > 150).any(1))[0]
     share = (rows.max() - rows.min() + 1) / make_character.STAGE_SIZE[1]
     assert abs(share - make_character.FIGURE_SHARE) < 0.03
+
+
+# ---------------------------------------------------------------- a held pose as one picture
+
+def test_a_held_pose_is_first_tried_as_one_picture():
+    jobs = {job["file"]: job for job in make_character.wanted_clips(_casting("apoc_raider_v3"))}
+    kneel = jobs["assault_rifle.kneel.mp4"]
+    assert kneel["picture"] == "assault_rifle.kneel.png" and "knee" in kneel["pose"] and "magenta" in kneel["pose"]
+    assert "picture" not in jobs["assault_rifle.shoot.mp4"], "anything that moves is filmed"
+    filmed = make_character.wanted_clips({**_casting("apoc_raider_v3"), "stills": False})
+    assert not any("picture" in job for job in filmed)
+
+
+def test_a_pose_drawn_as_a_picture_goes_into_the_sheet_as_a_still():
+    casting = _casting("apoc_raider_v3")
+    jobs = make_character.wanted_clips(casting)
+    good = {job["file"] for job in jobs}
+    drawn = make_character.sheet_spec(casting, jobs, good, {"assault_rifle.kneel.mp4"})
+    assert drawn["base"]["crouch_cover"] == {"still": "assault_rifle.kneel.png", "start": "start/assault_rifle.kneel.pose.png",
+                                             "fps": 3, "loop": True, "muzzle": True}
+    assert drawn["base"]["aim_rifle"]["clip"] == "assault_rifle.shoot.mp4"
+    assert make_character.sheet_spec(casting, jobs, good)["base"]["crouch_cover"]["clip"] == "assault_rifle.kneel.mp4"
+
+
+def _block(path: Path, box: tuple[int, int, int, int]) -> Path:
+    """A dark block for a figure on a flat magenta picture."""
+    picture = np.zeros((300, 400, 3), dtype=np.uint8)
+    picture[:] = (200, 30, 140)
+    left, top, right, bottom = box
+    picture[top:bottom, left:right] = (40, 44, 52)
+    Image.fromarray(picture).save(path)
+    return path
+
+
+def test_a_still_is_stood_on_the_floor_and_breathes(tmp_path):
+    standing = _block(tmp_path / "standing.png", (180, 60, 220, 260))           # 200 px tall, feet at 260
+    kneeling = _block(tmp_path / "kneeling.png", (170, 40, 230, 160))           # 120 px tall, drawn floating
+    row = tracer.still_row(standing, kneeling, {"muzzle": True})
+    assert row["loop"] and row["muzzle"] and len(row["cells"]) == 4
+    rows = [np.nonzero((cell[..., 3] > 0).any(1))[0] for cell in row["cells"]]
+    assert all(found.max() == tracer.FOOT[1] - 1 for found in rows), "the pose stands on the sprite's floor line"
+    assert rows[2].min() == rows[0].min() + 1, "the upper body sinks a pixel as it breathes"
+    assert 40 <= rows[0].max() - rows[0].min() + 1 <= 50, "at the scale of the standing figure"
+
+
+def test_a_still_that_did_not_take_the_pose_is_refused(tmp_path):
+    standing = _block(tmp_path / "standing.png", (180, 60, 220, 260))
+    unchanged = _block(tmp_path / "same.png", (180, 58, 220, 258))
+    with pytest.raises(tracer.ClipError, match="standing height"):
+        tracer.still_row(standing, unchanged, {})
+    resized = _block(tmp_path / "big.png", (120, 100, 260, 260))
+    with pytest.raises(tracer.ClipError, match="changed size"):
+        tracer.still_row(standing, resized, {})
+
+
+# ---------------------------------------------------------------- gunfire is not part of the gunman
+
+def test_gunfire_is_taken_out_of_the_silhouette():
+    frame = np.zeros((120, 300, 3), dtype=np.float32)
+    frame[:] = (200, 30, 140)
+    frame[20:110, 40:70] = (60, 40, 30)          # the man
+    frame[50:56, 70:160] = (30, 30, 34)          # his levelled gun, dark to the muzzle at column 159
+    clean = np.sqrt(((frame - frame[0, 0]) ** 2).sum(-1)) > 70
+    fired = frame.copy()
+    fired[40:66, 160:215] = (250, 240, 200)      # flash and smoke ahead of the muzzle
+    fired[52:54, 215:290] = (255, 255, 255)      # the bullet's streak
+    solid = np.sqrt(((fired - fired[0, 0]) ** 2).sum(-1)) > 70
+    kept, gone = tracer.strip_gunfire(solid, fired)
+    assert gone > 1000 and not kept[:, 162:].any(), "nothing is left ahead of the muzzle"
+    assert kept[50:56, 70:158].all() and kept[20:110, 40:70].all(), "the gun and the man are whole"
+    same, nothing = tracer.strip_gunfire(clean, frame)
+    assert nothing == 0 and (same == clean).all(), "a frame with no gunfire is left alone"

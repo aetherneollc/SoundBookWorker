@@ -424,6 +424,23 @@ jobs:
       - name: Render MP4 with Godot 3D
         if: ${{ steps.renderer.outputs.mode == 'godot3d' }}
         run: bash scripts/render_godot3d.sh stage3d.json output.mp4
+      # A screenplay may cast a character this checkout does not have: one made for an earlier
+      # film is fetched from the media store, one that is only described is made now and stored.
+      - name: Cast pixel characters
+        if: ${{ steps.renderer.outputs.mode == 'godot_pixel' }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          CALLBACK_URL: ${{ secrets.CALLBACK_URL }}
+          CALLBACK_TOKEN: ${{ secrets.CALLBACK_TOKEN }}
+          PIXEL_FAL_LEDGER: ${{ runner.temp }}/pixel_fal_ledger.json
+          PIXEL_FAL_BUDGET_USD: '6'
+          PIXEL_VIDEO_TIER: economy
+        run: |
+          python -m pip install -q httpx numpy pillow
+          python renderer/pixel_cast.py manifest.json pixel_cast_report.json
       - name: Prepare Godot Pixel stage
         if: ${{ steps.renderer.outputs.mode == 'godot_pixel' }}
         run: python renderer/prepare_pixel_story.py manifest.json pixel_stage.json
@@ -497,7 +514,8 @@ jobs:
           JOB_ID: ${{ inputs.job_id }}
           OUTPUT_KEY: renders/${{ inputs.job_id }}/output.mp4
         run: |
-          curl --fail-with-body --retry 5 --retry-all-errors --retry-delay 3 -sS -X POST "$CALLBACK_URL" -H "Authorization: Bearer $CALLBACK_TOKEN" -H 'Content-Type: application/json' -d "{\"job_id\":\"$JOB_ID\",\"status\":\"succeeded\",\"output_key\":\"$OUTPUT_KEY\"}"
+          python renderer/callback_body.py succeeded > callback.json
+          curl --fail-with-body --retry 5 --retry-all-errors --retry-delay 3 -sS -X POST "$CALLBACK_URL" -H "Authorization: Bearer $CALLBACK_TOKEN" -H 'Content-Type: application/json' -d @callback.json
       - name: Mark failed
         if: ${{ failure() && !inputs.qa_mode }}
         env:
@@ -505,7 +523,8 @@ jobs:
           CALLBACK_TOKEN: ${{ secrets.CALLBACK_TOKEN }}
           JOB_ID: ${{ inputs.job_id }}
         run: |
-          curl --retry 5 --retry-all-errors --retry-delay 3 -sS -X POST "$CALLBACK_URL" -H "Authorization: Bearer $CALLBACK_TOKEN" -H 'Content-Type: application/json' -d "{\"job_id\":\"$JOB_ID\",\"status\":\"failed\",\"error\":\"workflow failed; inspect GitHub Actions logs\"}" || true
+          python renderer/callback_body.py failed > callback.json || echo "{\"job_id\":\"$JOB_ID\",\"status\":\"failed\",\"error\":\"workflow failed; inspect GitHub Actions logs\"}" > callback.json
+          curl --retry 5 --retry-all-errors --retry-delay 3 -sS -X POST "$CALLBACK_URL" -H "Authorization: Bearer $CALLBACK_TOKEN" -H 'Content-Type: application/json' -d @callback.json || true
       - name: Upload QA preview
         if: ${{ success() && inputs.qa_mode }}
         uses: actions/upload-artifact@v4

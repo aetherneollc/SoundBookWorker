@@ -43,6 +43,22 @@ CASTING = PIPELINE / "casting"
 TRACED = PIPELINE / "traced"
 VIDEO_MODEL = "fal-ai/kling-video/v2.1/standard/image-to-video"
 CLIP_SECONDS = 5
+# The video models a clip may be filmed with, cheapest first. A first take is made with the
+# cheapest the casting allows ("video": "economy" or "standard", or PIXEL_VIDEO_TIER); a take
+# that fails the checks is made again with the next one up, so the dear model is only paid for
+# the clips the cheap one cannot do. "economy" films at 512p, which is still four times the
+# height of the sprite it is traced into.
+VIDEO_TIERS = {
+    "economy": {"model": "fal-ai/minimax/hailuo-02-fast/image-to-video", "seconds": 6,
+                "options": {"prompt_optimizer": False}},
+    "standard": {"model": VIDEO_MODEL, "seconds": CLIP_SECONDS, "options": {"negative_prompt": ""}},
+}
+DEFAULT_TIER = "economy"
+# Clips a character has whatever the story (a body that can stand, walk, fight with what it
+# carries, be hit and fall), and the engine actions the others give: with "needs" in the casting
+# an optional clip is filmed only when the story uses one of its actions.
+ALWAYS = {"plain": {"look", "stride"}, "rifle": {"shoot", "walk"}, "blade": {"guard", "slash", "parry", "walk"},
+          "first": {"hit", "fall"}}
 REFERENCE_SIZE = (832, 1024)
 # Clips are filmed on a wide stage so a lunge, a levelled gun or a body falling flat stays in frame.
 STAGE_SIZE = (1344, 768)
@@ -57,6 +73,8 @@ POSE = ("Full body from head to feet, exact side profile view facing right, stan
         "Plain flat solid {backdrop} background, no floor, no shadow, no text, nothing else in the picture.")
 KEEP = ("Keep this exact character, the same art style, the same side profile view facing right and the same "
         "plain {backdrop} background. ")
+POSE_KEEP = ("Keep this exact character, the same clothes and colours, the same art style, exact side profile "
+             "view facing right, the same plain {backdrop} background, full body, same size in the frame. ")
 CARRY = {
     "rifle": "{He} now holds {weapon} in both hands at low ready, pointing forward and down to the right.",
     "blade": "{He} now holds {weapon} in {his} right hand, drawn, the blade pointing forward and down to the "
@@ -90,8 +108,11 @@ PLAIN_CLIPS = {
 RIFLE_CLIPS = {
     "shoot": {"still": "{Who} raises {his} {arm} to {his} shoulder, aims to the right and {fires}, then lowers "
                        "the {arm}. {His} feet stay planted.", "place": 0.42},
+    # "pose": the clip is nothing but a pose that is held, so it is first tried as one picture
+    # (an image edit, a tenth of the price of the cheapest clip) and only filmed if that fails.
     "kneel": {"still": "{Who} drops quickly onto {his} right knee, raises {his} {arm} to {his} shoulder, aims "
-                       "to the right and holds the aim. {He} stays kneeling.", "place": 0.42},
+                       "to the right and holds the aim. {He} stays kneeling.", "place": 0.42,
+              "pose": "{He} is down on {his} right knee, {arm} raised to {his} shoulder, aiming to the right."},
     "walk": {"motion": "walks forward to the right at a steady pace holding {his} {arm} in both hands at low "
                        "ready, alert"},
     "run": {"motion": "runs forward to the right holding {his} {arm} in both hands across {his} chest, knees "
@@ -200,9 +221,23 @@ def wanted_clips(casting: dict) -> list[dict]:
     """Every clip the character needs: file, start picture, prompt, the actions cut from it."""
     lead = casting.get("grade", "support") == "lead"
     loadouts = casting.get("loadouts", [])
+    needs = set(casting["needs"]) if casting.get("needs") is not None else None
+
+    def wanted(names: list[str], table: dict, always: set[str], used: set[str] | None = None) -> list[str]:
+        """With `needs`, the clips every character has plus those the story uses an action of."""
+        if needs is None:
+            return names
+        used = needs if used is None else used
+        return [name for name in table if name in always or used & set(table[name])]
+
+    # Someone who carries a weapon takes cover with it in hand: the empty-handed kneel is only
+    # filmed when the story has them kneel down as such.
+    plain_needs = None if needs is None else (needs - {"crouch_cover"} if loadouts else needs)
+
     jobs = []
     if casting.get("unarmed", True):
         names = ["look", "stride"] + (["run", "talk", "pickup"] if lead else []) + ([] if loadouts else ["hit", "fall"])
+        names = wanted(names, PLAIN_ACTIONS, ALWAYS["plain"] | (set() if loadouts else ALWAYS["first"]), plain_needs)
         names += [name for name in casting.get("extras", []) if name not in names]
         names = [name for name in names if name not in casting.get("skip", [])]
         for name in names:
@@ -215,6 +250,7 @@ def wanted_clips(casting: dict) -> list[dict]:
             names = names + {"rifle": ["run", "kneel"], "blade": ["dodge", "run"]}[kind]
         if index == 0:
             names = names + ["hit", "fall"]
+        names = wanted(names, KIT_ACTIONS[kind], ALWAYS[kind] | (ALWAYS["first"] if index == 0 else set()))
         names = names + [name for name in loadout.get("extras", []) if name not in names]
         names = [name for name in names if name not in loadout.get("skip", [])]
         for name in names:
@@ -225,11 +261,15 @@ def wanted_clips(casting: dict) -> list[dict]:
         job["prompt"] = clip_prompt(job["text"], job["words"])
         job["moving"] = "motion" in job["text"]
         job["place"] = float(job["text"].get("place", 0.5))
+        if "pose" in job["text"] and casting.get("stills", True):
+            job["picture"] = job["file"][:-4] + ".png"
+            job["pose"] = (POSE_KEEP + job["text"]["pose"]).format(**job["words"])
     return jobs
 
 
-def sheet_spec(casting: dict, jobs: list[dict], good: set[str]) -> dict:
-    """The tracer's sheets: for each look of the character, action -> how to cut it from which clip."""
+def sheet_spec(casting: dict, jobs: list[dict], good: set[str], pictures: frozenset[str] | set[str] = frozenset()) -> dict:
+    """The tracer's sheets: for each look of the character, action -> how to cut it from which clip,
+    or, for a job in `pictures`, the one picture its pose was drawn as."""
     sheets: dict[str, dict] = {"base": {}}
     for loadout in casting.get("loadouts", []):
         sheets[loadout["prop"]] = {}
@@ -237,7 +277,12 @@ def sheet_spec(casting: dict, jobs: list[dict], good: set[str]) -> dict:
         if job["file"] not in good:
             continue
         for action, cut in job["actions"].items():
-            sheets[job["sheet"]].setdefault(action, {"clip": job["file"], **cut})
+            if job["file"] in pictures:
+                entry = {"still": job["picture"], "start": f"start/{job['file'][:-4]}.pose.png", "fps": 3, "loop": True,
+                         "muzzle": bool(cut.get("muzzle"))}
+            else:
+                entry = {"clip": job["file"], **cut}
+            sheets[job["sheet"]].setdefault(action, entry)
     if not casting.get("unarmed", True) and casting.get("loadouts"):
         # Never seen without the first weapon: that look is the plain sheet, and the weapon's own
         # sheet repeats it so the player does not paste a second weapon into the hand.
@@ -408,7 +453,8 @@ class Purse:
 def clip_problems(job: dict, path: Path, ffmpeg: str) -> list[str]:
     """What is wrong with a filmed clip, including actions that cannot be cut from it."""
     try:
-        clip = tracer.Clip(path, ffmpeg, static=not job["moving"])
+        clip = tracer.Clip(path, ffmpeg, static=not job["moving"],
+                           gun=any(cut.get("muzzle") for cut in job["actions"].values()))
     except tracer.ClipError as exc:
         return [str(exc)]
     found = clip.problems()
@@ -428,28 +474,87 @@ def clip_problems(job: dict, path: Path, ffmpeg: str) -> list[str]:
     return found
 
 
-def film(job: dict, folder: Path, price: Decimal, purse: Purse, ffmpeg: str, tag: str) -> dict:
+def pose_picture(job: dict, folder: Path, tag: str) -> list[str]:
+    """Draw a held pose as one picture, from the clip's first frame. Returns what is wrong with
+    it: nothing when the picture is kept, otherwise why the pose has to be filmed after all."""
+    # Drawn from the armed reference picture, where the figure fills the frame (the edit model
+    # changes a large figure's pose and leaves a small one as it is), set on a wider canvas so a
+    # levelled gun has room in front of it.
+    reference = Image.open(folder / job["reference"]).convert("RGB")
+    backdrop = tuple(int(round(value)) for value in tracer.backdrop_of(np.asarray(reference).astype(np.float32)))
+    wide = Image.new("RGB", (reference.width + 256, reference.height), backdrop)
+    wide.paste(reference, (0, 0))
+    start = folder / "start" / (job["file"][:-4] + ".pose.png")
+    start.parent.mkdir(parents=True, exist_ok=True)
+    wide.save(start)
+    out = folder / job["picture"]
+    cut = next(iter(job["actions"].values()))
+    wrong: list[str] = []
+    for attempt in range(2):
+        try:
+            fal_client.klein_edit(job["pose"], [_data_uri(start)], size=wide.size, seed=7900 + attempt, out=out,
+                                  tag=f"{tag}-{job['picture'][:-4]}")
+            tracer.still_row(start, out, cut)
+            return []
+        except (tracer.ClipError, fal_client.FalClientError) as exc:
+            wrong = [str(exc)]
+    out.unlink(missing_ok=True)
+    return wrong
+
+
+_PRICES: dict[str, Decimal] = {}
+
+
+def clip_price(take: dict) -> Decimal:
+    """What one clip costs with a take's model, asked of fal once per model."""
+    if take["model"] not in _PRICES:
+        _PRICES[take["model"]] = fal_video.price_per_second(take["model"])
+    return _PRICES[take["model"]] * take["seconds"]
+
+
+def takes_for(tier: str) -> list[dict]:
+    """The two takes a clip may get: (model, seconds, options). The first with the casting's tier,
+    the second with the dearer model when there is one, otherwise the same model steered harder."""
+    names = list(VIDEO_TIERS)
+    first = VIDEO_TIERS[tier if tier in VIDEO_TIERS else DEFAULT_TIER]
+    later = names[names.index(tier) + 1:] if tier in names else []
+    second = dict(VIDEO_TIERS[later[0]]) if later else {**first, "options": {**first["options"], "cfg_scale": 0.65}}
+    plan = []
+    for take in (first, second):
+        options = dict(take["options"])
+        if "negative_prompt" in options:
+            options["negative_prompt"] = AVOID
+        plan.append({"model": take["model"], "seconds": take["seconds"], "options": options})
+    return plan
+
+
+def film(job: dict, folder: Path, price: Decimal, purse: Purse, ffmpeg: str, tag: str,
+         tier: str = DEFAULT_TIER) -> dict:
     """Film one clip, look it over, and film it once more if it is bad. Returns the job's report."""
     start = stage_picture(folder / job["reference"], job["place"], folder / "start" / (job["file"][:-4] + ".png"))
     out = folder / job["file"]
     report = {"file": job["file"], "problems": [], "tries": 0}
-    for attempt in range(2):
-        options: dict = {"negative_prompt": AVOID}
-        if attempt:
-            options["cfg_scale"] = 0.65     # a second take must not be the cached first one
+    if job.get("picture"):
+        wrong = pose_picture(job, folder, tag)
+        if not wrong:
+            return {**report, "picture": job["picture"], "tries": 1, "model": fal_client.EDIT_MODEL}
+        print(f"{job['picture']}: {'; '.join(wrong)}; filming the pose instead", flush=True)
+    for attempt, take_with in enumerate(takes_for(tier)):
+        price = clip_price(take_with)
         if not purse.take(price):
             report["problems"] = report["problems"] or ["budget reached before this clip"]
             break
         try:
             take = folder / "takes" / f"{job['file'][:-4]}.{attempt}.mp4"
-            fal_video.image_to_video(VIDEO_MODEL, job["prompt"], start, seconds=CLIP_SECONDS, out=take,
-                                     tag=f"{tag}-{job['file'][:-4]}", options=options)
+            fal_video.image_to_video(take_with["model"], job["prompt"], start, seconds=take_with["seconds"], out=take,
+                                     tag=f"{tag}-{job['file'][:-4]}", options=take_with["options"])
         except fal_client.FalClientError as exc:
             report["problems"] = [f"video model: {exc}"]
             continue
         finally:
             purse.give_back(price)
         report["tries"] = attempt + 1
+        report["model"] = take_with["model"]
         report["problems"] = clip_problems(job, take, ffmpeg)
         if not report["problems"] or attempt == 0 or not out.is_file():
             out.write_bytes(take.read_bytes())
@@ -481,19 +586,25 @@ def make(casting_path: Path, *, plan_only: bool = False, pictures_only: bool = F
     folder = tracer.CACHE / char_id
     folder.mkdir(parents=True, exist_ok=True)
     jobs = wanted_clips(casting)
-    price = fal_video.price_per_second(VIDEO_MODEL) * CLIP_SECONDS
-    todo = [job for job in jobs if not (folder / job["file"]).is_file()]
+    tier = str(casting.get("video") or os.environ.get("PIXEL_VIDEO_TIER") or DEFAULT_TIER)
+    first_take = takes_for(tier)[0]
+    price = clip_price(first_take)
+    def made(job: dict) -> bool:
+        """The job's clip exists, or the picture that stands in for it."""
+        return (folder / job["file"]).is_file() or bool(job.get("picture") and (folder / job["picture"]).is_file())
+
+    todo = [job for job in jobs if not made(job)]
     print(f"{char_id}: {len(jobs)} clips, {len(todo)} still to film, about ${price * len(todo):.2f} "
           f"(${price:.2f} each); ledger ${Purse.spent():.2f} of ${fal_client.budget_limit():.2f}", flush=True)
     if plan_only:
         for job in jobs:
-            state = "have" if (folder / job["file"]).is_file() else "film"
+            state = "have" if made(job) else ("draw" if job.get("picture") else "film")
             print(f"  {state}  {job['file']:34s} -> {', '.join(job['actions'])}")
         return {"char_id": char_id, "clips": len(jobs), "to_film": len(todo)}
 
     base, base_note = reference_picture(casting, folder)
     notes = {"look": LOOK.strip(), "character": casting["appearance"], "reference": base_note,
-             "video_model": f"{VIDEO_MODEL}, {CLIP_SECONDS} s per action", "weapons": {}}
+             "video_model": f"{first_take['model']}, {first_take['seconds']} s per action", "weapons": {}}
     for loadout in casting.get("loadouts", []):
         _, notes["weapons"][loadout["prop"]] = armed_picture(casting, loadout, base, folder)
     if pictures_only:
@@ -513,15 +624,15 @@ def make(casting_path: Path, *, plan_only: bool = False, pictures_only: bool = F
         reports_file.write_text(json.dumps(reports, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        for report in pool.map(lambda job: film(job, folder, price, purse, ffmpeg, f"character-{char_id}"), todo):
+        for report in pool.map(lambda job: film(job, folder, price, purse, ffmpeg, f"character-{char_id}", tier), todo):
             note(report)
     for job in jobs:
         # A clip left by an earlier run that never got to check it is checked now.
         if (folder / job["file"]).is_file() and job["file"] not in reports:
             note({"file": job["file"], "problems": clip_problems(job, folder / job["file"], ffmpeg), "tries": 0})
 
-    good = {job["file"] for job in jobs
-            if (folder / job["file"]).is_file() and not reports.get(job["file"], {}).get("problems")}
+    good = {job["file"] for job in jobs if made(job) and not reports.get(job["file"], {}).get("problems")}
+    pictures = {job["file"] for job in jobs if job["file"] in good and not (folder / job["file"]).is_file()}
     bad = {name: report["problems"] for name, report in reports.items() if report.get("problems")}
     if film_only:
         result = {"char_id": char_id, "clips_good": sorted(good), "clips_rejected": bad,
@@ -529,7 +640,7 @@ def make(casting_path: Path, *, plan_only: bool = False, pictures_only: bool = F
         print(json.dumps(result, ensure_ascii=False), flush=True)
         return result
     spec = {"char_id": char_id, "meta": casting.get("meta", {}), "colours": int(casting.get("colours", 32)),
-            "reference": notes, "sheets": sheet_spec(casting, jobs, good)}
+            "reference": notes, "sheets": sheet_spec(casting, jobs, good, pictures)}
     if not casting.get("unarmed", True) and casting.get("loadouts"):
         spec["always_holds"] = casting["loadouts"][0]["prop"]
     if not spec["sheets"]["base"].get("idle"):

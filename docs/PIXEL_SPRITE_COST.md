@@ -50,13 +50,33 @@ A walk cycle needs frames that differ in exactly the right way; a clip gives the
 are one motion. Of the 25 clips filmed for the three characters made by `make_character.py`, 23
 passed the automatic check on the first take and the other two on the second.
 
+## A cheaper video model that passes: 512p at a third of the price
+
+Measured on 2026-12-08 after the table above: `fal-ai/minimax/hailuo-02-fast/image-to-video`
+(512p, $0.017 a second, 6 s clips, so $0.10 a clip against $0.28). Two clips of an existing
+character were filmed with it, a walk and a sabre cut ($0.20): both passed every automatic check
+on the first take, and the art style and flat backdrop held. 512p is still four and a half times
+the height of the 75-pixel sprite the clip is traced into.
+
+`make_character.py` now films a first take with this model (`video: economy`, the default) and
+only a take that fails the checks again with Kling. Two clips are a small sample; the retake is
+what keeps a bad cheap take from costing a character.
+
+| | Kling v2.1 standard | Hailuo 02 Fast (first take) |
+| --- | --- | --- |
+| Supporting character, rifle (5 clips) | $1.40 | $0.51 |
+| Lead, sabre (13 clips) | $3.64 | $1.33 |
+
+A character made for one story is filmed doing only what that story has it do (`needs`), which
+takes further clips off these counts.
+
 ## What can still be saved
 
 | Lever | Saving | State |
 | --- | --- | --- |
-| Draw held poses with an image edit instead of a clip. In the current kits only the rifle `kneel` clip is nothing but a held pose. | $0.28 on a rifle character: 20% of a support (1 clip of 5); under 10% of a lead, estimated, as the script has not made a rifle lead yet; none on a blade character | Not built. A still picture has no reference frame to scale and place it by, so the tracer needs a second way to align it. |
-| Leave out actions a story does not use (`skip` and `grade` in the casting file). | One clip, $0.28, per action left out | Works today |
-| A cheaper video model. LTX ($0.02 a second, $0.10 a clip) failed both trials: the backdrop changed colour in the walk and the body broke apart in the fall. Hailuo 02 ($0.045 a second) and Wan 2.5 ($0.05) list 10% to 20% below Kling ($0.056). | None from LTX; up to 20% from the other two if their clips pass the check | LTX tested and rejected; Hailuo and Wan not tried |
+| Draw held poses with an image edit instead of a clip. In the current kits only the rifle `kneel` clip is nothing but a held pose. | $0.09 on a rifle character at economy prices (a picture is $0.011, the clip $0.10); none on a blade character | In use: the picture is tried first and the pose is filmed only if it fails its checks. One trial, on the raider: drawn from the wide stage picture the model left the pose unchanged twice; drawn from the reference picture, where the figure fills the frame, it came out right the first time. The pose is stood on the standing figure's floor line and checked for size by the width of the head. |
+| Leave out actions a story does not use. `needs` in the casting lists the actions it does use; `renderer/pixel_cast.py` fills it in from the screenplay when a film brings a new character. | One clip per action left out | In use |
+| A cheaper video model. LTX ($0.02 a second) failed both trials: the backdrop changed colour in the walk and the body broke apart in the fall. Hailuo 02 Fast ($0.017 a second, 512p) passed both of its trials. | 64% of every clip that passes on the first take | In use: the `economy` tier, with Kling for retakes |
 
 Not tried: pose-guided image generation, where each frame is drawn to a skeleton taken from a
 clip that already exists, so one character's walk could be redrawn for the next. Its price was
