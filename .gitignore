@@ -57,3 +57,6 @@ outputs/
 godot_pixel/**/output/
 godot_pixel/asset_pipeline/_experiments/
 godot_pixel/asset_pipeline/ledger.lock
+
+# local render/verification scratch (film renders and stage dumps made by hand)
+godot_pixel/.mygw_*/

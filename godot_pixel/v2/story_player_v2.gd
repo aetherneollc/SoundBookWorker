@@ -3241,6 +3241,11 @@ func _blend(x: int, y: int, color: Color) -> void:
 func _camera(shot: Dictionary, actors: Dictionary) -> Dictionary:
 	var cameras: Dictionary = shot.get("camera", {})
 	var spec: Dictionary = cameras.get(aspect, {})
+	# "fit": the whole scene is shown at once, scaled down into the frame instead of cropped.
+	# A map 640x360 is too wide for the 320x180 window, so a window on it can only ever
+	# show half the city. A fitted view shrinks the picture until all of it is in frame.
+	if bool(spec.get("fit", false)):
+		return _fitted_camera(spec)
 	var zoom := int(spec.get("zoom", 1))
 	if zoom != 2 and zoom != 4:
 		zoom = 1
@@ -3287,6 +3292,68 @@ func _camera(shot: Dictionary, actors: Dictionary) -> Dictionary:
 		y = clampi(int(punch[1]) - (win_h >> 1), 0, maxi(0, master.get_height() - win_h))
 	return {"x": x, "y": y, "w": win_w, "h": win_h, "zoom": zoom}
 
+# A frame taken off the scene: the picture is scaled until it fills the frame, and the window
+# on the scene it shows is what the shot moves.
+#
+# "fit_zoom" is how much closer the frame is than the whole scene: 1.0 is the entire scene
+# in frame (a map that fits), 2.0 is half the scene, magnified to fill the frame (a still
+# picture taken of one place). "fit_pan" is the point of the scene the frame is centred on,
+# in scene pixels, and the shot may move it.
+func _fitted_camera(spec: Dictionary) -> Dictionary:
+	var mw := master.get_width()
+	var mh := master.get_height()
+	if mw <= 0 or mh <= 0:
+		return {"x": 0, "y": 0, "w": logical_w, "h": logical_h, "zoom": 1}
+	var u := 0.0
+	if spec.has("pan_to") and spec.pan_to is Array and spec.pan_to.size() >= 2:
+		var here := _shot_for(frame)
+		var sf := int(here.get("start_frame", 0))
+		var ef := int(here.get("end_frame", sf + 1))
+		u = clampf(float(frame - sf) / float(maxi(1, ef - sf - 1)), 0.0, 1.0)
+	# The scale at which the whole scene fits in the frame: the scene's own pixels per
+	# view pixel. At a zoom of 1 the frame holds the entire map.
+	var fit_scale := minf(float(logical_w) / float(mw), float(logical_h) / float(mh))
+	# How much closer the frame is than the whole scene. A shot may close in as it goes:
+	# the frame starts wide and ends a little nearer.
+	var zoom_from := float(spec.get("fit_zoom", 1.0))
+	var zoom_to := float(spec.get("fit_zoom_to", zoom_from))
+	if zoom_from < 1.0:
+		zoom_from = 1.0
+	if zoom_to < 1.0:
+		zoom_to = 1.0
+	var zoom_now := lerpf(zoom_from, zoom_to, u)
+	var scale := fit_scale * zoom_now
+	# The window on the scene the frame shows, in the scene's own pixels.
+	var win_w := maxi(1, int(round(float(logical_w) / scale)))
+	var win_h := maxi(1, int(round(float(logical_h) / scale)))
+	win_w = mini(win_w, mw)
+	win_h = mini(win_h, mh)
+	# The point of the scene the frame is centred on: the middle of the map, unless the
+	# shot asks for another, and the shot may move that point. The move is given in the
+	# scene's own pixels, and a shot that does not move it keeps the same place in view.
+	var centre := [float(mw) * 0.5, float(mh) * 0.5]
+	if spec.has("fit_pan") and spec.fit_pan is Array and spec.fit_pan.size() >= 2:
+		centre = [float(spec.fit_pan[0]), float(spec.fit_pan[1])]
+	var px := float(centre[0])
+	var py := float(centre[1])
+	if spec.has("pan_to") and spec.pan_to is Array and spec.pan_to.size() >= 2:
+		var pf: Array = spec.get("pan_from", [px, py])
+		var pt: Array = spec.pan_to
+		# A pan that was not given in the scene's own pixels is treated as no move at all,
+		# so that the whole map stays in frame.
+		if pf.size() >= 2 and pt.size() >= 2:
+			px = lerpf(float(pf[0]), float(pt[0]), u)
+			py = lerpf(float(pf[1]), float(pt[1]), u)
+	var src_x := int(round(px - float(win_w) * 0.5))
+	var src_y := int(round(py - float(win_h) * 0.5))
+	src_x = clampi(src_x, 0, maxi(0, mw - win_w))
+	src_y = clampi(src_y, 0, maxi(0, mh - win_h))
+	return {
+		"x": 0, "y": 0, "w": mw, "h": mh, "zoom": 1,
+		"fit": true, "fit_scale": scale, "fit_w": win_w, "fit_h": win_h,
+		"fit_x": src_x, "fit_y": src_y,
+	}
+
 func _present(cam: Dictionary, shake: Vector2i = Vector2i.ZERO) -> void:
 	if render_mode == "realism" and _native_plate is Image and _native_plate.get_width() > 100:
 		var native: Image = _native_plate
@@ -3301,7 +3368,10 @@ func _present(cam: Dictionary, shake: Vector2i = Vector2i.ZERO) -> void:
 	var sx := clampi(int(cam.x) + shake.x, 0, maxi(0, master.get_width() - int(cam.w)))
 	var sy := clampi(int(cam.y) + shake.y, 0, maxi(0, master.get_height() - int(cam.h)))
 	var region: Image
-	if draw_scale == 1:
+	if bool(cam.get("fit", false)):
+		# The whole scene, scaled down into the frame: nothing of it is cropped away.
+		region = _fitted_region(cam)
+	elif draw_scale == 1:
 		region = master.get_region(Rect2i(sx, sy, int(cam.w), int(cam.h)))
 		# A shake that would carry the view past the edge of the scene still moves the picture:
 		# the scene's last row or column is drawn out over what the move uncovers.
@@ -3327,6 +3397,29 @@ func _present(cam: Dictionary, shake: Vector2i = Vector2i.ZERO) -> void:
 	else:
 		world_tex.set_image(region)
 	draw_texture(world_tex, Vector2.ZERO)
+
+# The fitted picture: the frame shows the whole scene, scaled to fill the frame. The
+# pixel grid is kept: the picture is drawn with the same nearest-neighbour scaling the
+# rest of the film uses.
+func _fitted_region(cam: Dictionary) -> Image:
+	var out := Image.create_empty(view_w, view_h, false, Image.FORMAT_RGBA8)
+	out.fill(Color8(10, 11, 16, 255))
+	# The window on the scene this frame shows, in the scene's own pixels.
+	var fw := int(cam.get("fit_w", master.get_width()))
+	var fh := int(cam.get("fit_h", master.get_height()))
+	if fw <= 0 or fh <= 0:
+		return out
+	var src_x := clampi(int(cam.get("fit_x", 0)), 0, maxi(0, master.get_width() - fw))
+	var src_y := clampi(int(cam.get("fit_y", 0)), 0, maxi(0, master.get_height() - fh))
+	fw = mini(fw, master.get_width() - src_x)
+	fh = mini(fh, master.get_height() - src_y)
+	var piece: Image = master
+	if src_x > 0 or src_y > 0 or fw < master.get_width() or fh < master.get_height():
+		piece = master.get_region(Rect2i(src_x, src_y, maxi(1, fw), maxi(1, fh)))
+	piece = piece.duplicate()
+	piece.resize(view_w, view_h, Image.INTERPOLATE_NEAREST)
+	out.blend_rect(piece, Rect2i(0, 0, view_w, view_h), Vector2i.ZERO)
+	return out
 
 func _paint_effects(scene: Dictionary, shot: Dictionary, index: int, cam: Dictionary) -> void:
 	var weather := Rect2i(int(cam.x), int(cam.y), int(cam.w), int(cam.h))
@@ -4127,9 +4220,12 @@ func _card_title(title: String, body: String, stack: int) -> void:
 	var body_lines := _limit(_wrap(body, text_w), 3)
 	var h := 8 + maxi(1, title_lines.size()) * LINE_STEP + maxi(body_lines.size(), 0) * LINE_STEP
 	var x := 8
-	var top_y := 10 if aspect != "portrait" else int(float(view_h - h) / 2.0)
+	# The card sits across the top of the frame: the words of the film are burned into the
+	# bottom of the picture, and a card down there would sit on top of them. The card is
+	# short (one second) and thin, so it covers the sky and not the street.
+	var top_y := 6 if aspect != "portrait" else int(float(view_h - h) / 2.0)
 	var y := clampi(top_y + stack * 4, 4, maxi(4, view_h - h - 2))
-	draw_rect(Rect2(x, y, w, h), Color8(16, 20, 28, 255))
+	draw_rect(Rect2(x, y, w, h), Color8(16, 20, 28, 235))
 	draw_rect(Rect2(x, y, w, 1), Color8(255, 210, 122, 255))
 	draw_rect(Rect2(x, y + h - 1, w, 1), Color8(255, 210, 122, 255))
 	_draw_lines(title_lines, x + 6, y + 3, Color8(255, 210, 122, 255), text_w, true)

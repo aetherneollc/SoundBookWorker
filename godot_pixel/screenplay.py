@@ -1103,7 +1103,12 @@ class Director:
         self._close(shot, lines)
 
     def say(self, beat: dict) -> None:
-        """Someone speaks. A tight two-shot when the listener is near, otherwise everyone in view."""
+        """Someone speaks. A tight two-shot when the listener is near, otherwise everyone in view.
+
+        The picture must keep moving while the words are heard: a figure that stands in one
+        pose for the whole line reads as a still photograph. So the line is covered in short
+        pieces -- the mouth moves, then the eyes, then the body shifts -- and the pieces are
+        put back to back so the shot still lasts exactly as long as the line needs."""
         role = self._role(beat)
         self._spot(role)
         lines = self._lines_of(beat)
@@ -1113,11 +1118,46 @@ class Director:
         # He gestures as he talks, unless that would mean lowering a weapon he is pointing.
         free = shot.poses[role.id] == "stand" and role.has("talk") and role.shown_armed("talk", me.holding)
         me.hold(rest, LEAD, **extra)
-        me.hold("talk" if free else rest, max(24, self._need(lines) - LEAD - TAIL), **({} if free else extra))
+        if free:
+            me.hold("talk", max(24, self._need(lines) - LEAD - TAIL), **({} if free else extra))
+        else:
+            self._speak(me, role, rest, extra, max(24, self._need(lines) - LEAD - TAIL))
         self._meanwhile(shot, beat)
         xs = self._everyone(shot)
         self._frame(shot, *xs, tight=len(xs) > 1 and not beat.get("wide"))
         self._close(shot, lines)
+
+    def _speak(self, me: "Timeline", role: Role, rest: str, extra: dict, frames: int) -> None:
+        """Cover a line with a body that keeps moving, for a figure whose sheet has no talking
+        pose to play. The pieces are the ones the sheet does have: the eyes go round, the head
+        turns, the stance shifts. The weapon stays where it is."""
+        pieces = []
+        if role.has("look_around") and role.shown_armed("look_around", me.holding):
+            pieces.append("look_around")
+        if role.has("alert_idle") and role.shown_armed("alert_idle", me.holding):
+            pieces.append("alert_idle")
+        pieces.append(rest)
+        if len(pieces) == 1:
+            # Nothing else to fall back on: the figure holds the one pose it has. Splitting
+            # it would only restart the same animation, which reads as a stutter.
+            me.hold(rest, frames, **extra)
+            return
+        # The first piece is short: the figure settles into the line, then works through it.
+        left = frames
+        index = 0
+        while left > 0:
+            piece = pieces[index % len(pieces)]
+            # Each piece is played for one of its own cycles, so the animation never
+            # restarts halfway through a movement.
+            length = role.length(piece) if role.has(piece) else 24
+            take = min(left, length)
+            if left - take < 8 and index + 1 < len(pieces):
+                take = left - 4
+            if take <= 0:
+                break
+            me.hold(piece, take, **extra)
+            left -= take
+            index += 1
 
     def hold(self, beat: dict) -> None:
         """Nobody moves: a standoff, a pause, a look at what is left."""
@@ -1130,7 +1170,7 @@ class Director:
         self._meanwhile(shot, beat)
         xs = self._everyone(shot) or [self.place.width / 2]
         self._frame(shot, *xs, tight=bool(beat.get("close")))
-        shot.least = 56
+        shot.least = 40
         self._close(shot, lines)
 
     def closeup(self, beat: dict) -> None:
@@ -2244,26 +2284,37 @@ class Director:
     # ---- sequences that are not a place
 
     def vista(self, sequence: dict) -> None:
-        """A slow pan across the map of the whole world: where we are, and what time it is."""
+        """The whole city in one frame: where we are, and what time it is."""
         scene = str(sequence["map"])
         if not (LIBRARY / "scenes" / scene).is_dir():
             raise ScreenplayError(f"no map {scene!r} in the library")
         lines = self._lines_of(sequence)
-        forward = self.vistas % 2 == 0
         self.vistas += 1
-        start, end = ([16, 4], [300, 160]) if forward else ([300, 160], [16, 4])
+        # A map shot is a held shot: the grammar asks for three and a half seconds at least,
+        # and the words over it may ask for more.
         total = max(90, self._need(lines))
         # A map shot may last eight seconds. A longer line is carried by two pans, end to end.
         parts = [total] if total <= SHOT_MAX else [total // 2, total - total // 2]
-        covered = 0
         for index, frames in enumerate(parts):
             shot = Shot("vista", "establish")
             shot.extra["scene_id"] = scene
             shot.frames = frames
-            a, b = covered / total, (covered + frames) / total
-            shot.extra["pan_from"] = [round(start[axis] + (end[axis] - start[axis]) * a) for axis in (0, 1)]
-            shot.extra["pan_to"] = [round(start[axis] + (end[axis] - start[axis]) * b) for axis in (0, 1)]
-            covered += frames
+            # The camera reads the whole map and then closes on it; the map itself is
+            # fitted into the frame rather than panned across, so nothing is left out.
+            # The move is given in the map's own pixels: it starts on the middle of the
+            # city and ends on the place the shot is about.
+            focus = sequence.get("focus")
+            meta = _read(LIBRARY / "scenes" / scene / "scene.json")
+            size = meta.get("size", [320, 320])
+            centre = [int(size[0]) // 2, int(size[1]) // 2]
+            if focus:
+                centre = [int(focus[0]), int(focus[1])]
+            shot.extra["fit_pan"] = centre
+            shot.extra["pan_from"] = centre
+            shot.extra["pan_to"] = centre
+            # The whole map in frame, and then a little closer in.
+            shot.extra["fit_zoom"] = 1.0
+            shot.extra["fit_zoom_to"] = 1.18
             if sequence.get("time") == "night":
                 shot.effect(0, "night_grade", frames)
             for weather in sequence.get("weather") or []:
@@ -2291,7 +2342,10 @@ class Director:
             lines = self._lines_of(beat)
             shot = Shot("drive", "road")
             shot.extra["shot_type"], shot.extra["drive_tag"] = views[view]
-            shot.frames = max(84, self._need(lines))
+            # A drive shot with no words in it is cut short: a row of long shots of the road
+            # is where a film stops being watched. The words, when there are any, still set
+            # how long it has to be.
+            shot.frames = max(60, self._need(lines))
             ahead = beat.get("ahead")
             if view in {"pursuer", "pursuer_again"}:
                 # The rider's quarry: the hero's car ahead, closing.
@@ -2309,12 +2363,51 @@ class Director:
             shot.lines = lines
             self.shots.append(shot)
 
+    def tableau(self, beat: dict) -> None:
+        """A still picture, taken of one place: the frame holds it and closes in a little.
+
+        A tableau is not a shot of people moving. It is the picture itself -- a street, a
+        gate, a room -- framed and held while one line is read over it. It is the shot that
+        gives a film its look of a place, and it is the one that must not be a still
+        photograph: the frame breathes in, and whatever the place has that moves (fire,
+        rain, steam) keeps moving over it.
+        """
+        lines = self._lines_of(beat)
+        place = self.place
+        shot = Shot("tableau", str(beat.get("mood", "tense")))
+        shot.place = place
+        # The point of the picture: where the frame is centred, in the place's own pixels.
+        focus = beat.get("focus")
+        if focus:
+            centre = [int(focus[0]), int(focus[1])]
+        else:
+            centre = [place.width // 2, place.ground - 40]
+        # How close the frame is: 1 is the whole place, more is a part of it.
+        zoom = float(beat.get("zoom", 1.6))
+        if zoom < 1.0:
+            zoom = 1.0
+        shot.extra["fit_pan"] = centre
+        shot.extra["fit_zoom"] = zoom
+        shot.extra["fit_zoom_to"] = float(beat.get("zoom_to", zoom * 1.06))
+        shot.extra["shot_type"] = "dramatic_tableau"
+        # The picture is held for as long as the words over it need, and no longer.
+        shot.frames = max(60, self._need(lines))
+        shot.lines = lines
+        # Whatever the place has that moves keeps moving over the still frame.
+        for kind in ("rain", "dust_haze", "snow"):
+            if kind in (beat.get("weather") or []):
+                shot.effect(0, kind, None)
+        # "dust" is the name a screenplay uses; "dust_haze" is the effect that draws it.
+        if "dust" in (beat.get("weather") or []):
+            shot.effect(0, "dust_haze", None)
+        self.shots.append(shot)
+
     # ---- running the screenplay
 
     BEATS = {
         "arrive": "arrive", "leave": "leave", "enter": "enter", "walk": "walk", "say": "say",
         "hold": "hold", "standoff": "hold", "closeup": "closeup", "shoot": "shoot", "strike": "strike",
-        "place": "place_thing", "present": "present", "duel": "duel",
+        "place": "place_thing", "present": "present", "duel": "duel", "tableau": "tableau",
     }
 
     def stage(self) -> None:
@@ -2364,6 +2457,9 @@ def _label(shot: Shot, before: list[str]) -> str:
         return shot.extra["shot_type"]
     if shot.kind == "closeup":
         return "closeup_plate"
+    if shot.kind == "tableau":
+        # A still picture: it names itself, and it is not swapped for another label.
+        return "dramatic_tableau"
     if shot.kind == "fight" and 24 <= shot.frames <= SHOT_MAX:
         options = FIGHT
     elif 84 <= shot.frames <= SHOT_MAX:
@@ -2407,7 +2503,11 @@ def build_spec(director: Director) -> tuple[dict, list[Shot]]:
         beats.append(beat)
 
     first, last = beats[0], beats[-1]
-    first["card"] = {"kind": "title", "title": play["title"], "text": play.get("subtitle", ""), "frames": 44}
+    # The opening card comes after the first moment of the film, not before it: a viewer
+    # who is going to swipe away has to be given something to look at in the first quarter
+    # of a second, and the picture is worth more than the card.
+    first["card"] = {"kind": "title", "title": play["title"], "text": play.get("subtitle", ""),
+                     "frames": 16, "at": 6}
     ending = play.get("end_card") or {}
     last["chapter_end"] = True
     last["card"] = {"kind": "title", "title": ending.get("title", play["title"]), "text": ending.get("text", "未完待续"),

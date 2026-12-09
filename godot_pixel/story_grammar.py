@@ -195,8 +195,10 @@ def enforce_pacing_rules(
         action_limit = 8.0 if beat.get("narrative_role") else 4.0
         if st in ACTION_SHOTS and not (1.0 <= dur <= action_limit):
             issues.append(f"beat {idx} ({st}): action duration {dur}s must be 1.0–{action_limit:g}s")
-        if st in ("establish_wide", "establish_grand", "iso_vista", "dramatic_tableau", "standoff_dialogue") and not (3.5 <= dur <= 8.0):
+        if st in ("establish_wide", "establish_grand", "iso_vista", "standoff_dialogue") and not (3.5 <= dur <= 8.0):
             issues.append(f"beat {idx} ({st}): lyrical/establish duration {dur}s must be 3.5–8.0s")
+        if st == "dramatic_tableau" and not (2.0 <= dur <= 8.0):
+            issues.append(f"beat {idx} ({st}): still picture duration {dur}s must be 2.0–8.0s")
         if st == prev_type:
             consec += 1
             if consec >= 3:
@@ -247,18 +249,32 @@ def _camera_for_shot(
     land = {"zoom": zoom, "x": lx, "y": ly}
     port = {"zoom": zoom, "x": px, "y": py}
     b = beat or {}
-    if b.get("pan_to") is not None and zoom == 1:
+    if shot_type in ("iso_vista", "dramatic_tableau") and zoom == 1:
+        # A frame taken off the scene: the picture is scaled to fill the frame, and the window
+        # it shows is the whole map (a city in one frame) or one part of it (a still picture
+        # of one place). A window on a 640x360 map could only ever show half the city, so
+        # the map is scaled down until all of it fits.
+        land["fit"] = True
+        land["zoom"] = 1
+        land["x"] = 0
+        land["y"] = 0
+        centre = b.get("fit_pan", [scene_w // 2, scene_h // 2])
+        land["fit_pan"] = [int(centre[0]), int(centre[1])]
+        land["pan_from"] = land["fit_pan"]
+        land["pan_to"] = land["fit_pan"]
+        land["fit_zoom"] = float(b.get("fit_zoom", 1.0))
+        land["fit_zoom_to"] = float(b.get("fit_zoom_to", 1.18))
+    elif b.get("pan_to") is not None and zoom == 1:
         pf = b.get("pan_from", [lx, ly])
         land["x"] = max(0, min(scene_w - l_win_w, int(pf[0])))
         land["y"] = max(0, min(scene_h - l_win_h, int(pf[1])))
         land["pan_from"] = [land["x"], land["y"]]
         land["pan_to"] = [max(0, min(scene_w - l_win_w, int(b["pan_to"][0]))), max(0, min(scene_h - l_win_h, int(b["pan_to"][1])))]
-    elif shot_type in ("establish_grand", "iso_vista") and scene_w > 320 and zoom == 1:
-        y0 = 0 if shot_type == "iso_vista" else ly
-        y1 = max(0, scene_h - l_win_h) if shot_type == "iso_vista" else ly
+    elif shot_type == "establish_grand" and scene_w > 320 and zoom == 1:
+        y1 = max(0, scene_h - l_win_h)
         land["x"] = 0
-        land["y"] = y0
-        land["pan_from"] = [0, y0]
+        land["y"] = ly
+        land["pan_from"] = [0, ly]
         land["pan_to"] = [scene_w - l_win_w, y1]
     elif focus_actor and shot_type in ("side_scroll_combat", "closeup_focus"):
         land["follow"] = focus_actor
@@ -878,8 +894,11 @@ def compile_story(story_spec: dict, target_dir: Path, mode: str | None = None) -
         if card := beat.get("card"):
             c_len = min(dur_frames - 4, int(card.get("frames", 48)))
             if c_len > 0:
+                # A card may ask to wait before it appears: the opening card gives the
+                # picture a moment before it covers it.
+                c_at = max(0, int(card.get("at", 2)))
                 events_out.append({
-                    "frame": start_f + 2,
+                    "frame": start_f + c_at,
                     "op": "card",
                     "kind": card.get("kind", "title"),
                     "title": card.get("title", ""),

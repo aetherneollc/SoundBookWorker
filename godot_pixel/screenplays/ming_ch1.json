@@ -39,6 +39,8 @@
      "text": "五更炮声渐远，城外火把退向了西门。"},
 
     {"type": "scene", "place": "ming_river_dock", "beats": [
+      {"do": "tableau", "focus": [345, 190], "zoom": 1.7, "weather": ["rain"],
+       "text": "江雾里只剩一点灯火，跟着船一起淡下去。"},
       {"do": "enter", "who": "hero", "from": "right", "to": 0.55, "mood": "aftermath",
        "text": "他拖着伤回到渡口时，江雾已经散了一半。"},
       {"do": "look", "who": "hero", "mood": "aftermath",

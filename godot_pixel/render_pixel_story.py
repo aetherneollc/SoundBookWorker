@@ -466,10 +466,10 @@ def _check_camera(camera, actor_ids: set, prop_ids, master: tuple[int, int]) -> 
         if "follow_from" in cam:
             require("follow" in cam, "camera follow_from needs a follow actor")
             _point(cam["follow_from"], "camera follow_from")
-        if "pan_to" in cam and cam.get("pan_to") is not None:
+        if "pan_to" in cam and cam.get("pan_to") is not None and not cam.get("fit"):
             pt = _point(cam["pan_to"], "camera pan_to")
             require(0 <= pt[0] <= master_w - win_w and 0 <= pt[1] <= master_h - win_h, f"{aspect} pan_to window is outside the master")
-        if "pan_from" in cam and cam.get("pan_from") is not None:
+        if "pan_from" in cam and cam.get("pan_from") is not None and not cam.get("fit"):
             pf = _point(cam["pan_from"], "camera pan_from")
             require(0 <= pf[0] <= master_w - win_w and 0 <= pf[1] <= master_h - win_h, f"{aspect} pan_from window is outside the master")
         if "prop_focus" in cam:
@@ -478,6 +478,25 @@ def _check_camera(camera, actor_ids: set, prop_ids, master: tuple[int, int]) -> 
         if "focus_offset" in cam:
             require("prop_focus" in cam, "camera focus_offset needs a prop focus")
             _point(cam["focus_offset"], "camera focus_offset")
+        if cam.get("fit"):
+            # A fitted frame: the picture is scaled to fill the frame, and the window on the
+            # scene it shows is given by its centre, not by its top left corner.
+            require(zoom == 1, "a fitted camera cannot be zoomed")
+            require(_is_int(x) and _is_int(y) and x == 0 and y == 0,
+                    "a fitted camera window is the whole scene")
+            centre = _point(cam.get("fit_pan", [master_w // 2, master_h // 2]), "camera fit_pan")
+            require(0 <= centre[0] <= master_w and 0 <= centre[1] <= master_h,
+                    f"{aspect} fit_pan is outside the scene")
+            for key in ("pan_from", "pan_to"):
+                if key in cam and cam.get(key) is not None:
+                    pt = _point(cam[key], f"camera {key}")
+                    require(0 <= pt[0] <= master_w and 0 <= pt[1] <= master_h,
+                            f"{aspect} {key} is outside the scene")
+            for key in ("fit_zoom", "fit_zoom_to"):
+                if key in cam:
+                    value = cam[key]
+                    require(isinstance(value, (int, float)) and value >= 1.0,
+                            f"{aspect} {key} must be 1.0 or more")
 
 
 def _check_events(events, start: int, end: int, actor_ids: set, present: dict, prop_states: dict, scene: dict, scene_dir: Path) -> None:

@@ -39,6 +39,8 @@
 
     {"type": "scene", "place": "apoc_ruined_street", "beats": [
       {"do": "place", "thing": "barrel", "asset": "explosive_barrel", "at": 0.975},
+      {"do": "tableau", "focus": [300, 200], "zoom": 1.7, "weather": ["dust"],
+       "text": "旧镇的街，只剩半截墙和一堆焦土。"},
       {"do": "arrive", "who": "hero", "text": "旧镇只剩火光。他把车横在街心，拔枪下车。"},
       {"do": "walk", "who": "hero", "to": "cover", "then": "draw_gun", "pace": "run", "text": "引擎声追进街口，那人还没放弃。"},
       {"do": "enter", "who": "raider", "from": "right", "toward": "hero", "armed": true,
