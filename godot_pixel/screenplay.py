@@ -148,10 +148,17 @@ class Role:
         self.name = entry.get("name", role_id)
         # What kind of gun his gun is fought as, when the cast says ("gun": "sniper"): the sheet
         # draws one long gun, the kind decides how far it carries and how its shot is shown.
+        # The cast may name the kind ("assault") or the prop that carries it ("assault_rifle").
         self.gun_kind = str(entry.get("gun") or "")
-        if self.gun_kind and WEAPONS["kinds"].get(self.gun_kind, {}).get("type") != "gun":
-            guns = sorted(name for name, kind in WEAPONS["kinds"].items() if kind.get("type") == "gun")
-            raise ScreenplayError(f"cast {role_id!r}: no kind of gun {self.gun_kind!r}; there are {guns}")
+        if self.gun_kind:
+            named = WEAPONS["kinds"].get(self.gun_kind)
+            if named is None:
+                # Not a kind of its own: it is the prop that carries it, and the prop says.
+                arms = arms_of(self.gun_kind)
+                if arms.get("type") != "gun":
+                    guns = sorted(name for name, kind in WEAPONS["kinds"].items() if kind.get("type") == "gun")
+                    raise ScreenplayError(f"cast {role_id!r}: no kind of gun {self.gun_kind!r}; there are {guns}")
+                self.gun_kind = str(arms.get("kind") or "")
         # A character drawn with a weapon in every frame is never unarmed, whatever the screenplay says.
         self.always_holds = self.doc.get("always_holds")
         if self.always_holds and self.always_holds not in self.weapons:
@@ -184,9 +191,13 @@ class Role:
     def range(self, weapon: str | None) -> tuple[int, int, int]:
         """(nearest, usual, furthest) his gun is fired from. He comes to stand at the usual one,
         which is never further than a wide shot holds; the furthest may be: from there the
-        shooting is cut between him and where his shots land."""
+        shooting is cut between him and where his shots land.
+
+        The furthest is not held down to the usual one. A rifle carries much further than the
+        place where a man chooses to stand, and that is the whole point of a rifle: the shot
+        is cut between the man who fires and the place it lands."""
         near, usual, far = self.arms(weapon).get("range") or (60, GUN_RANGE, WIDE_MOST)
-        return int(near), min(int(usual), WIDE_MOST), max(int(far), min(int(usual), WIDE_MOST))
+        return int(near), min(int(usual), WIDE_MOST), max(int(far), int(near))
 
     def weapon_of(self, kind: str) -> str | None:
         """The role's gun, or its blade."""
@@ -266,6 +277,10 @@ class Timeline:
         self.wounds = role.wounds         # shown as blood on him from the frame he is hit
         self.gore: dict | None = None     # how the body was cut apart, once it has been
         self.gore_at: int | None = None   # the frame of this shot on which that happened
+
+    def last_action(self) -> str:
+        """The action he is in the middle of, if the last step of this shot was one."""
+        return self.tracks[-1]["action"] if self.tracks else ""
 
     def _add(self, action: str, frames: int, to_x: float | None = None, to_y: int | None = None, **extra) -> None:
         if frames <= 0:
@@ -1402,10 +1417,21 @@ class Director:
         elif how == "run" or (how == "auto" and not victim.holding):
             victim.go(place.clamp(victim.x - toward * 130), "run")
             shot.poses[target.id] = "stand"
-        elif target.has("crouch_cover"):
-            shot.poses[target.id] = "cover"
+        elif how == "duck":
+            # He goes down out of the line of fire. Only a man with a way to crouch does it.
+            if target.has("crouch_cover"):
+                victim.play("crouch_cover", 18)
+                shot.poses[target.id] = "cover"
+            else:
+                victim.go(place.clamp(victim.x - toward * 10), "walk").turn(-toward)
         elif target.has("dodge_back"):
-            victim.play("dodge_back", 12)
+            # He throws himself out of the way. That is a dodge, not a wound: he is on his feet
+            # again a moment later, and the picture must not read as a man down in the dirt.
+            # When the shot that missed him already threw him aside, he does not dodge twice.
+            if victim.last_action() != "dodge_back":
+                victim.play("dodge_back", 14)
+            victim.go(place.clamp(victim.x - toward * 12), "walk")
+            shot.poses[target.id] = "stand"
         else:
             victim._add(target.act(target.stance(victim.holding), victim.holding), 6,
                         to_x=place.clamp(victim.x - toward * 14), ghost=2)
@@ -1558,11 +1584,16 @@ class Director:
 
     def _scoped_shot(self, beat: dict, role: Role, target: Role, outcome: str, where, how: str, lines: list[dict],
                      gun: str, arms: dict) -> None:
-        """A shot through a telescopic sight, from as far off as the rifle carries. First the man
-        behind the rifle, settling. Then his target as the sight shows him: the circle drifts with
-        the rifleman's breathing and steadies on the part of him it is meant for; the rifle
-        fires, the picture jumps, and what the round does is seen in the same circle before the
-        sight comes off him."""
+        """A shot through a telescopic sight, from as far off as the rifle carries.
+
+        First the man behind the rifle, settling. Then the shot as he takes it: the picture is
+        from his own eyes, looking down the barrel, and the target stands in the middle of it
+        magnified. The glass drifts with his breathing and steadies on the part of him it is
+        meant for; the rifle fires, the picture jumps, and what the round does is seen in the
+        same glass before the sight comes off him.
+
+        It is the shooter's own view. The camera does not stand beside the target and hold a
+        circle of him: a man does not watch a target through a telescope from next to it."""
         place = self.place
         fire = "shoot_rifle" if role.has("shoot_rifle") else "shoot"
         ducked = self._spot(role)["pose"] in {"cover", "kneel"}
@@ -1589,9 +1620,12 @@ class Director:
         start = max(0, steady - (role.landing(fire, 0.2) if role.has(fire) else 1))
         me.until(start, role.stance(gun))
         wide_of = outcome in {"miss", "dodge"}
-        flash = self._fire(view, role, me, fire, (victim.x + (me.facing * 26 if wide_of else 0), place.ground - up), arms=arms)
+        # Where the sight is on him, in the scene: the part of his body the round is meant for.
         scope_on = [round(victim.x), place.ground - up]
-        view.effect(0, "scope", flash + 16, aim=scope_on, fire=flash, sway=3)
+        flash = self._fire(view, role, me, fire, (victim.x + (me.facing * 26 if wide_of else 0), place.ground - up), arms=arms)
+        # The glass: the shooter's own view, so it adds the rim and the hairs over the picture
+        # that is already his, and it does not drag the scene about under it.
+        view.effect(0, "scope", flash + 16, aim=scope_on, fire=flash, sway=3, first_person=True)
         view.sound(flash, str(arms.get("sound", "gunshot_heavy.wav")), 1.0)
         view.sound(flash + 12, "shell_casing.wav", 0.3)
         self._struck(view, target, flash + 2, outcome, me.facing, gun=True, where=where, arms=arms)
@@ -1599,9 +1633,11 @@ class Director:
             self._under_fire(view, target, me.x, flash + 6, how)
         me.hold(role.stance(gun), 10)
         view.least = flash + 20
-        # The view is centred on what the sight is on, across and up and down.
-        view.camera = ("tight", place.camera_x(scope_on[0], view=VIEW_W // 2), scope_on[1] - VIEW_H // 4)
-        view.portrait_x = place.camera_x(scope_on[0], view=PORTRAIT_W)
+        # The camera stands where the shooter stands and looks where he looks. The sight magnifies
+        # what is there, so the window is drawn about the target's place in the scene.
+        eye_x = me.x + me.facing * 16
+        view.camera = ("tight", place.camera_x(eye_x, scope_on[0], view=VIEW_W // 2), scope_on[1] - VIEW_H // 4)
+        view.portrait_x = place.camera_x(eye_x, scope_on[0], view=PORTRAIT_W)
         if ducked and view.poses[role.id] == "ready":
             view.poses[role.id] = "cover"
         self._close(view, lines[len(first):])

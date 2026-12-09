@@ -44,8 +44,8 @@
             359
           ]
         ],
-        "count": 3,
-        "period": 240,
+        "count": 1,
+        "period": 420,
         "kind": "tank"
       },
       {
@@ -63,8 +63,8 @@
             0
           ]
         ],
-        "count": 2,
-        "period": 180,
+        "count": 1,
+        "period": 560,
         "kind": "humvee"
       }
     ],

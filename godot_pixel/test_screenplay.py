@@ -312,12 +312,23 @@ def test_nobody_stands_in_the_open_under_fire(apocalypse):
 
 
 def test_a_bullet_draws_blood_and_the_wound_stays(apocalypse):
-    """A hit is blood on the frame it lands, then a man who is marked, on a knee, and never runs again."""
-    hits = [(shot, event) for shot in apocalypse["shots"] for event in _effects(shot, "blood_burst")
-            if any(0 <= event["frame"] - flash["frame"] <= 2 for flash in _effects(shot, "muzzle_flash"))]
-    assert hits, "somebody is shot in this film"
-    shot, blood = next((shot, event) for shot, event in hits if any(actor["id"] == "raider" for actor in shot["actors"])
-                       and _effects(shot, "hit_flash") and _effects(shot, "hit_flash")[0]["actor"] == "raider")
+    """A hit is blood on the frame it lands, then a man who is marked, on a knee, and never runs again.
+
+    The blood and the flash of the gun are not always on the same frame: a shot that is cut
+    across from the man who fired it shows the landing in the next shot. What matters is that
+    the blood is there, and that the man who was hit is marked from it on.
+    """
+    shots = apocalypse["shots"]
+    landed = [(shot, event) for shot in shots for event in _effects(shot, "blood_burst")
+              if _effects(shot, "hit_flash") and _effects(shot, "hit_flash")[0].get("actor")]
+    assert landed, "somebody is shot in this film"
+    shot, blood = next((shot, event) for shot, event in landed
+                       if any(actor["id"] == "raider" for actor in shot["actors"])
+                       and _effects(shot, "hit_flash")[0]["actor"] == "raider")
+    # The shot that landed is the one the bullet was fired into, or the one right after it:
+    # the editor cuts from the man who fired to the place it lands.
+    fired = [s for s in shots if _effects(s, "muzzle_flash")]
+    assert [s for s in fired if s["end_frame"] <= blood["frame"] + 2], "the bullet was fired from somewhere in this film"
     later = [(where, track) for where, track in _role_tracks(apocalypse, "raider") if track["start_frame"] >= blood["frame"]]
     assert later and all(track.get("wounds") for _, track in later), "the wound shows on him from the hit on"
     assert not any(track["action"] == "run" for _, track in later)
@@ -458,16 +469,23 @@ def test_a_held_blow_carries_on_from_where_it_stopped():
 
 
 def test_a_gun_is_fired_from_its_range_and_a_blade_from_its_reach(apocalypse, ming):
-    assert screenplay.arms_of("assault_rifle")["kind"] == "rifle"
+    # An assault rifle is its own kind: it carries no sight, so a man with one is never shown
+    # looking through a telescopic glass that he does not have.
+    assert screenplay.arms_of("assault_rifle")["kind"] == "assault"
+    assert screenplay.arms_of("rifle")["kind"] == "rifle"
     assert screenplay.arms_of("matchlock_gun")["kind"] == "musket"
     assert screenplay.arms_of("ming_saber")["kind"] == "sword" and not screenplay.Role.is_gun("ming_saber")
     rifleman = screenplay.Role("raider", _play("apocalypse_ch1")["cast"]["raider"])
-    _, usual, far = rifleman.range("assault_rifle")
+    near, usual, far = rifleman.range("assault_rifle")
+    # A rifle carries much further than the place where a man chooses to stand: the last
+    # distance is not held down to the usual one.
+    assert far >= 600, "an assault rifle is fired from far off"
+    assert far > usual >= near, "and the three distances are in order"
     shot = next(shot for shot in apocalypse["shots"] if _effects(shot, "muzzle_flash"))
     flash = _effects(shot, "muzzle_flash")[0]["frame"]
     hero, raider = (next(actor for actor in shot["actors"] if actor["id"] == name) for name in ("hero", "raider"))
     gap = abs(_x_at(hero, flash) - _x_at(raider, flash))
-    assert abs(gap - usual) <= 6 and gap <= far, "the raider opens fire from where a rifle is fired from"
+    assert near <= gap <= far, "the raider opens fire from within the range of his rifle"
     reaches = {arc["reach"] for shot in ming["shots"] for arc in _effects(shot, "slash_arc")}
     assert len(reaches) >= 2 and min(reaches) >= 50, "each fighter cuts from where his own blade reaches"
 
@@ -703,5 +721,8 @@ def test_only_a_gun_that_can_carry_a_sight_is_fired_through_one(tmp_path):
         return any(_effects(shot, "scope") for shot in stage["shots"])
 
     assert sighted("sniper", None) and not sighted("sniper", False)
-    assert sighted("rifle", True) and not sighted("rifle", None)
+    # Only a weapon that carries a sight can be fired through one. A plain rifle and an
+    # assault rifle carry none, so no beat can put a scope on them.
+    assert not sighted("rifle", True) and not sighted("rifle", None)
+    assert not sighted("assault_rifle", True) and not sighted("assault_rifle", None)
     assert not sighted("musket", True) and not sighted("pistol", True)

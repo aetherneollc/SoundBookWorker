@@ -17,7 +17,7 @@
        "text": "刚摸到半壶残油，背后子弹就砸穿了铁皮！"},
       {"do": "say", "who": "raider", "wide": true, "line": "油留下，钥匙扔过来！"},
       {"do": "closeup", "plate": "apoc_trigger_hand", "text": "数到第七声，对面空仓了。"},
-      {"do": "shoot", "who": "hero", "at": "raider", "result": "hit", "where": "shoulder", "scope": true,
+      {"do": "shoot", "who": "hero", "at": "raider", "result": "hit", "where": "shoulder",
        "text": "他探身一枪——血花在水塔下炸开！"},
       {"do": "say", "who": "raider", "wide": true, "line": "你跑不掉！"},
       {"do": "leave", "who": "hero", "offscreen": {"sound": "rifle_burst.wav", "at": 0.42},

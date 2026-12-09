@@ -525,13 +525,24 @@ static func _paint_road(im: Image, vx: int, vw: int, max_y: int, horizon: int, v
 		var half_edge := EDGE_W_M * 0.5
 		_world_span(im, y, vp_x, cam_x_m, k, d, focal_px, -ROAD_HALF_M - half_edge, -ROAD_HALF_M + half_edge, vx, vw, edge_c)
 		_world_span(im, y, vp_x, cam_x_m, k, d, focal_px, ROAD_HALF_M - half_edge, ROAD_HALF_M + half_edge, vx, vw, edge_c)
+		var half_dash := DASH_W_M * 0.5
 		if fposmod(band_s + d, DASH_PERIOD_M) < DASH_LEN_M:
-			var half_dash := DASH_W_M * 0.5
 			_world_span(im, y, vp_x, cam_x_m, k, d, focal_px, -DASH_X_M - half_dash, -DASH_X_M + half_dash, vx, vw, dash_c)
 			_world_span(im, y, vp_x, cam_x_m, k, d, focal_px, DASH_X_M - half_dash, DASH_X_M + half_dash, vx, vw, dash_c)
 		var half_yellow := YELLOW_W_M * 0.5
 		_world_span(im, y, vp_x, cam_x_m, k, d, focal_px, -YELLOW_X_M - half_yellow, -YELLOW_X_M + half_yellow, vx, vw, yellow_c)
 		_world_span(im, y, vp_x, cam_x_m, k, d, focal_px, YELLOW_X_M - half_yellow, YELLOW_X_M + half_yellow, vx, vw, yellow_c)
+		if desert:
+			# Nobody paints a road any more. The white lines are worn to patches and the yellow
+			# down the middle is broken up, so the road reads as one that has been left a long time.
+			var wear := int(abs(posmod(band_s + d, 26.0) - 13.0))
+			if wear > 5:
+				_world_span(im, y, vp_x, cam_x_m, k, d, focal_px, -DASH_X_M - half_dash, -DASH_X_M + half_dash, vx, vw, road_c)
+				_world_span(im, y, vp_x, cam_x_m, k, d, focal_px, DASH_X_M - half_dash, DASH_X_M + half_dash, vx, vw, road_c)
+			var gap := posmod(band_s + d, 37.0)
+			if gap > 19.0:
+				_world_span(im, y, vp_x, cam_x_m, k, d, focal_px, -YELLOW_X_M - half_yellow, -YELLOW_X_M + half_yellow, vx, vw, road_c)
+				_world_span(im, y, vp_x, cam_x_m, k, d, focal_px, YELLOW_X_M - half_yellow, YELLOW_X_M + half_yellow, vx, vw, road_c)
 		for lane_x in [LANE_INNER_M, -LANE_INNER_M, LANE_OUTER_M, -LANE_OUTER_M]:
 			var sx := roundi(_screen_x(vp_x, float(lane_x), cam_x_m, k, d, focal_px))
 			var x_start := maxi(sx - 1, vx)
@@ -573,10 +584,14 @@ static func _guard_post_h(d: float) -> int:
 	return 4
 
 
-static func _paint_guardrails(im: Image, vx: int, vw: int, max_y: int, horizon: int, vp_x: float, cam_x_m: float, focal_px: float, cam_h: float, k: float, s_ego: float) -> void:
+static func _paint_guardrails(im: Image, vx: int, vw: int, max_y: int, horizon: int, vp_x: float, cam_x_m: float, focal_px: float, cam_h: float, k: float, s_ego: float, desert: bool = false) -> void:
 	# Steel guardrail just outside the paved shoulder (posts on X = ±10.2m).
 	var steel := Color8(186, 192, 200, 255)
 	var dark := Color8(62, 68, 78, 255)
+	# A road nobody keeps up has a rail that has rusted through in places: brown, and gone for
+	# long stretches where something hit it.
+	var rust := Color8(126, 82, 52, 255)
+	var rust_dark := Color8(74, 48, 32, 255)
 	var base_idx := int(floor(s_ego / GUARD_EVERY_M))
 	for step in range(18, -1, -1):
 		var s_post := float(base_idx + step) * GUARD_EVERY_M
@@ -586,6 +601,18 @@ static func _paint_guardrails(im: Image, vx: int, vw: int, max_y: int, horizon: 
 		var gy := _y_of_d(horizon, focal_px, cam_h, d_post)
 		if gy <= horizon + 1 or gy >= max_y:
 			continue
+		var seg_idx := int(round(s_post / GUARD_EVERY_M))
+		# Where the rail is gone: every third piece is missing, and half of what is left is
+		# knocked down and hanging.
+		var gone := false
+		var leaning := 0
+		if desert:
+			gone = (seg_idx % 3) == 1
+			leaning = -1 if (seg_idx % 4) == 2 else 0
+		if gone:
+			continue
+		var rail_c := rust if desert else steel
+		var rail_d := rust_dark if desert else dark
 		var ph := _guard_post_h(d_post)
 		var next_d := d_post + GUARD_EVERY_M
 		var gy_far := _y_of_d(horizon, focal_px, cam_h, next_d)
@@ -598,14 +625,17 @@ static func _paint_guardrails(im: Image, vx: int, vw: int, max_y: int, horizon: 
 			var top := maxi(horizon + 1, gy - ph)
 			var draw_h := gy - top
 			if draw_h >= 2:
-				_rect(im, x_near, top, 2, draw_h, dark)
-				_rect(im, x_near, top, 1, draw_h, steel)
+				_rect(im, x_near, top, 2, draw_h, rail_d)
+				_rect(im, x_near, top, 1, draw_h, rail_c)
 			var y_near := gy - ph + maxi(1, int(ph / 3))
 			var y_far := gy_far - ph_far + maxi(1, int(ph_far / 3))
+			if leaning != 0:
+				# Half of it has fallen over and now leans along the road.
+				y_far = y_near + maxi(2, (y_far - y_near) / 3)
 			if y_near > horizon and y_far > horizon and gy_far < max_y:
 				var x_far := roundi(_screen_x(vp_x, side_x, cam_x_m, k, next_d, focal_px))
-				_line(im, x_near, y_near, x_far, y_far, steel)
-				_line(im, x_near, y_near + 1, x_far, y_far + 1, dark)
+				_line(im, x_near, y_near, x_far, y_far, rail_c)
+				_line(im, x_near, y_near + 1, x_far, y_far + 1, rail_d)
 
 
 static func _paint_poles(im: Image, vx: int, vw: int, max_y: int, horizon: int, vp_x: float, cam_x_m: float, focal_px: float, cam_h: float, k: float, s_ego: float, desert: bool) -> void:
@@ -697,6 +727,10 @@ static func _ahead_distance(s_ego: float, mile: float) -> float:
 
 
 static func _milepost_items(s_ego: float, spec: Dictionary) -> Array:
+	# A road that nobody keeps up any more has no gantries over it and no overpass beside it.
+	# Those belong to a highway that still belongs to somebody.
+	if str(spec.get("road_env", "urban_night")) == "desert_day":
+		return []
 	var marks: Array = [
 		{"s": MILE_GANTRY_M, "kind": "gantry"},
 		{"s": MILE_OVERPASS_M, "kind": "overpass"},
@@ -1702,7 +1736,7 @@ static func _paint_mirror_plate(im: Image, x: int, y: int, w: int, h: int, bias:
 	var flow := float(view.get("flow", 1.0))
 	_paint_sky(world, 0, 0, ww, horizon, k_back, desert, 0)
 	_paint_road(world, 0, ww, wh, horizon, vp, cam_x, cam_h, focal, k_back, -s_ego, desert, flow)
-	_paint_guardrails(world, 0, ww, wh, horizon, vp, cam_x, focal, cam_h, k_back, -s_ego)
+	_paint_guardrails(world, 0, ww, wh, horizon, vp, cam_x, focal, cam_h, k_back, -s_ego, desert)
 	_paint_poles(world, 0, ww, wh, horizon, vp, cam_x, focal, cam_h, k_back, -s_ego, desert)
 	var traffic: Dictionary = {}
 	var raw_t = view.get("traffic", {})
@@ -1957,7 +1991,7 @@ static func paint(
 	_paint_sky(world, wvx, wvy, wvw, whorizon, k, desert, roundi(far_dx))
 	if whorizon + 1 < wmax_y:
 		_paint_road(world, wvx, wvw, wmax_y, whorizon, road_vp, cam_x_m, proj_cam_h, proj_focal, k, s_ego, desert, road_flow)
-	_paint_guardrails(world, wvx, wvw, wmax_y, whorizon, road_vp, cam_x_m, proj_focal, proj_cam_h, k, s_ego)
+	_paint_guardrails(world, wvx, wvw, wmax_y, whorizon, road_vp, cam_x_m, proj_focal, proj_cam_h, k, s_ego, desert)
 	_paint_poles(world, wvx, wvw, wmax_y, whorizon, road_vp, cam_x_m, proj_focal, proj_cam_h, k, s_ego, desert)
 	_paint_traffic(world, wmax_y, whorizon, road_vp, cam_x_m, proj_focal, proj_cam_h, k, s_ego, cyc, desert, traffic_pack, spec)
 	_paint_lead_car(world, wmax_y, whorizon, road_vp, cam_x_m, proj_focal, proj_cam_h, k, spec, frame_index, traffic_pack)
