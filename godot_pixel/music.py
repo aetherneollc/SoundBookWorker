@@ -164,7 +164,7 @@ def write(out: Path, theme: str, shots: list[tuple[int, int, str, str]], speech:
                 continue
             if source not in loaded:
                 loaded[source] = _load(files[source], ffmpeg)
-            fade_in = int(RATE * (FADE_S[cue] if number else 0.6))
+            fade_in = int(RATE * (FADE_S[cue] if number else min(0.6, FADE_S[cue])))
             later = stretches[number + 1][2] if number + 1 < len(stretches) else None
             fade_out = int(RATE * (FADE_S[later] if later else 2.5))
             start = max(0, int(first * RATE / fps))

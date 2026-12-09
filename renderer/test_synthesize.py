@@ -52,7 +52,7 @@ class SpeechCacheTests(unittest.TestCase):
             cache.mkdir(parents=True)
             intro = cache / 'intro.wav'
             intro.write_bytes(b'0' * 4096)
-            track_path = cache / f"line-{speech_cache_id('zh', 'Weiguo', '准备出发。')}.wav"
+            track_path = cache / f"line-{speech_cache_id('moss-v2:zh', 'Weiguo', '准备出发。')}.wav"
             track_path.write_bytes(b'1' * 4096)
             manifest = root / 'manifest.json'
             manifest.write_text(json.dumps({
@@ -303,6 +303,31 @@ class MossCompatibilityTests(unittest.TestCase):
         self.assertGreaterEqual(pacing.call_count, 1)
         self.assertEqual(Path(linked['intro_voice_file']), Path('media/moss/intro.wav'))
         self.assertTrue(str(linked['audio_tracks'][0]['file']).startswith('media/moss/line-'))
+
+    def test_compact_speech_pauses_trims_outer_and_compresses_mid_silence(self):
+        import array
+        from renderer.synthesize import compact_speech_pauses
+
+        rate = 24000
+        def tone(sec: float, amp: int = 4000) -> list[int]:
+            return [amp if (i % 40) < 20 else -amp for i in range(int(sec * rate))]
+
+        def silence(sec: float) -> list[int]:
+            return [0] * int(sec * rate)
+
+        pcm = array.array("h", silence(0.5) + tone(0.4) + silence(1.5) + tone(0.4) + silence(0.5))
+        with tempfile.TemporaryDirectory() as directory:
+            wav = Path(directory) / "line.wav"
+            with wave.open(str(wav), "wb") as handle:
+                handle.setnchannels(1)
+                handle.setsampwidth(2)
+                handle.setframerate(rate)
+                handle.writeframes(pcm.tobytes())
+            compact_speech_pauses(wav)
+            with wave.open(str(wav), "rb") as handle:
+                duration = handle.getnframes() / handle.getframerate()
+                self.assertGreaterEqual(duration, 0.85)
+                self.assertLessEqual(duration, 1.15)
 
     def test_moss_omits_wetext_when_the_runtime_rejects_the_argument(self):
         calls = []

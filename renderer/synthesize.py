@@ -918,9 +918,102 @@ def _usable(path: Path) -> bool:
     return path.is_file() and path.stat().st_size >= MIN_WAV_BYTES
 
 
+def compact_speech_pauses(path: Path, max_pause_s: float = 0.18, outer_pad_s: float = 0.03) -> None:
+    """Trim outer silence and compress long mid-sentence dead air in 16-bit PCM WAVs."""
+    import array
+    import math
+    import wave
+
+    if not _usable(path):
+        return
+    try:
+        with wave.open(str(path), "rb") as handle:
+            nchannels, sampwidth, framerate, nframes = (
+                handle.getnchannels(), handle.getsampwidth(), handle.getframerate(), handle.getnframes()
+            )
+            if sampwidth != 2 or framerate <= 0 or nframes <= 0:
+                return
+            raw = handle.readframes(nframes)
+    except wave.Error:
+        return
+    samples = array.array("h")
+    samples.frombytes(raw)
+    if sys.byteorder == "big":
+        samples.byteswap()
+    win = max(1, framerate // 50)
+    win_vals = win * nchannels
+    total_wins = len(samples) // win_vals
+    if total_wins <= 2:
+        return
+    silent_rms = 260.0
+    quiet = []
+    for idx in range(total_wins):
+        start = idx * win_vals
+        acc = 0
+        for s in samples[start:start + win_vals]:
+            acc += s * s
+        quiet.append(math.sqrt(acc / win_vals) < silent_rms)
+    if all(quiet):
+        return
+    first_active = next(i for i, q in enumerate(quiet) if not q)
+    last_active = len(quiet) - 1 - next(i for i, q in enumerate(reversed(quiet)) if not q)
+    pad_wins = max(0, round(outer_pad_s / 0.02))
+    max_mid_wins = max(1, round(max_pause_s / 0.02))
+    keep_start = max(0, first_active - pad_wins)
+    keep_end = min(total_wins - 1, last_active + pad_wins)
+
+    # Collapse contiguous quiet runs inside the utterance that exceed 0.22s (11 windows) to max_pause_s.
+    kept_ranges: list[tuple[int, int]] = []
+    cursor = keep_start
+    pos = keep_start
+    while pos <= keep_end:
+        if quiet[pos] and first_active <= pos <= last_active:
+            run_start = pos
+            while pos <= keep_end and quiet[pos] and pos <= last_active:
+                pos += 1
+            if pos - run_start > 11:
+                head_keep = max_mid_wins // 2
+                tail_keep = max_mid_wins - head_keep
+                kept_ranges.append((cursor, run_start + head_keep))
+                cursor = pos - tail_keep
+        else:
+            pos += 1
+    if cursor <= keep_end:
+        kept_ranges.append((cursor, keep_end + 1))
+
+    out_samples = array.array("h")
+    fade = min(max(1, round(0.005 * framerate)) * nchannels, win_vals // 2)
+    for idx, (w0, w1) in enumerate(kept_ranges):
+        if w1 <= w0:
+            continue
+        chunk = array.array("h", samples[w0 * win_vals:w1 * win_vals])
+        if idx > 0 and len(chunk) >= fade:
+            for k in range(fade):
+                chunk[k] = int(chunk[k] * (k / fade))
+        if idx < len(kept_ranges) - 1 and len(chunk) >= fade:
+            base = len(chunk) - fade
+            for k in range(fade):
+                chunk[base + k] = int(chunk[base + k] * ((fade - 1 - k) / fade))
+        out_samples.extend(chunk)
+    if len(out_samples) >= len(samples):
+        return
+    if len(out_samples) * 2 + 44 < MIN_WAV_BYTES:
+        return
+    tmp = path.with_name(f"{path.stem}-compact.wav")
+    if sys.byteorder == "big":
+        out_samples.byteswap()
+    with wave.open(str(tmp), "wb") as out:
+        out.setnchannels(nchannels)
+        out.setsampwidth(sampwidth)
+        out.setframerate(framerate)
+        out.writeframes(out_samples.tobytes())
+    tmp.replace(path)
+
+
 def tighten_pacing(path: Path, language: str) -> None:
     """Short-video pacing without changing pitch or cutting any words."""
-    speed = {"en": 1.14, "zh": 1.12, "ja": 1.08, "ko": 1.08}.get(language, 1.0)
+    compact_speech_pauses(path)
+    speed = {"en": 1.16, "zh": 1.18, "ja": 1.12, "ko": 1.12}.get(language, 1.0)
     adjusted = path.with_name(f"{path.stem}-paced.wav")
     proc = subprocess.run(
         [ffmpeg_bin(), "-y", "-loglevel", "error", "-i", str(path), "-filter:a",
@@ -1136,7 +1229,7 @@ def synthesize_moss(manifest_path: Path, doc: dict) -> None:
         voice = str(track.get("tts_voice") or default_voice)
         tracks.append((track, voice, text))
     cached_paths = [
-        (track, output_dir / f"line-{speech_cache_id(language, voice, text)}.wav")
+        (track, output_dir / f"line-{speech_cache_id(f'moss-v2:{language}', voice, text)}.wav")
         for track, voice, text in tracks
     ]
     missing_intro = bool(intro_text) and not _usable(intro_output)
@@ -1193,7 +1286,7 @@ def synthesize_moss(manifest_path: Path, doc: dict) -> None:
     for track, requested_voice, text in tracks:
         count += 1
         voice = requested_voice if requested_voice in available_voices else default_voice
-        cache_id = speech_cache_id(language, voice, text)
+        cache_id = speech_cache_id(f"moss-v2:{language}", voice, text)
         output = output_dir / f"line-{cache_id}.wav"
         if not _usable(output):
             result = moss_synthesize(runtime, **moss_kwargs(text, voice, output))

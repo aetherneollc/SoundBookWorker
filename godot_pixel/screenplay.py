@@ -48,7 +48,7 @@ VIEW_W = 320                # the camera sees 320 scene pixels at zoom 1, 160 at
 VIEW_H = 180                # and 180 down, 90 at zoom 2
 CAMERA_Y = 140
 HELD = 100000               # an anim_offset past any one-shot action: the track shows its last frame
-LEAD, TAIL = 6, 12          # frames of picture before a line starts and after it ends
+LEAD, TAIL = 3, 6           # frames of picture before a line starts and after it ends
 GUN_RANGE = 220             # how far apart two people with guns stand when the gun's kind does not say (weapons.json)
 BLADE_RANGE = 104           # how far apart two people with blades stand before they close
 BLADE_REACH = 35            # feet to feet as a blade lands, for a sheet that does not measure its own (reach_px)
@@ -573,7 +573,7 @@ class Director:
         """Frames a shot must last for its lines to be heard."""
         if not lines:
             return 0
-        return LEAD + sum(round(line["seconds"] * FPS) + 8 for line in lines) - 8 + TAIL
+        return LEAD + sum(round(line["seconds"] * FPS) + 5 for line in lines) - 5 + TAIL
 
     # ---- shots
 
@@ -615,9 +615,9 @@ class Director:
         shot.lines = list(lines or [])
         self._hold_blows(shot)
         if shot.cut:
-            shot.frames = max([shot.cut] + [timeline.cursor for timeline in shot.actors.values()])
+            shot.frames = max([24, shot.cut] + [timeline.cursor for timeline in shot.actors.values()])
         else:
-            shot.frames = max(shot.busy_until() + 8, self._need(shot.lines), 48)
+            shot.frames = max(shot.busy_until() + 4, self._need(shot.lines), 32)
         place = self.place
         for role_id, timeline in shot.actors.items():
             action, extra = self._rest(timeline.role, shot.poses[role_id], timeline.holding)
@@ -731,16 +731,16 @@ class Director:
         car_x = place.landmarks.get(str(beat.get("at")), round(place.width * 0.42))
         lines = self._lines_of(beat)
         shot = self._open("calm", "vehicle")
-        roll = 60
-        shot.least = max(roll + 14 + door + 4, self._need(lines))
+        roll = 42
+        shot.least = max(roll + 6 + door + 4, self._need(lines))
         out_at = shot.least - door - 2
         lit = place.dark
         shot.props.append({"id": "car", "prop_id": asset, "state": "driving_lights" if lit else "driving",
-                           "at": [car_x + 290, place.ground], "exact_y": True})
+                           "at": [car_x + 230, place.ground], "exact_y": True})
         shot.events += [
             {"offset": 0, "op": "prop_move", "prop": "car", "to": [car_x, place.ground], "frames": roll, "ease": "out"},
             {"offset": roll, "op": "prop_state", "prop": "car", "state": "headlights_on" if lit else "occupied"},
-            {"offset": roll + 10, "op": "prop_state", "prop": "car", "state": "occupied"},
+            {"offset": roll + 4, "op": "prop_state", "prop": "car", "state": "occupied"},
             {"offset": out_at, "op": "prop_state", "prop": "car", "state": "exit_seq"},
         ]
         shot.sound(0, "suv_v8_loop.wav", 0.5, until=roll + 2)
@@ -766,11 +766,11 @@ class Director:
         # He runs for the door when anyone still has a weapon up, or the place has seen a fight.
         rushed = place.fought or any(pose == "ready" for name, pose in walk.poses.items() if name != role.id)
         if me.holding:
-            me.hold("idle", 4 if rushed else 14)
+            me.hold("idle", 2 if rushed else 6)
             me.holding = role.always_holds      # slung over the shoulder: the way to the door is unarmed
         walk.poses[role.id] = "stand"
         self._walk(walk, role, car_x + stand, "run" if rushed else "walk")
-        me.turn(-1).hold("idle", 3 if rushed else 8)
+        me.turn(-1).hold("idle", 2 if rushed else 4)
         if abs(start_x - car_x) > VIEW_W // 2 - 40:
             walk.camera = ("pan", place.camera_x(start_x), place.camera_x(car_x))
         else:
@@ -780,19 +780,19 @@ class Director:
         del place.spots[role.id]
         away = self._open("calm", "vehicle")
         lit = place.dark
-        lamps, go = door + 8, door + 24
-        away.least = max(go + 84, self._need(second))
+        lamps, go = door + 4, door + 12
+        away.least = max(go + 54, self._need(second))
         away.props.append({"id": "car", "prop_id": asset, "state": "default", "at": [car_x, place.ground],
                            "exact_y": True})
         away.events += [
             {"offset": 0, "op": "prop_state", "prop": "car", "state": "enter_seq"},
             {"offset": lamps, "op": "prop_state", "prop": "car", "state": "headlights_on" if lit else "occupied"},
             {"offset": go, "op": "prop_state", "prop": "car", "state": "driving_lights" if lit else "driving"},
-            {"offset": go, "op": "prop_move", "prop": "car", "to": [car_x - 420, place.ground], "frames": 72,
+            {"offset": go, "op": "prop_move", "prop": "car", "to": [car_x - 420, place.ground], "frames": 52,
              "ease": "in"},
         ]
         away.sound(door * 2 // 3, "door_thunk.wav", 0.6)
-        away.sound(lamps, "suv_v8_loop.wav", 0.55, until=go + 84)
+        away.sound(lamps, "suv_v8_loop.wav", 0.55, until=go + 54)
         away.camera = ("fixed", place.camera_x(car_x))
         self._close(away, second)
         place.car = None
@@ -884,13 +884,13 @@ class Director:
             me.hold("idle", 10)          # the weapon is put away first: both hands are needed
             me.holding, pose = None, "stand"
         if activity in {"look", "watch", "listen"}:
-            me.hold("look_around", max(least, role.length("look_around") if role.has("look_around") else 60))
+            me.hold("look_around", max(least, role.length("look_around") if role.has("look_around") else 42))
         elif activity == "search":
-            me.hold("look_around", 30).play("pickup_low", 30).hold("idle", 16).play("pickup_low", 30)
+            me.hold("look_around", 18).play("pickup_low", 24)
         elif activity in {"pickup", "take"}:
-            me.play("pickup_low", 30).hold("use", 40)
+            me.play("pickup_low", 24).hold("use", 24)
         elif activity in {"use", "work", "refuel", "fix"}:
-            me.hold("use", max(least, 64))
+            me.hold("use", max(least, 42))
         elif activity == "kneel":
             me.play("kneel_down")
             pose = "kneel"
@@ -942,10 +942,18 @@ class Director:
         return role.always_holds
 
     def present(self, beat: dict) -> None:
-        """Someone is already standing in the place when the sequence opens. Takes no screen time."""
+        """Someone is already standing in the place when the sequence opens. Takes no screen time.
+        With `parked`, his car is already parked beside him so a cold-open fight has cover and a getaway."""
         role, place = self._role(beat), self.place
         holding = self._carried(role, beat.get("armed"))
-        x = self._target_x(role, beat.get("at", 0.6))
+        default_at = 0.6
+        if beat.get("parked") and role.vehicle and not place.car:
+            asset = self._car_asset(role)
+            _, stand = self._door(asset)
+            car_x = place.landmarks.get(str(beat.get("car_at")), round(place.width * 0.32))
+            place.car = {"owner": role.id, "asset": asset, "x": car_x}
+            default_at = place.clamp(car_x + stand)
+        x = self._target_x(role, beat.get("at", default_at))
         place.spots[role.id] = {"x": x, "facing": 1 if beat.get("facing") == "right" else -1, "holding": holding,
                                 "pose": "ready" if beat.get("aiming") else "stand"}
 
@@ -968,20 +976,22 @@ class Director:
         camera_x = place.camera_x(*(self._everyone(shot) + [stop]))
         # He comes in from outside the frame, even where the frame ends at the end of the street:
         # nobody is found standing half in the picture when the shot opens.
-        start = camera_x + VIEW_W + 26 if side > 0 else camera_x - 26
+        start = camera_x + VIEW_W + 14 if side > 0 else camera_x - 14
         me = Timeline(role, start, place.ground, -side, holding)
         shot.actors[role.id] = me
         shot.poses[role.id] = "ready" if beat.get("aiming", bool(holding)) else "stand"
         place.spots[role.id] = {"x": start, "facing": -side, "holding": holding, "pose": shot.poses[role.id]}
-        me.hold("idle", int(beat.get("after", 10)))
-        self._walk(shot, role, stop, beat.get("pace", "walk"))
+        after = int(beat.get("after", 2))
+        me.hold("idle", after)
+        pace = beat.get("pace") or ("run" if beat.get("mood") in {"urgent", "alarm", "fight"} or (holding and place.fought) else "walk")
+        self._walk(shot, role, stop, pace)
         me.turn(-side)
         if holding and shot.poses[role.id] == "ready":
             # Someone walks in with a weapon up: whoever is standing about turns to face it.
             for other_id, other in shot.actors.items():
                 if other_id == role.id or shot.poses[other_id] != "stand" or other_id in (beat.get("meanwhile") or {}):
                     continue
-                other.hold("idle", int(beat.get("after", 10)) + 16).turn(1 if stop > other.x else -1)
+                other.hold("idle", after + 10).turn(1 if stop > other.x else -1)
         self._meanwhile(shot, beat)
         shot.camera = ("fixed", camera_x)
         self._close(shot, lines)
@@ -1003,7 +1013,7 @@ class Director:
         # With a weapon pointed at him, or when the beat is urgent, he runs.
         hurried = beat.get("mood") in {"urgent", "alarm", "fight"} or any(
             pose == "ready" for name, pose in shot.poses.items() if name != role.id)
-        me.hold("idle", 3 if hurried else 8)
+        me.hold("idle", 2 if hurried else 4)
         self._walk(shot, role, goal, beat.get("pace") or ("run" if hurried else "walk"))
         if beat.get("then"):
             self._do(shot, role, str(beat["then"]))
@@ -1120,7 +1130,7 @@ class Director:
         self._meanwhile(shot, beat)
         xs = self._everyone(shot) or [self.place.width / 2]
         self._frame(shot, *xs, tight=bool(beat.get("close")))
-        shot.least = 84
+        shot.least = 56
         self._close(shot, lines)
 
     def closeup(self, beat: dict) -> None:
@@ -1137,7 +1147,7 @@ class Director:
         lines = self._lines_of(beat)
         shot = self._open("closeup", "closeup")
         shot.extra["closeup_plate"] = plate
-        shot.least = 72
+        shot.least = 48
         if beat.get("sound"):
             shot.sound(8, str(beat["sound"]), 0.3, until=10_000)
         shot.sound(2, "tension_hit.wav", 0.5)
@@ -1417,13 +1427,13 @@ class Director:
             self._meanwhile(opener, beat)
             me = self._arm(opener, role, "gun")
             self._close_in(opener, role, me, aim_point(opener), gun)
-            me.until(max(me.cursor, 14), role.stance(gun))
+            me.until(max(me.cursor, 6), role.stance(gun))
             flash = self._fire(opener, role, me, fire, (me.x + me.facing * 400, place.ground - 30), arms=arms)
             opener.sound(flash, report, 0.95)
             # Where it lands is out of this frame, but it lands all the same.
             self._struck(opener, target, flash + 1, "miss", me.facing, gun=True)
             self._under_fire(opener, target, me.x, flash + 5, how)
-            opener.least = flash + 22
+            opener.least = flash + 14
             opener.camera = tight_on(me)
             self._close(opener, lines[:1])
             lines, count = lines[1:], count - 1
@@ -1432,7 +1442,7 @@ class Director:
             self._meanwhile(opener, beat)
             me = self._arm(opener, role, "gun")
             self._close_in(opener, role, me, aim_point(opener), gun)
-            me.until(max(me.cursor, 34), role.stance(gun))       # a held breath on the sights
+            me.until(max(me.cursor, 21), role.stance(gun))       # a held breath on the sights
             flash = self._fire(opener, role, me, fire, (me.x + me.facing * 400, place.ground - 30), until=3, arms=arms)
             opener.sound(flash, report, 1.0)
             opener.sound(flash + 8, "shell_casing.wav", 0.35)
@@ -1469,8 +1479,9 @@ class Director:
             count = 0
         else:
             self._close_in(shot, role, me, aim_x, gun)
-            me.until(max(me.cursor, 20), role.stance(gun))
-        gap = max(role.length(fire) + 18, 46) if role.has(fire) else 46
+            me.until(max(me.cursor, 6), role.stance(gun))
+        reload = int(arms.get("reload", 20))
+        gap = max(role.length(fire) + 6, min(reload, 28), 22) if role.has(fire) else 26
         for number in range(count):
             last = number == count - 1
             wide_of = outcome in {"miss", "dodge"} or not last
@@ -1490,7 +1501,7 @@ class Director:
                     self._under_fire(shot, target, me.x, flash + 5, how)
             if not last:
                 me.until(flash + gap - role.landing(fire, 0.2) if role.has(fire) else flash + gap, role.stance(gun))
-        me.hold(role.stance(gun), 20)
+        me.hold(role.stance(gun), 10)
         xs = self._everyone(shot) + ([aim_x] if at_thing else [])
         if abs(aim_x - me.x) > VIEW_W - 60:
             # Too far apart for one frame: the cut before this showed who fires, this one is where it lands.
@@ -1522,9 +1533,9 @@ class Director:
         if (aim_x - me.x) * me.facing < 0:
             me.turn(-me.facing)
         self._close_in(opener, role, me, aim_x, gun)
-        settled = max(me.cursor, 12) + 26
+        settled = max(me.cursor, 8) + 16
         me.until(settled, role.stance(gun))
-        opener.sound(settled - 20, "rifle_click.wav", 0.55)
+        opener.sound(max(0, settled - 14), "rifle_click.wav", 0.55)
         opener.camera = ("tight", place.camera_x(me.x + me.facing * 28, view=VIEW_W // 2))
         first = lines[:1] if len(lines) > 1 else []
         self._close(opener, first)
@@ -1534,7 +1545,7 @@ class Director:
         low = view.poses[target.id] in {"cover", "kneel"}
         part = str(where or ("chest" if outcome == "kill" else "arm"))
         up = round(WOUND_UP.get(part, 50) * (0.62 if low else 1.0))
-        steady = 34                                        # frames the sight takes to come to rest on him
+        steady = 22                                        # frames the sight takes to come to rest on him
         start = max(0, steady - (role.landing(fire, 0.2) if role.has(fire) else 1))
         me.until(start, role.stance(gun))
         wide_of = outcome in {"miss", "dodge"}
@@ -1546,8 +1557,8 @@ class Director:
         self._struck(view, target, flash + 2, outcome, me.facing, gun=True, where=where, arms=arms)
         if wide_of:
             self._under_fire(view, target, me.x, flash + 6, how)
-        me.hold(role.stance(gun), 16)
-        view.least = flash + 30
+        me.hold(role.stance(gun), 10)
+        view.least = flash + 20
         # The view is centred on what the sight is on, across and up and down.
         view.camera = ("tight", place.camera_x(scope_on[0], view=VIEW_W // 2), scope_on[1] - VIEW_H // 4)
         view.portrait_x = place.camera_x(scope_on[0], view=PORTRAIT_W)
@@ -1632,9 +1643,9 @@ class Director:
             victim.holding = own
             victim.play("draw_weapon", 6)
             shot.poses[target.id] = "ready"
-        me.until(max(me.cursor, 8), role.stance(me.holding))
+        me.until(max(me.cursor, 4), role.stance(me.holding))
         self._exchange(shot, role, target, outcome, beat.get("where"))
-        end = max(me.cursor, victim.cursor) + 10
+        end = max(me.cursor, victim.cursor) + 6
         me.until(end, role.stance(me.holding))
         self._frame_fight(shot, role.id, target.id)
         self._close(shot, lines)
@@ -2118,7 +2129,7 @@ class Director:
             a.dash(start_x, guard, face=side)          # springs back to the run-up
         elif back < -3:
             a.go(start_x, "walk").turn(side)
-        a.hold(guard, 14)                              # a held breath
+        a.hold(guard, 8)                              # a held breath
         d.until(a.cursor, ward)
         swing = a.cursor
         a._add(attacker.act("slash", a.holding), length, to_x=end_x, ghost=4)
@@ -2130,8 +2141,8 @@ class Director:
         shot.effect(swing + arc, "screen_flash", 2, strength=0.5)
         shot.sound(swing, "whoosh.wav", 0.9)
         shot.sound(swing + arc, "sword_slash.wav", 1.0)
-        a.hold(guard, 14)                              # his back to the other man: it is already done
-        self._struck(shot, defender, swing + length + 10, result, side, gun=False, where=where, arms=arms_of(a.holding))
+        a.hold(guard, 10)                              # his back to the other man: it is already done
+        self._struck(shot, defender, swing + length + 6, result, side, gun=False, where=where, arms=arms_of(a.holding))
         if d.gore:
             # He is standing beyond the body now: it falls away from him, not at his feet.
             d.gore["fall"] = -side
@@ -2220,7 +2231,7 @@ class Director:
                 while far() + 28 < self._need(share):
                     self._string(shot, *((first, second) if turn % 2 == 0 else (second, first)), 3)
                     turn += 1
-            end = max(a.cursor, b.cursor) + 12
+            end = max(a.cursor, b.cursor) + 6
             for role, timeline in ((first, a), (second, b)):
                 if shot.poses[role.id] == "ready":
                     timeline.until(end, role.stance(timeline.holding))
@@ -2241,7 +2252,7 @@ class Director:
         forward = self.vistas % 2 == 0
         self.vistas += 1
         start, end = ([16, 4], [300, 160]) if forward else ([300, 160], [16, 4])
-        total = max(132, self._need(lines))
+        total = max(90, self._need(lines))
         # A map shot may last eight seconds. A longer line is carried by two pans, end to end.
         parts = [total] if total <= SHOT_MAX else [total // 2, total - total // 2]
         covered = 0
@@ -2260,7 +2271,7 @@ class Director:
                 if kind:
                     shot.effect(0 if index else 6, kind, frames - (0 if index else 6))
             if sequence.get("sound") and index == 0:
-                shot.sound(30, str(sequence["sound"]), 0.5)
+                shot.sound(8, str(sequence["sound"]), 0.5)
             shot.lines = lines if index == 0 else []
             self.shots.append(shot)
 
@@ -2280,7 +2291,7 @@ class Director:
             lines = self._lines_of(beat)
             shot = Shot("drive", "road")
             shot.extra["shot_type"], shot.extra["drive_tag"] = views[view]
-            shot.frames = max(120, self._need(lines))
+            shot.frames = max(84, self._need(lines))
             ahead = beat.get("ahead")
             if view in {"pursuer", "pursuer_again"}:
                 # The rider's quarry: the hero's car ahead, closing.
@@ -2288,11 +2299,11 @@ class Director:
                 shot.extra["lead"] = ("wasteland_suv_rear", 1.75, [(0, far), (shot.frames - 1, near)])
             elif view == "brake":
                 # The bike cannot stop: it comes past on the left and shoots ahead.
-                third = shot.frames // 3
-                shot.extra["lead"] = ("raider_moto_rear", -1.75, [(0, 0.5), (third + 28, 0.5), (third + 30, 2.6),
-                                                                (third + 64, 16.0), (shot.frames - 1, 46.0)])
+                third = max(12, shot.frames // 4)
+                shot.extra["lead"] = ("raider_moto_rear", -1.75, [(0, 0.5), (third + 18, 0.5), (third + 20, 2.6),
+                                                                (third + 46, 16.0), (shot.frames - 1, 46.0)])
                 shot.effect(third, "screen_shake", 18, amp=3)            # the brakes bite
-                shot.sound(third + 28, "whoosh.wav", 0.8)                 # and the bike goes by
+                shot.sound(third + 18, "whoosh.wav", 0.8)                 # and the bike goes by
             elif ahead:
                 shot.extra["lead"] = (str(ahead), 1.75, [(0, 40.0), (shot.frames - 1, 30.0)])
             shot.lines = lines
@@ -2370,15 +2381,11 @@ def build_spec(director: Director) -> tuple[dict, list[Shot]]:
     theme = _read(ROOT / "themes" / play["theme"] / "theme.json")
     beats, labels = [], []
     props: dict[str, dict] = {}
-    seen_calm = False
     for index, shot in enumerate(shots):
-        if shot.kind == "fight" and not seen_calm:
-            shot.kind = "calm"            # the compiler wants a still shot before the first fight shot
         label = _label(shot, labels)
         if labels[-2:] == [label, label]:
             raise ScreenplayError(f"shot {index}: three {label} shots in a row; put a different kind of beat between them")
         labels.append(label)
-        seen_calm = seen_calm or label in CALM_LONG + CALM_ANY + ("iso_vista",)
         beat = {"shot_type": label, "duration_s": shot.frames / FPS,
                 "narrative_role": MOODS.get(shot.mood, "tension_probe"), "actors": [], "props": []}
         beat.update({key: value for key, value in shot.extra.items() if key not in {"shot_type", "lead"}})
@@ -2400,7 +2407,7 @@ def build_spec(director: Director) -> tuple[dict, list[Shot]]:
         beats.append(beat)
 
     first, last = beats[0], beats[-1]
-    first["card"] = {"kind": "title", "title": play["title"], "text": play.get("subtitle", ""), "frames": 80}
+    first["card"] = {"kind": "title", "title": play["title"], "text": play.get("subtitle", ""), "frames": 44}
     ending = play.get("end_card") or {}
     last["chapter_end"] = True
     last["card"] = {"kind": "title", "title": ending.get("title", play["title"]), "text": ending.get("text", "未完待续"),
@@ -2440,7 +2447,7 @@ def build_spec(director: Director) -> tuple[dict, list[Shot]]:
                     {"frame": cursor + offset, "value": metres} for offset, metres in keys]}
         beat.pop("lead", None)
         cursor += frames
-    spec = {"theme_id": play["theme"], "strict_director": False, "include_credits": False,
+    spec = {"theme_id": play["theme"], "strict_director": False, "include_credits": False, "allow_cold_open": True,
             "cast": {role_id: {"char_id": role.char_id} for role_id, role in director.cast.items()},
             "props": props, "beats": beats}
     if play.get("bgm"):
@@ -2493,7 +2500,7 @@ def finish_stage(stage_path: Path, shots: list[Shot], engine: str, play: dict | 
                 shutil.copyfile(line["file"], voice_dir / name)
                 voices.append({"file": f"voice/{name}", "start_ms": round(cursor * 1000 / FPS), "volume": 1.0,
                                "role": "speech"})
-            cursor += frames + 8
+            cursor += frames + 5
     stage["captions"] = captions
     stage["audio_tracks"] = stage["audio_tracks"] + voices
     stage["voice_engine"] = engine

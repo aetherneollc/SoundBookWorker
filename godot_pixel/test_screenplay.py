@@ -48,12 +48,31 @@ def _effects(shot: dict, kind: str) -> list[dict]:
 
 
 def test_a_film_comes_out_of_each_screenplay(apocalypse, ming):
-    for stage, least_shots in ((apocalypse, 28), (ming, 26)):
+    for stage, least_shots in ((apocalypse, 22), (ming, 15)):
         story_shots = [shot for shot in stage["shots"] if not shot.get("is_credits")]
         assert len(story_shots) >= least_shots
-        assert 150 * FPS <= stage["total_frames"] <= 260 * FPS
+        assert 75 * FPS <= stage["total_frames"] <= 220 * FPS
         assert stage["shots"][-1]["is_credits"]
         assert stage["captions"], "every line of the screenplay is shown as a caption"
+
+
+def test_a_film_hooks_the_viewer_in_the_first_three_seconds(apocalypse, ming):
+    """Both sample films open in action: gunfire or blade-on-blade within the first three seconds."""
+    import music
+
+    for stage in (apocalypse, ming):
+        first = stage["shots"][0]
+        kind = first["id"].split("_", 2)[2]
+        assert music.cue_of(
+            "fight" if kind in {"side_scroll_combat", "melee_clash"} else "calm",
+            first.get("narrative_role", ""),
+        ) == "battle"
+        action_frames = [
+            event["frame"]
+            for event in first["events"]
+            if event.get("op") == "effect" and event.get("kind") in {"muzzle_flash", "slash_arc", "screen_shake"}
+        ]
+        assert action_frames and min(action_frames) < 3 * FPS, "first 3s must hook with real combat action"
 
 
 def test_every_line_is_on_screen_long_enough_to_be_spoken(apocalypse):
@@ -205,11 +224,13 @@ def test_no_shot_type_runs_three_times(apocalypse, ming):
 def test_what_the_place_does_not_have_is_refused(tmp_path):
     play = _play("apocalypse_ch1")
     lost = copy.deepcopy(play)
-    lost["sequences"][1]["beats"][1]["to"] = "the_moon"
+    scene = next(seq for seq in lost["sequences"] if seq.get("type") == "scene")
+    scene["beats"].insert(1, {"do": "walk", "who": "hero", "to": "the_moon", "text": "他走了过去。"})
     with pytest.raises(screenplay.ScreenplayError, match="the_moon"):
         screenplay.direct(lost, tmp_path / "a", voice="none")
     absent = copy.deepcopy(play)
-    absent["sequences"][1]["beats"] = [{"do": "look", "who": "raider", "text": "他还没有来。"}]
+    absent_scene = next(seq for seq in absent["sequences"] if seq.get("type") == "scene")
+    absent_scene["beats"] = [{"do": "look", "who": "raider", "text": "他还没有来。"}]
     with pytest.raises(screenplay.ScreenplayError, match="enter"):
         screenplay.direct(absent, tmp_path / "b", voice="none")
 
@@ -220,7 +241,8 @@ def test_the_render_workflow_takes_a_version_3_manifest(tmp_path):
     import prepare_pixel_story
 
     play = _play("apocalypse_ch1")
-    play["sequences"] = play["sequences"][:1]
+    play["sequences"] = [{"type": "vista", "map": "iso_wasteland_stronghold", "weather": ["dust"],
+                          "text": "旧纪元第四百一十二天。荒原上，只剩一条公路还通着。"}]
     manifest = {"renderer": "godot_pixel", "pixel_stage_version": 3, "screenplay": play}
     stage = prepare_pixel_story.build_pixel_stage(manifest, tmp_path, None, tmp_path / "pixel_stage.json")
     assert stage["renderer"] == "godot_pixel" and stage["voice_engine"] == "none"
@@ -231,8 +253,14 @@ def test_the_render_workflow_takes_a_version_3_manifest(tmp_path):
 
 def test_a_manifest_with_voices_is_cut_to_those_voices(tmp_path):
     play = _play("apocalypse_ch1")
-    play["sequences"] = play["sequences"][:2]
-    play["sequences"][1]["beats"] = play["sequences"][1]["beats"][:2]
+    play["sequences"] = [
+        {"type": "vista", "map": "iso_wasteland_stronghold", "weather": ["dust"],
+         "text": "旧纪元第四百一十二天。"},
+        {"type": "scene", "place": "apoc_highway_outpost", "beats": [
+            {"do": "arrive", "who": "hero", "text": "他停下了车。"},
+            {"do": "walk", "who": "hero", "to": 0.68, "text": "哨站的灯还亮着。里面没有人。"},
+        ]},
+    ]
     lines = [play["sequences"][0]["text"]] + [beat["text"] for beat in play["sequences"][1]["beats"]]
     media = tmp_path / "media"
     media.mkdir()

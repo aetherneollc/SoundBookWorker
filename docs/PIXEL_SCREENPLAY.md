@@ -83,7 +83,7 @@ makes) or, for `say`, a `line`. `meanwhile` says what others do during the beat:
 | --- | --- | --- |
 | `arrive` | `who`, `at` (landmark, optional) | The role's car rolls in from the right and stops; the driver gets out. |
 | `leave` | `who` | The driver walks to the door, gets in, and the car pulls away. Two shots. |
-| `present` | `who`, `at`, `facing`, `armed`, `aiming` | The role is already standing there when the sequence opens. No screen time. |
+| `present` | `who`, `at`, `facing`, `armed`, `aiming`, `parked`, `car_at` | The role is already standing there when the sequence opens. With `parked: true`, his car is already parked beside him (`car_at` landmark, optional) so a cold-open fight has cover and a getaway. No screen time. |
 | `enter` | `who`, `from` (`left`/`right`), `toward` + `apart`, or `to`; `armed`, `aiming`, `pace` | The role walks in from the edge of the frame and stops. `toward` stops where what he carries is used from: a gun at its kind's range (`weapons.json`), a blade a few paces off. `apart` overrides it and is rarely needed. |
 | `walk` | `who`, `to` or `by`, `then`, `pace`, `short` | Walk to a landmark, `car_door`, `cover` (behind the car), another role, a share of the street (`0.68`) or `by` so many pixels; then optionally an activity. |
 | `say` | `who`, `line`, `wide` | The role speaks. A tight two-shot when the listener is near. |

@@ -10,55 +10,49 @@
     "raider": {"char": "apoc_raider_v3", "name": "掠夺者", "weapon": "assault_rifle"}
   },
   "sequences": [
-    {"type": "vista", "map": "iso_wasteland_stronghold", "weather": ["dust"],
-     "text": "旧纪元第四百一十二天。荒原上，只剩一条公路还通着。"},
-
     {"type": "scene", "place": "apoc_highway_outpost", "beats": [
-      {"do": "arrive", "who": "hero", "text": "油表快见底的时候，他看见了路边的哨站。"},
-      {"do": "walk", "who": "hero", "to": 0.68, "then": "look", "text": "岗亭的灯居然还亮着。他带上车门，朝那点光走过去。"},
-      {"do": "search", "who": "hero", "text": "岗亭早被人翻空了。他只在油桶底下，摸到半壶汽油。"},
-      {"do": "walk", "who": "hero", "to": "cover", "then": "refuel", "text": "半壶油，够他再跑四十公里。"},
-      {"do": "closeup", "plate": "apoc_survivor_eyes", "sound": "moto_sport_loop.wav", "text": "风里多了一种声音。是引擎，却不是他的。"},
-      {"do": "enter", "who": "raider", "from": "right", "toward": "hero", "armed": true,
-       "text": "一个掠夺者从水塔下面走出来，枪口已经抬平了。"},
-      {"do": "say", "who": "raider", "wide": true, "line": "钥匙扔过来。油，也留下。"},
+      {"do": "present", "who": "hero", "at": 0.28, "facing": "right", "parked": true},
+      {"do": "present", "who": "raider", "at": 0.623, "facing": "left", "armed": true, "aiming": true},
       {"do": "shoot", "who": "raider", "at": "hero", "result": "miss", "shots": 3,
-       "text": "他没有答话，扭身扑向车尾。子弹追着他，一发接一发钉在车身上。"},
-      {"do": "closeup", "plate": "apoc_trigger_hand", "text": "数到第七声，对面停了。他拨开了保险。"},
+       "text": "刚摸到半壶残油，背后子弹就砸穿了铁皮！"},
+      {"do": "say", "who": "raider", "wide": true, "line": "油留下，钥匙扔过来！"},
+      {"do": "closeup", "plate": "apoc_trigger_hand", "text": "数到第七声，对面空仓了。"},
       {"do": "shoot", "who": "hero", "at": "raider", "result": "hit", "where": "shoulder", "scope": true,
-       "text": "他探出身还了一枪。那人肩头炸开一团血，跪倒在水塔的铁架下。"},
-      {"do": "say", "who": "raider", "wide": true, "line": "你跑不远的！"},
+       "text": "他探身一枪——血花在水塔下炸开！"},
+      {"do": "say", "who": "raider", "wide": true, "line": "你跑不掉！"},
       {"do": "leave", "who": "hero", "offscreen": {"sound": "rifle_burst.wav", "at": 0.42},
-       "text": ["趁这个空当，他冲向驾驶座。", "车门刚关上，身后又是一梭子。他没有回头。"]}
+       "text": ["他猛冲上驾驶座。", "车门摔上，身后又是乱枪追尾。"]}
     ]},
 
+    {"type": "vista", "map": "iso_wasteland_stronghold", "weather": ["dust"],
+     "text": "旧纪元四百一十二天，荒原只剩这一条死路。"},
+
     {"type": "drive", "beats": [
-      {"view": "cockpit", "text": "公路笔直地扎进荒原。他这才发觉，握着方向盘的手一直在抖。"},
-      {"view": "mirror", "text": "后视镜里多了一个黑点。那辆摩托追上来了。"},
-      {"view": "pursuer", "text": "骑手压低身子，把油门拧到了底。"},
-      {"view": "brake", "text": "他瞥了一眼后视镜，一脚把刹车踩死。"},
-      {"view": "saddle", "text": "摩托收不住，贴着车身窜了出去。"},
-      {"view": "pursuer_again", "text": "骑手在烟尘里掉过车头，又咬了上来。"},
-      {"view": "road", "text": "趁这个工夫，他拐下公路，穿过隧道钻进了旧镇。"}
+      {"view": "cockpit", "text": "方向盘在抖，表盘只剩最后半格油。"},
+      {"view": "mirror", "text": "后视镜里闪出一点黑影——追兵咬上来了。"},
+      {"view": "pursuer", "text": "摩托贴着中线死命拧大油门。"},
+      {"view": "brake", "text": "他猛瞥后视镜，一脚踩死刹车！"},
+      {"view": "saddle", "text": "摩托收不住，擦着车门窜了出去！"},
+      {"view": "pursuer_again", "text": "骑手甩尾掉头，再次扑了上来。"},
+      {"view": "road", "text": "趁这三秒空当，他一打方向扎进旧镇。"}
     ]},
 
     {"type": "scene", "place": "apoc_ruined_street", "beats": [
       {"do": "place", "thing": "barrel", "asset": "explosive_barrel", "at": 0.975},
-      {"do": "arrive", "who": "hero", "text": "旧镇只剩下几只烧着的油桶。他把车横在街心，下了车。"},
-      {"do": "walk", "who": "hero", "to": "cover", "then": "look", "text": "引擎声跟进了街口。那个人没有放弃。"},
-      {"do": "closeup", "plate": "apoc_trigger_hand", "text": "他把步枪从肩上摘下来，重新顶上了火。"},
-      {"do": "enter", "who": "raider", "from": "right", "toward": "hero", "armed": true, "meanwhile": {"hero": "draw"},
-       "text": "摩托的大灯灭了。那人拖着一条胳膊走进火光里，枪口却没有抖。"},
-      {"do": "say", "who": "raider", "line": "车留下，油留下。你可以走着离开。"},
-      {"do": "say", "who": "hero", "wide": true, "line": "你肩膀上的血，还没干呢。"},
+      {"do": "arrive", "who": "hero", "text": "旧镇只剩火光。他把车横在街心，拔枪下车。"},
+      {"do": "walk", "who": "hero", "to": "cover", "then": "draw_gun", "pace": "run", "text": "引擎声追进街口，那人还没放弃。"},
+      {"do": "enter", "who": "raider", "from": "right", "toward": "hero", "armed": true,
+       "text": "那人拖着一条伤臂走入火光，枪口却稳得吓人。"},
+      {"do": "say", "who": "raider", "line": "车和油留下，放你走着滚。"},
+      {"do": "say", "who": "hero", "wide": true, "line": "你肩上的血，还没干呢。"},
       {"do": "shoot", "who": "raider", "at": "hero", "result": "miss", "shots": 2,
-       "text": "回答他的是枪声。他缩回车尾，后窗被打成了一张蛛网。"},
+       "text": "子弹炸碎后窗，他死死缩在车尾。"},
       {"do": "shoot", "who": "raider", "at": "hero", "result": "hit", "where": "arm", "meanwhile": {"hero": "aim"},
-       "text": "他刚探出身，左臂就挨了一枪。"},
-      {"do": "closeup", "plate": "apoc_survivor_eyes", "text": "血顺着袖口往下淌。他盯住了那人脚边的油桶。"},
-      {"do": "shoot", "who": "hero", "at": "barrel", "kills": ["raider"], "text": "他只还了一枪。剩下的话，油桶替他说完了。"},
-      {"do": "hold", "mood": "aftermath", "meanwhile": {"hero": "reel"}, "text": "街上又静了下来，只有火还在烧。"},
-      {"do": "leave", "who": "hero", "text": ["他捂着胳膊走回车门。油还够，路还长。", "只要车还能跑，这条路就没有尽头。"]}
+       "text": "刚一露头，左臂就中了一弹！"},
+      {"do": "closeup", "plate": "apoc_survivor_eyes", "text": "血顺着袖口往下淌，他盯住了那人脚边的油桶。"},
+      {"do": "shoot", "who": "hero", "at": "barrel", "kills": ["raider"], "text": "一声枪响，油桶替他说完剩下的话。"},
+      {"do": "hold", "mood": "aftermath", "meanwhile": {"hero": "reel"}, "text": "长街重归死寂，只有余火还在烧。"},
+      {"do": "leave", "who": "hero", "text": ["他捂着伤臂坐回驾驶座。", "只要车还能跑，这条路就没有尽头。"]}
     ]}
   ]
 }

@@ -161,6 +161,7 @@ def enforce_pacing_rules(
     *,
     strict_chapter_end: bool = False,
     strict_director: bool = False,
+    allow_cold_open: bool = False,
 ) -> list[str]:
     """Validate and return any pacing rule violations."""
     issues: list[str] = []
@@ -206,7 +207,7 @@ def enforce_pacing_rules(
 
         if st in SETUP_SHOTS:
             saw_stillness_before_combat = True
-        if st in ACTION_SHOTS and not saw_stillness_before_combat:
+        if st in ACTION_SHOTS and not saw_stillness_before_combat and not allow_cold_open:
             issues.append(f"beat {idx}: combat beat requires a preceding establish/standoff stillness beat")
 
     return issues
@@ -673,6 +674,7 @@ def compile_story(story_spec: dict, target_dir: Path, mode: str | None = None) -
         beats,
         strict_chapter_end=strict_chapter_end_enabled(story_spec, mode),
         strict_director=strict_director,
+        allow_cold_open=bool(story_spec.get("allow_cold_open")),
     )
     if pacing_issues:
         raise ValueError("Pacing rule violations:\n- " + "\n- ".join(pacing_issues))

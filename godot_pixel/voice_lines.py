@@ -31,8 +31,8 @@ def estimate_seconds(text: str, language: str = "zh") -> float:
     """Reading time of a line when no voice is synthesized."""
     spoken = [ch for ch in text if ch.isalnum()]
     pauses = sum(text.count(mark) for mark in "，。！？、；：…,.!?;:")
-    per_unit = 0.2 if language in {"zh", "ja", "ko"} else 0.075
-    return max(1.0, len(spoken) * per_unit + pauses * 0.22)
+    per_unit = 0.17 if language in {"zh", "ja", "ko"} else 0.07
+    return max(0.9, len(spoken) * per_unit + pauses * 0.15)
 
 
 def _moss_repo() -> Path | None:
@@ -69,7 +69,7 @@ def join_wavs(files: list[Path], out: Path, gap_seconds: float = 0.12) -> Path:
 
 
 def _key(engine: str, language: str, voice: str, text: str) -> str:
-    return hashlib.sha256(json.dumps([engine, language, voice, text], ensure_ascii=False).encode("utf-8")).hexdigest()[:24]
+    return hashlib.sha256(json.dumps(["v2", engine, language, voice, text], ensure_ascii=False).encode("utf-8")).hexdigest()[:24]
 
 
 def speak(lines: list[dict], *, language: str = "zh", engine: str = "moss") -> str:
