@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""A ten-minute pixel episode with a voice, a score and burned-in subtitles.
+
+The panel writes the story as a manifest of shots (export_stage7_10min_manifest.mjs). This
+script takes that manifest and turns it into a film a person can watch and hear:
+
+    manifest -> stage (120 shots, 14400 frames, 600 s)
+             -> one spoken line per caption, in Chinese (Edge neural voices)
+             -> a score that ducks under every line
+             -> a finished MP4 with the captions burned in
+
+The voice is Edge's neural TTS: it needs the network, but no model weights and no money.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+GODOT_PIXEL = Path(__file__).resolve().parent
+WORKER = GODOT_PIXEL.parent
+CF = WORKER.parent / "SoundBookCF"
+OUT = GODOT_PIXEL / "output" / "screenplays" / "apocalypse_10min"
+EXPORT = CF / "scripts" / "export_stage7_10min_manifest.mjs"
+FPS = 24
+
+# The voices of the speakers. A narrator reads the story; the people in it speak for
+# themselves. The names are Edge's short names, which renderer/synthesize.py maps to
+# Microsoft neural voices.
+NARRATOR = "Weiguo"          # zh-CN-YunyangNeural
+SPEAKERS = ["Junhao", "Zhiming", "Xiaoyu", "Yuewen"]
+THEME = "apocalypse"
+
+
+def _env() -> dict:
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(WORKER)
+    return env
+
+
+def _run(cmd: list[str], cwd: Path, label: str) -> float:
+    started = time.perf_counter()
+    print(f"[{label}] {' '.join(str(c) for c in cmd)}", flush=True)
+    done = subprocess.run(cmd, cwd=cwd, env=_env(), text=True, encoding="utf-8", errors="replace")
+    elapsed = time.perf_counter() - started
+    if done.returncode != 0:
+        raise SystemExit(f"{label} failed with exit {done.returncode} after {elapsed:.1f}s")
+    print(f"[{label}] {elapsed:.1f}s", flush=True)
+    return elapsed
+
+
+def export_manifest(path: Path) -> dict:
+    node = shutil.which("node") or "node"
+    _run([node, "--experimental-strip-types", str(EXPORT), str(path)], CF, "export-manifest")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def compile_stage(manifest_path: Path, stage_path: Path) -> dict:
+    if str(WORKER) not in sys.path:
+        sys.path.insert(0, str(WORKER))
+    os.environ["PYTHONPATH"] = str(WORKER)
+    from renderer.prepare_pixel_story import build_pixel_stage
+
+    doc = json.loads(manifest_path.read_text(encoding="utf-8"))
+    started = time.perf_counter()
+    stage = build_pixel_stage(doc, manifest_path.resolve().parent, None, stage_path)
+    for shot in stage.get("shots") or []:
+        drive = shot.get("drive_fpv")
+        if isinstance(drive, dict) and drive.get("mode") == "car_fpv":
+            drive["head_turn_demo"] = True
+
+    captions = []
+    lines = []
+    for index, (shot, raw) in enumerate(zip(stage.get("shots") or [], doc.get("shots") or [])):
+        text = str(raw.get("caption") or "").strip()
+        if not text:
+            continue
+        captions.append({
+            "start_frame": shot["start_frame"],
+            "end_frame": shot["end_frame"],
+            "text": text,
+            "kind": "story",
+        })
+        lines.append({
+            "index": index,
+            "text": text,
+            "start_frame": shot["start_frame"],
+            "end_frame": shot["end_frame"],
+            # The narrator reads the story; a few lines are somebody speaking to him.
+            "voice": NARRATOR if index % 4 else SPEAKERS[index % len(SPEAKERS)],
+            "speaker": "旁白" if index % 4 else "",
+        })
+    stage["captions"] = captions
+    stage["title"] = doc.get("title")
+    stage_path.write_text(json.dumps(stage, ensure_ascii=False), encoding="utf-8")
+    print(f"[compile] {time.perf_counter() - started:.1f}s frames={stage.get('total_frames')} "
+          f"shots={len(stage.get('shots') or [])} captions={len(captions)}", flush=True)
+    return stage
+
+
+def speak_lines(lines: list[dict], voice_dir: Path) -> list[dict]:
+    """Give every line a voice, in parallel: the TTS is a network call, and a hundred and
+    twenty of them one after another would take longer than the film itself.
+
+    The lines are rendered straight through the renderer's own edge renderer rather than
+    through a manifest of them: a manifest is one file, and a hundred and twenty threads
+    writing to it would tear it apart.
+    """
+    if str(WORKER) not in sys.path:
+        sys.path.insert(0, str(WORKER))
+    from concurrent.futures import ThreadPoolExecutor
+
+    from renderer.synthesize import edge_rate, edge_voice_names, render_edge_line, resolve_edge_voice
+
+    voice_dir.mkdir(parents=True, exist_ok=True)
+    cache_dir = GODOT_PIXEL / ".cache" / "voice"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    language, rate = "zh", edge_rate("zh")
+    available = edge_voice_names()
+
+    def one(item: dict) -> dict:
+        # The short names are the studio's names for the voices; Edge knows them by their
+        # full names, so they are mapped before they are asked for.
+        voice = resolve_edge_voice(item["voice"], language, item.get("speaker") or "", available)
+        used, output, _words, raw_duration, _source = render_edge_line(
+            cache_dir, language, voice, item["text"], rate, item.get("speaker") or "",
+        )
+        seconds = float(raw_duration or 0.0)
+        if seconds <= 0:
+            from voice_lines import wav_seconds
+            seconds = wav_seconds(Path(output))
+        return {**item, "file": Path(output), "seconds": seconds, "voice_used": used}
+
+    started = time.perf_counter()
+    results: list[dict] = []
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for result in pool.map(one, lines):
+            results.append(result)
+            done = len(results)
+            if done % 20 == 0 or done == len(lines):
+                print(f"[voice] {done}/{len(lines)} lines, {time.perf_counter() - started:.1f}s", flush=True)
+    results.sort(key=lambda item: item["index"])
+    from voice_lines import wav_seconds
+    for number, item in enumerate(results):
+        target = voice_dir / f"line_{number:03d}.wav"
+        shutil.copyfile(item["file"], target)
+        item["file"] = target
+        # The wav is the file that will be played, and the converter trims the silence the
+        # network sent, so its own length is the length that has to be written down.
+        item["seconds"] = wav_seconds(target)
+    return results
+
+
+def cue_for(pixel: dict) -> str:
+    """The music cue a shot asks for, from what the shot is for.
+
+    The manifest says what each shot does -- a probe, a threat, a fight, a drive, the
+    quiet after -- and the score follows the story rather than a clock.
+    """
+    role = str(pixel.get("narrative_role") or "")
+    focus = str(pixel.get("focus") or "")
+    if focus == "drive" or role == "vehicle_transition":
+        return "chase"
+    if role == "action_exchange":
+        return "battle"
+    if role == "aftermath_payoff":
+        return "aftermath"
+    if role in {"reveal_threat", "reaction_closeup"}:
+        return "tension"
+    if role == "credits":
+        return "calm"
+    return "calm"
+
+
+def build_audio(stage: dict, manifest: dict, lines: list[dict], voice_dir: Path, stage_dir: Path) -> dict:
+    """Put the voices and the score into the stage as audio tracks."""
+    import music as music_module
+    from render_night_stop import find_ffmpeg
+
+    ffmpeg = find_ffmpeg()
+    tracks = []
+    speech_spans = []
+    for item in lines:
+        start_ms = round(item["start_frame"] * 1000 / FPS)
+        length = int(item["seconds"] * 1000)
+        tracks.append({
+            "file": f"voice/{item['file'].name}",
+            "start_ms": start_ms,
+            "end_ms": start_ms + length,
+            "volume": 1.0,
+        })
+        speech_spans.append((item["start_frame"], item["start_frame"] + int(item["seconds"] * FPS)))
+
+    # The score: the film's shots, the stretches of time they cover, and the cue each asks
+    # for, so the music changes with the story. The manifest does not carry a cue of its own;
+    # what it carries is what each shot is for, and that is what the cue follows from.
+    shot_cues = []
+    for shot, raw in zip(stage.get("shots") or [], manifest.get("shots") or []):
+        cue = cue_for(raw.get("pixel") or {})
+        place = str((raw.get("pixel") or {}).get("scene_id") or "")
+        shot_cues.append((int(shot["start_frame"]), int(shot["end_frame"]), cue, place))
+    score_path = stage_dir / "music.wav"
+    written = music_module.write(
+        score_path, THEME, shot_cues, speech_spans, int(stage["total_frames"]), ffmpeg, fps=FPS,
+    )
+    if written:
+        tracks.append({
+            "file": "music.wav",
+            "start_ms": 0,
+            "volume": 0.34,
+            "loop": True,
+        })
+        (stage_dir / "music.json").write_text(json.dumps(written["cues"], ensure_ascii=False, indent=2),
+                                               encoding="utf-8")
+        print(f"[music] {len(written['cues'])} cues", flush=True)
+    else:
+        print("[music] no score written (the world has no music to score with)", flush=True)
+    stage["audio_tracks"] = tracks
+    return {"tracks": len(tracks), "score": written}
+
+
+def render(stage_path: Path, output: Path, cache: Path, qc: Path) -> tuple[float, dict]:
+    cmd = [
+        sys.executable,
+        str(GODOT_PIXEL / "render_pixel_story.py"),
+        str(stage_path),
+        str(output),
+        "--aspect", "landscape",
+        "--mode", "production",
+        "--shot-cache", str(cache),
+        "--qc", str(qc),
+    ]
+    started = time.perf_counter()
+    print(f"[render] {output.name}", flush=True)
+    done = subprocess.run(cmd, cwd=GODOT_PIXEL, env=_env())
+    elapsed = time.perf_counter() - started
+    if done.returncode != 0:
+        raise SystemExit(f"render failed with exit {done.returncode} after {elapsed:.1f}s")
+    report = json.loads(qc.read_text(encoding="utf-8"))
+    print(f"[render] {output.name} wall={elapsed:.1f}s "
+          f"hits={report.get('cache_hits')} misses={report.get('cache_misses')}", flush=True)
+    return elapsed, report
+
+
+def contact_sheet(video: Path, target: Path, total_frames: int) -> None:
+    from render_night_stop import find_ffmpeg
+
+    ffmpeg = find_ffmpeg()
+    frames = [round(i / 16 * 0.99 * (total_frames - 1)) for i in range(16)]
+    select = "+".join(f"eq(n,{frame})" for frame in frames)
+    vf = f"select='{select}',scale=320:180,tile=4x4"
+    subprocess.run([ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(video),
+                    "-vf", vf, "-frames:v", "1", str(target)], check=True)
+
+
+def main() -> None:
+    OUT.mkdir(parents=True, exist_ok=True)
+    manifest_path = OUT / "cf_manifest.json"
+    stage_path = OUT / "stage.json"
+    voice_dir = OUT / "voice"
+    cache = OUT / "shot_cache"
+
+    manifest = export_manifest(manifest_path)
+    stage = compile_stage(manifest_path, stage_path)
+    total = int(stage["total_frames"])
+    if total != 14400:
+        raise SystemExit(f"total_frames {total} != 14400")
+
+    lines = compile_lines(manifest, stage)
+    voiced = speak_lines(lines, voice_dir)
+    audio = build_audio(stage, manifest, voiced, voice_dir, stage_path.parent)
+    stage_path.write_text(json.dumps(stage, ensure_ascii=False), encoding="utf-8")
+
+    wall, report = render(stage_path, OUT / "apocalypse_10min.mp4", cache, OUT / "render_qc.json")
+    contact_sheet(OUT / "apocalypse_10min.mp4", OUT / "contact_16.png", total)
+    print(json.dumps({
+        "shots": len(stage["shots"]),
+        "frames": total,
+        "seconds": total / FPS,
+        "lines": len(voiced),
+        "audio_tracks": audio["tracks"],
+        "render_wall_s": round(wall, 1),
+        "cache_hits": report.get("cache_hits"),
+        "cache_misses": report.get("cache_misses"),
+    }, ensure_ascii=False), flush=True)
+
+
+def compile_lines(manifest: dict, stage: dict) -> list[dict]:
+    """The lines to be spoken, taken from the manifest's captions and placed on the frames
+    of the shots they belong to."""
+    lines = []
+    for index, (shot, raw) in enumerate(zip(stage.get("shots") or [], manifest.get("shots") or [])):
+        text = str(raw.get("caption") or "").strip()
+        if not text:
+            continue
+        lines.append({
+            "index": index,
+            "text": text,
+            "start_frame": int(shot["start_frame"]),
+            "end_frame": int(shot["end_frame"]),
+            "voice": NARRATOR if index % 4 else SPEAKERS[index % len(SPEAKERS)],
+        })
+    return lines
+
+
+if __name__ == "__main__":
+    main()
