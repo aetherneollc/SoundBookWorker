@@ -46,6 +46,7 @@ LIBRARY = ROOT / "library"
 OUT = ROOT / "output" / "screenplays"
 FPS = 24
 VIEW_W = 320                # the camera sees 320 scene pixels at zoom 1, 160 at zoom 2
+CAR_WORDS = ("越野", "SUV", "suv", "轿跑", "跑车", "机车", "摩托", "皮卡", "卡车", "面包车", "车辆")
 VIEW_H = 180                # and 180 down, 90 at zoom 2
 CAMERA_Y = 140
 HELD = 100000               # an anim_offset past any one-shot action: the track shows its last frame
@@ -749,6 +750,19 @@ class Director:
             if shot.least > at:
                 shot.least += frames
 
+    @staticmethod
+    def _spoken_of(shot: Shot, words: tuple[str, ...]) -> bool:
+        """Whether the words of this shot name one of the things in `words`.
+
+        A man who says the car is still there has pointed the picture at it: the thing he is
+        talking about is in the frame.
+        """
+        for line in shot.lines:
+            text = str(line.get("text") or "")
+            if any(word in text for word in words):
+                return True
+        return False
+
     def _in_frame(self, shot: Shot, x: float) -> bool:
         """Whether the picture of this shot reaches as far as x.
 
@@ -778,7 +792,8 @@ class Director:
         """The props of the shot: the parked car, whatever stands in the street, weapons in hands."""
         place = self.place
         listed = {prop["id"] for prop in shot.props}
-        if place.car and "car" not in listed and self._in_frame(shot, place.car["x"]):
+        if place.car and "car" not in listed and (self._in_frame(shot, place.car["x"])
+                                                 or self._spoken_of(shot, CAR_WORDS)):
             shot.props.append({"id": "car", "prop_id": place.car["asset"], "state": "default",
                                "at": [place.car["x"], place.ground], "exact_y": True})
         for slot, thing in place.things.items():
