@@ -644,11 +644,15 @@ def _visible_props(world, scene_id, present, shot_no=None):
         # A prop that names the shots it belongs in is only in those shots. A car left at the
         # side of the street is in every shot of that street otherwise, and a wasteland with
         # a car in every single shot is a wasteland with too many cars.
-        only = item.get("only_shots")
-        if only and shot_no is not None and int(shot_no) not in only:
-            continue
         entry = {"id": prop_id, "state": item.get("state") or "default"}
         holder = item.get("holder")
+        # A prop somebody is holding is in every shot its holder is in. A prop standing on the
+        # ground may name the shots it belongs in: a car left at the side of the street is in
+        # every one of that street's shots otherwise, and a wasteland with a car in every
+        # single shot is a wasteland with too many cars.
+        only = item.get("only_shots")
+        if only and not holder and shot_no is not None and int(shot_no) not in only:
+            continue
         if holder and holder in present:
             entry["holder"] = holder
             if item.get("mounted"):
