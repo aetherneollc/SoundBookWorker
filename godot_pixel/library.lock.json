@@ -92,8 +92,8 @@
    "sha256": "eb46378c24fa73fd634ea24da705e22a98fa630584a9a9c2dcfc7898fa7cd94d"
   },
   "library-props": {
-   "bytes": 1331514,
-   "digest": "cbcdd76ba275a82baf2dcd1586781f44b1f125b6be113264301cd358ce1a3ff9",
+   "bytes": 1331519,
+   "digest": "cc49143a974777d20f973462848d024c316ea40d68222a29c281e4d2780bd30b",
    "files": {
     "godot_pixel/library/props/access_card/sheet.png": "2e7e5f9ade66dc477c971dce0fa0a7855153fffe9962427aa7d8459e6589efef",
     "godot_pixel/library/props/assault_rifle/sheet.png": "c5565dda1f79c182380816b9281c986da51f9b446a30597166f14e525060be63",
@@ -122,7 +122,7 @@
     "godot_pixel/library/props/ming_saber/sheet.png": "cb47497513637995aba4283b9b5a82d2ee38c1f21e5270db3230f614757ba397",
     "godot_pixel/library/props/ming_wooden_barricade/sheet.png": "d09ad2d8120666a09a73a93467664218d5bbb26da082f2aaeb8b1c9e4f9a8782",
     "godot_pixel/library/props/mug/sheet.png": "26e97bdcb207a6be79da1c5d2c6971446910d38f0f2d3b2e72bd0e04880e6713",
-    "godot_pixel/library/props/offroad_suv_side/sheet.png": "6f40a56cb7e10c3f9ad2dfa37f493fca243f618180d6831d092aad1e945e05d3",
+    "godot_pixel/library/props/offroad_suv_side/sheet.png": "a2c2ff3d4da9c10bbbe78c1b430b79184ec331cd2ed200ab63be2ab88348c2de",
     "godot_pixel/library/props/phone_handset/sheet.png": "4b26b092072bb8f8bdab56e6815ddda7f7de2682fb01980858f206d55bd4fb8c",
     "godot_pixel/library/props/soda_can/sheet.png": "c0a53dc33698b925fa15b3e6f51b7e61d7cafc5c58b64ab6d4e675b7086b9961",
     "godot_pixel/library/props/sport_moto/sheet.png": "493af1d65e61365e2eedc467ef0711fe1ef993cf6123762b89d2291cc48f30db",
@@ -134,8 +134,8 @@
     "godot_pixel/library/props/wasteland_suv_side/sheet.png": "6500903f8183ec50a718a65055151663e626b5bfc1761d7f4fdc3119f5b02e05",
     "godot_pixel/library/props/wasteland_suv_side__apoc_survivor_v3/sheet.png": "038691af6fdc7ff82793abfc1879fbc0f8493053b3bdb18817aaa53fc2d4c5aa"
    },
-   "key": "pixel_library/base/library-props-cbcdd76ba275a82b.zip",
-   "sha256": "ae18ed9bcc9f5bb01823811c0cdea1ad4b837d60ac185350e6091d4b9da962f5"
+   "key": "pixel_library/base/library-props-cc49143a974777d2.zip",
+   "sha256": "75db9ff79444804d6a28103ead49681ff6c614bb4d1c349883c3095096a99b49"
   },
   "library-scenes": {
    "bytes": 1718005,
