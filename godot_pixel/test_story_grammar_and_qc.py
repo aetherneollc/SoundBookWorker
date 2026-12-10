@@ -771,3 +771,45 @@ def test_what_the_script_puts_in_the_street_is_part_of_the_set():
     listed = {prop["id"] for prop in shot.props}
     assert "bar" in listed, "the set is in the picture even where the camera does not reach it"
     assert "car" not in listed, "a car the camera never reaches is not in the picture"
+
+
+def test_a_scene_lasts_the_share_of_the_film_it_was_given():
+    # A shot is only as long as its words need it to be otherwise, and a film of four scenes is
+    # five minutes when it was meant to be ten. The scene's share is divided between its shots.
+    import json as _json
+
+    from screenplay import Director
+
+    play = _json.loads((ROOT / "screenplays" / "apocalypse_ch1.json").read_text(encoding="utf-8"))
+    plain = Director(play)
+    plain.stage()
+    plain_seconds = sum(shot.frames for shot in plain.shots) / 24
+
+    budgeted = _json.loads(_json.dumps(play))
+    budgeted["target_seconds"] = 600
+    for sequence in budgeted["sequences"]:
+        sequence["scene_seconds"] = 600 / len(budgeted["sequences"])
+    timed = Director(budgeted)
+    timed.stage()
+    timed_seconds = sum(shot.frames for shot in timed.shots) / 24
+
+    assert timed_seconds > plain_seconds, "the film was not made the length it was planned for"
+    # A shot cannot hold the camera for longer than nine seconds, so a film with too few shots
+    # cannot reach the length it was planned for: it has to be given more shots instead.
+    assert timed_seconds <= 600 * 1.15, f"the film is {timed_seconds:.0f}s of the 600s planned"
+    # The share of the film a scene is given is divided between its shots, and no shot is given
+    # more than nine seconds of it: a shot that has more to say than that keeps what it needs.
+    assert all(timed._frames_of(sequence, index) <= 9 * 24
+               for index, sequence in enumerate(budgeted["sequences"]))
+
+
+def test_a_film_without_a_length_is_left_alone():
+    import json as _json
+
+    from screenplay import Director
+
+    play = _json.loads((ROOT / "screenplays" / "apocalypse_ch1.json").read_text(encoding="utf-8"))
+    director = Director(play)
+    director.stage()
+    assert director._budgeted() is False
+    assert director._frames_of(play["sequences"][0]) == 0

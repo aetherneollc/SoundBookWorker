@@ -47,6 +47,7 @@ OUT = ROOT / "output" / "screenplays"
 FPS = 24
 VIEW_W = 320                # the camera sees 320 scene pixels at zoom 1, 160 at zoom 2
 CAR_WORDS = ("越野", "SUV", "suv", "轿跑", "跑车", "机车", "摩托", "皮卡", "卡车", "面包车", "车辆")
+MAX_SHOT_SECONDS = 9         # a shot cannot hold the camera for longer than this
 VIEW_H = 180                # and 180 down, 90 at zoom 2
 CAMERA_Y = 140
 HELD = 100000               # an anim_offset past any one-shot action: the track shows its last frame
@@ -552,6 +553,33 @@ class Director:
         self.shots: list[Shot] = []
         self.vistas = 0
         self.spoken: dict[int, list[dict]] = {}     # id(beat) -> its lines, voiced before staging
+        # How long the film is meant to be, and how long the scene being staged is meant to be.
+        # A shot is only as long as its words need it to be otherwise, and a film of four scenes
+        # is five minutes when it was meant to be ten.
+        self.target_seconds = float(play.get("target_seconds") or 0)
+        self._shot_frames = 0
+        self._scene_shots: list[int] = []      # how many shots each scene really has
+
+    def _frames_of(self, sequence: dict, index: int = 0) -> int:
+        """How many frames a shot of this scene is given, so that the scene lasts its share.
+
+        The scene's own length is what the film planned for it. Its shots divide it between them,
+        and a shot that has more to say than that keeps the length it needs. How many shots the
+        scene has is counted in the first pass; before that, the beats are a good enough guess.
+        """
+        seconds = float(sequence.get("scene_seconds") or 0)
+        if seconds <= 0:
+            return 0
+        count = self._scene_shots[index] if index < len(self._scene_shots) else 0
+        if not count:
+            beats = [beat for beat in sequence.get("beats") or []
+                     if str(beat.get("do", "")) not in {"place", "present"}]
+            count = len(beats)
+        if not count:
+            return 0
+        # A shot cannot hold the camera for longer than this: a scene that needs more room than
+        # its shots can give has to be given more shots.
+        return max(1, min(MAX_SHOT_SECONDS * FPS, int(round(seconds * FPS / count))))
 
     def _result(self, beat: dict, usual: str) -> str:
         """How a blow ends. In a film without gore a body that would be cut apart just falls."""
@@ -631,6 +659,8 @@ class Director:
 
     def _close(self, shot: Shot, lines: list[dict] | None = None) -> Shot:
         """Fix the shot's length, fill everyone's time to its end and remember where they are."""
+        if self._shot_frames:
+            shot.least = max(shot.least, self._shot_frames)
         shot.lines = list(lines or [])
         self._hold_blows(shot)
         if shot.cut:
@@ -2480,7 +2510,7 @@ class Director:
             # A drive shot with no words in it is cut short: a row of long shots of the road
             # is where a film stops being watched. The words, when there are any, still set
             # how long it has to be.
-            shot.frames = max(60, self._need(lines))
+            shot.frames = max(60, self._need(lines), self._shot_frames)
             ahead = beat.get("ahead")
             if view in {"pursuer", "pursuer_again"}:
                 # The rider's quarry: the hero's car ahead, closing.
@@ -2526,7 +2556,7 @@ class Director:
         shot.extra["fit_zoom_to"] = float(beat.get("zoom_to", zoom * 1.06))
         shot.extra["shot_type"] = "dramatic_tableau"
         # The picture is held for as long as the words over it need, and no longer.
-        shot.frames = max(60, self._need(lines))
+        shot.frames = max(60, self._need(lines), self._shot_frames)
         shot.lines = lines
         # Whatever the place has that moves keeps moving over the still frame.
         for kind in ("rain", "dust_haze", "snow"):
@@ -2546,17 +2576,50 @@ class Director:
     }
 
     def stage(self) -> None:
-        """Walk the screenplay once, with spoken lengths already known, and stage every shot."""
-        for sequence in self.play["sequences"]:
+        """Walk the screenplay once, with spoken lengths already known, and stage every shot.
+
+        A scene's length is divided between its shots, and how many shots it really has is only
+        known once it has been staged: one beat may open several shots. So the film is staged
+        twice: the first time to count, the second time to give each shot its share.
+        """
+        if self._budgeted():
+            self._stage_pass()
+            counted = list(self._scene_shots)
+            self.shots = []
+            self.vistas = 0
+            self._scene_shots = counted
+            self._stage_pass()
+            return
+        self._stage_pass()
+
+    def _budgeted(self) -> bool:
+        """Whether the film has a length to be divided out."""
+        return any(float(sequence.get("scene_seconds") or 0) > 0 for sequence in self.play["sequences"])
+
+    def _stage_pass(self) -> None:
+        """One walk through the screenplay."""
+        for index, sequence in enumerate(self.play["sequences"]):
             kind = sequence.get("type", "scene")
             if kind == "vista":
+                self._shot_frames = self._frames_of(sequence, index)
+                before = len(self.shots)
                 self.vista(sequence)
+                while len(self._scene_shots) <= index:
+                    self._scene_shots.append(0)
+                self._scene_shots[index] = len(self.shots) - before
             elif kind == "drive":
+                self._shot_frames = self._frames_of(sequence, index)
+                before = len(self.shots)
                 self.drive(sequence)
+                while len(self._scene_shots) <= index:
+                    self._scene_shots.append(0)
+                self._scene_shots[index] = len(self.shots) - before
             elif kind == "scene":
                 self.place = Place(str(sequence["place"]))
                 if sequence.get("time"):
                     self.place.time = str(sequence["time"])
+                self._shot_frames = self._frames_of(sequence, index)
+                before = len(self.shots)
                 for beat in sequence["beats"]:
                     verb = str(beat.get("do", ""))
                     handler = getattr(self, self.BEATS[verb]) if verb in self.BEATS else self.act
@@ -2567,6 +2630,9 @@ class Director:
                         last = self.shots[-1]
                         last.sound(round(last.frames * float(heard.get("at", 0.5))), str(heard["sound"]),
                                    float(heard.get("volume", 0.55)))
+                while len(self._scene_shots) <= index:
+                    self._scene_shots.append(0)
+                self._scene_shots[index] = len(self.shots) - before
             else:
                 raise ScreenplayError(f"unknown sequence type {kind!r}")
 
