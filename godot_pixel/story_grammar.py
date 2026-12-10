@@ -939,6 +939,10 @@ def compile_story(story_spec: dict, target_dir: Path, mode: str | None = None) -
         }
         if beat.get("narrative_role") in NARRATIVE_ROLES:
             shot_doc["narrative_role"] = beat["narrative_role"]
+        if beat.get("crossings"):
+            # The pair who pass each other on purpose: they may swap sides, and the checker
+            # has to know that the swap is the story and not a mistake.
+            shot_doc["crossings"] = [list(pair) for pair in beat["crossings"]]
         plate = beat.get("closeup_plate")
         if plate:
             shot_doc["closeup_plate"] = str(plate)

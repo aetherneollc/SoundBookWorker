@@ -2530,6 +2530,10 @@ def build_spec(director: Director) -> tuple[dict, list[Shot]]:
             beat["props"] = shot.props
             for prop in shot.props:
                 props[prop["id"]] = {"prop_id": prop["prop_id"]}
+        if shot.crossings:
+            # Two people who pass each other on purpose may swap sides. The shot has to say so,
+            # or the picture checker reads the swap as a mistake and refuses the film.
+            beat["crossings"] = [list(pair) for pair in shot.crossings]
         if shot.events:
             beat["events"] = sorted(shot.events, key=lambda event: event["offset"])
         if shot.sfx:
