@@ -784,8 +784,9 @@ class Director:
         for slot, thing in place.things.items():
             if slot in listed:
                 continue                 # staged by the beat itself (its state changes in this shot)
-            if not self._in_frame(shot, thing["x"]):
-                continue                 # the picture does not reach it
+            # What the script puts in the street is part of the set: a brazier, a barricade, a
+            # barrel that is about to go off. The set is in the picture even where the camera
+            # does not reach it.
             shot.props.append({"id": slot, "prop_id": thing["asset"], "state": thing.get("state", "default"),
                                "at": [thing["x"], thing.get("y", place.ground)], "exact_y": True})
         for role_id, timeline in shot.actors.items():

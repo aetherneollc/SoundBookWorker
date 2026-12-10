@@ -753,3 +753,21 @@ def test_two_people_who_change_sides_are_found_in_the_final_tracks():
     assert any(item["code"] == "x_order_flip" for item in collect_spacing_issues(shot))
     shot["crossings"] = pairs_who_swap_sides(actors, shot)
     assert not any(item["code"] == "x_order_flip" for item in collect_spacing_issues(shot))
+
+
+def test_what_the_script_puts_in_the_street_is_part_of_the_set():
+    # A brazier, a barricade, a barrel that is about to go off: the set is in the picture even
+    # where the camera does not reach it. Only what merely stands there is left to the camera.
+    from screenplay import Director, Place, Shot
+
+    director = Director.__new__(Director)
+    scene = Place("ming_city_wall_rain")
+    scene.car = {"owner": "lead", "asset": "wasteland_suv_side", "x": 100}
+    scene.things = {"bar": {"asset": "ming_gate_bar", "x": 300, "state": "default"}}
+    director.place = scene
+    shot = Shot("calm", "tense", scene)
+    shot.camera = ("fixed", 400)          # the frame reaches from 400 to 720
+    director._dress(shot)
+    listed = {prop["id"] for prop in shot.props}
+    assert "bar" in listed, "the set is in the picture even where the camera does not reach it"
+    assert "car" not in listed, "a car the camera never reaches is not in the picture"
