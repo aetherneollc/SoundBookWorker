@@ -133,6 +133,14 @@ def _key_green_car(raw_path: Path, *, allow_olive: bool, flip_right: bool = Fals
     bg_mask = np.isin(lbl, list(border_lbls))
     fg = ~bg_mask
 
+    # The flood fill keeps whatever the backdrop shows through the car's own windows, and
+    # the generator paints the 2x2 board on one flat green: the gutters between the four
+    # quadrants come out as unbroken stripes of that exact green, and they read as painted
+    # bodywork because they sit inside the car's silhouette. A pixel that is *exactly* the
+    # backdrop colour is never bodywork, so it goes with the backdrop.
+    exact_bg = np.all(np.abs(f - bg_rgb[None, None, :]) < 0.5, axis=-1)
+    fg &= ~exact_bg
+
     # Strip thin ground shadow line / enclosed underbody ground patch under tires if present.
     row_cov = fg.mean(axis=1)
     ys_all = np.nonzero(row_cov > 0.02)[0]
