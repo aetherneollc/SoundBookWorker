@@ -119,6 +119,49 @@ def test_compile_story_with_causal_combat_and_credits(tmp_path):
     )
 
 
+def test_two_people_who_pass_each_other_are_not_a_mistake():
+    # Two people walking past each other change sides in the picture. The checker reads a change
+    # of sides as a mistake, so the shot has to say that the change is the story.
+    from story_grammar import _pairs_who_swap_sides
+
+    actors = [
+        {"id": "hero", "tracks": [{"start_frame": 0, "end_frame": 96, "action": "walk",
+                                   "dir": "side", "facing": 1, "from": [120, 266], "to": [300, 266]}]},
+        {"id": "raider", "tracks": [{"start_frame": 0, "end_frame": 96, "action": "walk",
+                                    "dir": "side", "facing": -1, "from": [300, 266], "to": [120, 266]}]},
+    ]
+    assert _pairs_who_swap_sides(actors, 0, 96) == [["hero", "raider"]]
+
+    still = [
+        {"id": "hero", "tracks": [{"start_frame": 0, "end_frame": 96, "action": "idle",
+                                   "dir": "side", "facing": 1, "from": [120, 266], "to": [120, 266]}]},
+        {"id": "raider", "tracks": [{"start_frame": 0, "end_frame": 96, "action": "idle",
+                                    "dir": "side", "facing": -1, "from": [300, 266], "to": [300, 266]}]},
+    ]
+    assert _pairs_who_swap_sides(still, 0, 96) == [], "two people who stay where they are did not cross"
+
+
+def test_a_pair_that_passes_each_other_is_not_a_mistake_in_the_checker():
+    from spatial_solver import collect_spacing_issues
+
+    shot = {
+        "id": "beat_01_over_shoulder_back",
+        "start_frame": 0,
+        "end_frame": 96,
+        "actors": [
+            {"id": "hero", "tracks": [{"start_frame": 0, "end_frame": 96, "action": "walk",
+                                       "dir": "side", "facing": 1, "from": [120, 266], "to": [300, 266]}]},
+            {"id": "raider", "tracks": [{"start_frame": 0, "end_frame": 96, "action": "walk",
+                                        "dir": "side", "facing": -1, "from": [300, 266], "to": [120, 266]}]},
+        ],
+    }
+    without = collect_spacing_issues(shot)
+    assert any(item["code"] == "x_order_flip" for item in without), "without the note it reads as a mistake"
+    shot["crossings"] = [["hero", "raider"]]
+    with_note = collect_spacing_issues(shot)
+    assert not any(item["code"] == "x_order_flip" for item in with_note), "the note says the change is the story"
+
+
 def test_drive_fpv_contract_forbids_external_actors(tmp_path):
     spec = {
         "theme_id": "apocalypse",

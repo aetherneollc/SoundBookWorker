@@ -505,6 +505,7 @@ class Shot:
         self.lasting: list[dict] = []    # effects that stay to the end of the shot
         self.new_stains: list[dict] = [] # blood this shot leaves on the ground for the shots after it
         self.crossings: list[list[str]] = []     # pairs who pass each other on purpose
+        self.open_x: dict[str, int] = {}          # where everyone stood when the shot opened
         self.portrait_x: int | None = None       # where the upright frame looks, when not at the middle of the wide one
 
     def effect(self, at: int, kind: str, frames: int | None, **more) -> None:
@@ -613,6 +614,7 @@ class Director:
             timeline.gore = spot.get("gore")
             shot.actors[role_id] = timeline
             shot.poses[role_id] = spot["pose"]
+            shot.open_x[role_id] = int(spot["x"])
         return shot
 
     def _rest(self, role: Role, pose: str, holding: str | None) -> tuple[str, dict]:
@@ -634,6 +636,10 @@ class Director:
         else:
             shot.frames = max(shot.busy_until() + 4, self._need(shot.lines), 32)
         place = self.place
+        # Two people who end the shot on the other side of each other have passed each other: one
+        # walked round the other, or they closed and crossed. The picture checker reads a change of
+        # sides as a mistake, so the shot has to say that the change is the story.
+        self._note_crossings(shot)
         for role_id, timeline in shot.actors.items():
             action, extra = self._rest(timeline.role, shot.poses[role_id], timeline.holding)
             if timeline.gore:
@@ -654,6 +660,55 @@ class Director:
             self._dress(shot)
         self.shots.append(shot)
         return shot
+
+    def _note_crossings(self, shot: Shot) -> None:
+        """Which pair changed sides while the shot was on.
+
+        The picture checker reads a change of sides as a mistake, so a shot in which two people
+        pass each other has to say so. The order is read the way the checker reads it: at every
+        moment of the shot, whoever is further left.
+        """
+        roles = [role_id for role_id, timeline in shot.actors.items() if not timeline.gore]
+        for index, first in enumerate(roles):
+            for second in roles[index + 1:]:
+                if tuple(sorted((first, second))) in {tuple(sorted(p)) for p in shot.crossings}:
+                    continue
+                left = self._left_of(shot, first, second)
+                if left is None:
+                    continue
+                seen = {left}
+                for frame in range(0, max(1, shot.frames), 4):
+                    moment = self._left_of(shot, first, second, frame=frame)
+                    if moment is None:
+                        continue
+                    seen.add(moment)
+                if len(seen) > 1:
+                    shot.crossings.append([first, second])
+
+    @staticmethod
+    def _left_of(shot: Shot, first: str, second: str, frame: int | None = None) -> str | None:
+        """Whoever is further left at this moment of the shot."""
+        def at(role_id: str) -> float | None:
+            timeline = shot.actors.get(role_id)
+            if timeline is None:
+                return None
+            if frame is None:
+                return float(timeline.x)
+            for track in timeline.tracks:
+                start = int(track.get("start_frame", 0))
+                end = int(track.get("end_frame", start))
+                if start <= frame <= end:
+                    origin = track.get("from") or [0, 0]
+                    target = track.get("to") or origin
+                    span = max(1, end - start)
+                    ratio = min(1.0, max(0.0, (frame - start) / span))
+                    return float(origin[0]) + (float(target[0]) - float(origin[0])) * ratio
+            return None
+        a = at(first)
+        b = at(second)
+        if a is None or b is None or a == b:
+            return None
+        return first if a < b else second
 
     def _hold_blows(self, shot: Shot) -> None:
         """Every hit-stop of the shot becomes frames that are really held: each figure stays as it
