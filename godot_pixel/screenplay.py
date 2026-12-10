@@ -559,6 +559,7 @@ class Director:
         self.target_seconds = float(play.get("target_seconds") or 0)
         self._shot_frames = 0
         self._scene_shots: list[int] = []      # how many shots each scene really has
+        self._shot_floors: list[int] = []      # how many frames each shot is given
 
     def _frames_of(self, sequence: dict, index: int = 0) -> int:
         """How many frames a shot of this scene is given, so that the scene lasts its share.
@@ -661,6 +662,11 @@ class Director:
         """Fix the shot's length, fill everyone's time to its end and remember where they are."""
         if self._shot_frames:
             shot.least = max(shot.least, self._shot_frames)
+        if self._shot_floors:
+            # The share this shot carries of the scene it belongs to.
+            index = len(self.shots)
+            if index < len(self._shot_floors):
+                shot.least = max(shot.least, self._shot_floors[index])
         shot.lines = list(lines or [])
         self._hold_blows(shot)
         if shot.cut:
@@ -2585,12 +2591,36 @@ class Director:
         if self._budgeted():
             self._stage_pass()
             counted = list(self._scene_shots)
+            natural = [shot.frames for shot in self.shots]
             self.shots = []
             self.vistas = 0
             self._scene_shots = counted
+            self._shot_floors = self._spread(natural)
             self._stage_pass()
             return
         self._stage_pass()
+
+    def _spread(self, natural: list[int]) -> list[int]:
+        """How many frames each shot is given, so that the film comes out the length it was
+        planned for.
+
+        A shot that has more to say keeps more of the film: the share is divided in the
+        proportion of what the shots had to say in the first place, so no shot is left standing
+        still while another talks.
+        """
+        if not natural:
+            return []
+        wanted = sum(self._scene_seconds())
+        total = sum(natural)
+        floors = []
+        for frames in natural:
+            share = round(wanted * frames / total) if total else 0
+            floors.append(max(1, min(MAX_SHOT_SECONDS * FPS, share)))
+        return floors
+
+    def _scene_seconds(self) -> list[float]:
+        """How many seconds each scene of the film is meant to be."""
+        return [float(sequence.get("scene_seconds") or 0) for sequence in self.play["sequences"]]
 
     def _budgeted(self) -> bool:
         """Whether the film has a length to be divided out."""
