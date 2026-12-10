@@ -721,6 +721,23 @@ class V2CompilerTests(unittest.TestCase):
         self.assertEqual(shot["camera"]["landscape"]["zoom"], 1)
         self.assertEqual(shot["camera"]["portrait"]["zoom"], 1)
 
+    def test_a_prop_may_name_the_shots_it_is_in(self):
+        # A car left at the end of a street is in every one of that street's shots otherwise,
+        # and a wasteland with a car in every single shot is a wasteland with too many cars.
+        from renderer.pixel_stage_v2 import _visible_props
+
+        world = {
+            "moto": {"state": "default", "scene_id": "apoc_ruined_street", "at": [300, 298],
+                     "only_shots": {7, 9}},
+            "suv": {"state": "default", "scene_id": "apoc_ruined_street", "at": [210, 298]},
+        }
+        street = "apoc_ruined_street"
+        named = {item["id"] for item in _visible_props(world, street, set(), 7)}
+        assert "moto" in named, "the shot that names the bike has it"
+        elsewhere = {item["id"] for item in _visible_props(world, street, set(), 8)}
+        assert "moto" not in elsewhere, "a shot that does not name it does not have it"
+        assert "suv" in elsewhere, "a prop that names no shots is in the scene as it always was"
+
     def test_spatial_solver_live_import_when_the_module_exists(self):
         solver = Path(__file__).resolve().parents[1] / "godot_pixel" / "spatial_solver.py"
         if not solver.is_file():

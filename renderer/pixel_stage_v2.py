@@ -638,9 +638,15 @@ def _default_scene_state(scene):
     return state
 
 
-def _visible_props(world, scene_id, present):
+def _visible_props(world, scene_id, present, shot_no=None):
     visible = []
     for prop_id, item in world.items():
+        # A prop that names the shots it belongs in is only in those shots. A car left at the
+        # side of the street is in every shot of that street otherwise, and a wasteland with
+        # a car in every single shot is a wasteland with too many cars.
+        only = item.get("only_shots")
+        if only and shot_no is not None and int(shot_no) not in only:
+            continue
         entry = {"id": prop_id, "state": item.get("state") or "default"}
         holder = item.get("holder")
         if holder and holder in present:
@@ -929,6 +935,12 @@ def _init_props(doc, library, dest, scenes, shots=None):
             "at": None,
             "scene_id": item.get("scene_id"),
         }
+        # A prop may name the shots it belongs in. A car left at the side of the street is in
+        # every shot of that street otherwise, and a wasteland with a car in every single shot
+        # is a wasteland with too many cars.
+        only = item.get("only_shots")
+        if only:
+            entry["only_shots"] = {int(number) for number in only}
         if states is not None and entry["state"] not in states:
             shot_no = _first_shot_for_prop(shots, slot_id, prop_id, item.get("holder"), item.get("scene_id"))
             raise ValueError(f"{_shot_tag(shot_no)}：道具 prop:{prop_id}（槽位 {slot_id}）没有状态 {entry['state']}")
@@ -1691,7 +1703,7 @@ def compile_stage_v2(doc, media_root, library_dir=None, stage_path=None):
             present = {actor["id"] for actor in raw_actors}
             shot_props = list(combat_props)
             seen_props = {item.get("id") for item in shot_props}
-            for item in _visible_props(world, scene_id, present):
+            for item in _visible_props(world, scene_id, present, shot_no):
                 if item.get("id") not in seen_props:
                     shot_props.append(item)
             props_at = {}
@@ -1757,7 +1769,7 @@ def compile_stage_v2(doc, media_root, library_dir=None, stage_path=None):
             last_pos[actor["id"]] = list(final)
 
         present = {actor["id"] for actor in raw_actors}
-        shot_props = _visible_props(world, scene_id, present)
+        shot_props = _visible_props(world, scene_id, present, shot_no)
         props_at = {}
         for item in shot_props:
             if "at" in item:
