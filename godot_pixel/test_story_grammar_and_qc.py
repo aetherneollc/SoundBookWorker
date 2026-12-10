@@ -122,7 +122,7 @@ def test_compile_story_with_causal_combat_and_credits(tmp_path):
 def test_two_people_who_pass_each_other_are_not_a_mistake():
     # Two people walking past each other change sides in the picture. The checker reads a change
     # of sides as a mistake, so the shot has to say that the change is the story.
-    from story_grammar import _pairs_who_swap_sides
+    from spatial_solver import pairs_who_swap_sides
 
     actors = [
         {"id": "hero", "tracks": [{"start_frame": 0, "end_frame": 96, "action": "walk",
@@ -130,7 +130,8 @@ def test_two_people_who_pass_each_other_are_not_a_mistake():
         {"id": "raider", "tracks": [{"start_frame": 0, "end_frame": 96, "action": "walk",
                                     "dir": "side", "facing": -1, "from": [300, 266], "to": [120, 266]}]},
     ]
-    assert _pairs_who_swap_sides(actors, 0, 96) == [["hero", "raider"]]
+    shot = {"start_frame": 0, "end_frame": 96, "actors": actors}
+    assert pairs_who_swap_sides(actors, shot) == [["hero", "raider"]]
 
     still = [
         {"id": "hero", "tracks": [{"start_frame": 0, "end_frame": 96, "action": "idle",
@@ -138,7 +139,8 @@ def test_two_people_who_pass_each_other_are_not_a_mistake():
         {"id": "raider", "tracks": [{"start_frame": 0, "end_frame": 96, "action": "idle",
                                     "dir": "side", "facing": -1, "from": [300, 266], "to": [300, 266]}]},
     ]
-    assert _pairs_who_swap_sides(still, 0, 96) == [], "two people who stay where they are did not cross"
+    still_shot = {"start_frame": 0, "end_frame": 96, "actors": still}
+    assert pairs_who_swap_sides(still, still_shot) == [], "two people who stay where they are did not cross"
 
 
 def test_a_pair_that_passes_each_other_is_not_a_mistake_in_the_checker():
@@ -717,3 +719,37 @@ def test_era_gate_blocks_production_only(tmp_path, monkeypatch):
     }
     with pytest.raises(ValueError, match="Era asset"):
         compile_story(spec, tmp_path, mode="production")
+
+
+def test_a_car_out_of_frame_is_not_in_the_picture():
+    # A car left at the side of the street is in every one of that street's shots otherwise, and
+    # a wasteland with a car in every single shot is a wasteland with too many cars. The camera
+    # decides what is in the picture: what the frame does not reach is not there.
+    from screenplay import Director, Place, Shot
+
+    director = Director.__new__(Director)
+    scene = Place("apoc_ruined_street")
+    scene.car = {"owner": "lead", "asset": "wasteland_suv_side", "x": 100}
+    director.place = scene
+    shot = Shot("calm", "tense", scene)
+    shot.camera = ("fixed", 400)          # the frame reaches from 400 to 720
+    assert not director._in_frame(shot, 100), "a car the camera never reaches is not in the picture"
+    shot.camera = ("fixed", 60)           # the frame reaches from 60 to 380
+    assert director._in_frame(shot, 100), "a car the camera reaches is in the picture"
+
+
+def test_two_people_who_change_sides_are_found_in_the_final_tracks():
+    # The detector asks the checker the same question, on the same tracks, with the same rules.
+    from spatial_solver import collect_spacing_issues, pairs_who_swap_sides
+
+    actors = [
+        {"id": "lead", "tracks": [{"start_frame": 0, "end_frame": 96, "action": "walk",
+                                   "dir": "side", "facing": 1, "from": [120, 266], "to": [300, 266]}]},
+        {"id": "role2", "tracks": [{"start_frame": 0, "end_frame": 96, "action": "walk",
+                                    "dir": "side", "facing": -1, "from": [300, 266], "to": [120, 266]}]},
+    ]
+    shot = {"id": "beat_05", "start_frame": 0, "end_frame": 96, "actors": actors}
+    assert pairs_who_swap_sides(actors, shot) == [["lead", "role2"]]
+    assert any(item["code"] == "x_order_flip" for item in collect_spacing_issues(shot))
+    shot["crossings"] = pairs_who_swap_sides(actors, shot)
+    assert not any(item["code"] == "x_order_flip" for item in collect_spacing_issues(shot))

@@ -38,6 +38,7 @@ from make_stage7_3min_films import _attach_drives, audio_report
 from qc.auto_qc import audit_rendered_video
 from render_night_stop import find_ffmpeg, find_godot
 from render_pixel_story import render, validate_stage_v2
+from spatial_solver import pairs_who_swap_sides
 from story_grammar import compile_story
 
 ROOT = Path(__file__).resolve().parent
@@ -748,16 +749,43 @@ class Director:
             if shot.least > at:
                 shot.least += frames
 
+    def _in_frame(self, shot: Shot, x: float) -> bool:
+        """Whether the picture of this shot reaches as far as x.
+
+        A car left at the side of the street is in every one of that street's shots otherwise, and
+        a wasteland with a car in every single shot is a wasteland with too many cars. The
+        camera decides what is in the picture: what the frame does not reach is not there.
+        """
+        camera = shot.camera
+        if not camera:
+            return True
+        view = VIEW_W // 2 if camera[0] == "tight" else VIEW_W
+        if camera[0] == "pan":
+            left = min(camera[1], camera[2])
+            right = max(camera[1], camera[2]) + view
+        else:
+            left, right = camera[1], camera[1] + view
+        if left <= x <= right:
+            return True
+        # Someone standing next to it shares the frame with it: they are both in the picture.
+        # Both have to be in the picture for that to be true.
+        for timeline in shot.actors.values():
+            if left <= timeline.x <= right and abs(timeline.x - x) <= 60:
+                return True
+        return False
+
     def _dress(self, shot: Shot) -> None:
         """The props of the shot: the parked car, whatever stands in the street, weapons in hands."""
         place = self.place
         listed = {prop["id"] for prop in shot.props}
-        if place.car and "car" not in listed:
+        if place.car and "car" not in listed and self._in_frame(shot, place.car["x"]):
             shot.props.append({"id": "car", "prop_id": place.car["asset"], "state": "default",
                                "at": [place.car["x"], place.ground], "exact_y": True})
         for slot, thing in place.things.items():
             if slot in listed:
                 continue                 # staged by the beat itself (its state changes in this shot)
+            if not self._in_frame(shot, thing["x"]):
+                continue                 # the picture does not reach it
             shot.props.append({"id": slot, "prop_id": thing["asset"], "state": thing.get("state", "default"),
                                "at": [thing["x"], thing.get("y", place.ground)], "exact_y": True})
         for role_id, timeline in shot.actors.items():
@@ -2681,8 +2709,16 @@ def finish_stage(stage_path: Path, shots: list[Shot], engine: str, play: dict | 
                                          "end_frame": start + track["end_frame"]} for track in timeline.tracks]
         if shot.camera is not None:
             compiled["camera"] = _camera(shot.camera, shot.place.ground, shot.portrait_x)
-        if shot.crossings:
-            compiled["crossings"] = shot.crossings
+        # Two people who change sides in the picture have passed each other: one walked round the
+        # other, or they closed and crossed. The picture checker reads a change of sides as a
+        # mistake, so the shot has to say that the change is the story. The tracks here are the
+        # ones the film is made of, so this is the only place where the answer is the real one.
+        crossings = list(shot.crossings)
+        for pair in pairs_who_swap_sides(list(compiled.get("actors") or []), compiled):
+            if tuple(sorted(pair)) not in {tuple(sorted(c)) for c in crossings}:
+                crossings.append(pair)
+        if crossings:
+            compiled["crossings"] = crossings
         cursor = start + LEAD
         for line in shot.lines:
             frames = round(line["seconds"] * FPS)

@@ -16,7 +16,6 @@ from spatial_solver import (
     build_vehicle_exit_tracks,
     clamp_tracks_against_obstacles,
     insert_action_transitions,
-    pose_at_frame,
 )
 from world_state import WorldState, validate_transition
 
@@ -567,35 +566,6 @@ def _smooth_tracks(tracks: list[dict], char_meta: dict, enabled: bool) -> list[d
     return insert_action_transitions(tracks, set(actions))
 
 
-def _pairs_who_swap_sides(actors_out: list[dict], start_f: int, end_f: int) -> list[list[str]]:
-    """Which two people changed sides while the shot was on.
-
-    The picture checker reads a change of sides as a mistake, so a shot in which two people pass
-    each other has to say so. The order is read the way the checker reads it: at every moment of
-    the shot, whoever is further left.
-    """
-    pairs: list[list[str]] = []
-    roles = [actor for actor in actors_out if actor.get("tracks")]
-    for index, first in enumerate(roles):
-        for second in roles[index + 1:]:
-            left = None
-            swapped = False
-            for frame in range(start_f, end_f + 1, 4):
-                one = pose_at_frame(first["tracks"], frame)
-                two = pose_at_frame(second["tracks"], frame)
-                if one is None or two is None or one[0] == two[0]:
-                    continue
-                moment = first["id"] if one[0] < two[0] else second["id"]
-                if left is None:
-                    left = moment
-                elif moment != left:
-                    swapped = True
-                    break
-            if swapped:
-                pairs.append([first["id"], second["id"]])
-    return pairs
-
-
 def _stage_events(events: list[dict], start_f: int, end_f: int) -> list[dict]:
     legal = []
     for event in events:
@@ -969,14 +939,10 @@ def compile_story(story_spec: dict, target_dir: Path, mode: str | None = None) -
         }
         if beat.get("narrative_role") in NARRATIVE_ROLES:
             shot_doc["narrative_role"] = beat["narrative_role"]
-        crossings = [list(pair) for pair in (beat.get("crossings") or [])]
-        for pair in _pairs_who_swap_sides(actors_out, start_f, end_f):
-            if tuple(sorted(pair)) not in {tuple(sorted(c)) for c in crossings}:
-                crossings.append(pair)
-        if crossings:
+        if beat.get("crossings"):
             # The pair who pass each other on purpose: they may swap sides, and the checker
             # has to know that the swap is the story and not a mistake.
-            shot_doc["crossings"] = crossings
+            shot_doc["crossings"] = [list(pair) for pair in beat["crossings"]]
         plate = beat.get("closeup_plate")
         if plate:
             shot_doc["closeup_plate"] = str(plate)

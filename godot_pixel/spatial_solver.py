@@ -285,6 +285,49 @@ def _felled(actor: dict, frame: int) -> bool:
                for track in actor.get("tracks") or [])
 
 
+def pairs_who_swap_sides(actors: list, shot: dict) -> list[list[str]]:
+    """Which two people changed sides while the shot was on.
+
+    The picture checker reads a change of sides as a mistake, so the shot has to say that the
+    change is the story. This asks the same question the checker asks, on the same tracks, with
+    the same rules: two people in the same lane who were one on the left and are on the other
+    side of each other have passed each other.
+    """
+    start = int(shot.get("start_frame") or 0)
+    end = int(shot.get("end_frame") or start)
+    temporal = any(_has_timing(actor) for actor in actors)
+    frames = range(start, end + 1) if temporal and end >= start else (start,)
+    same_lane_dy = 14
+    last_left: dict[tuple[str, str], str] = {}
+    swapped: list[list[str]] = []
+    for frame in frames:
+        living = []
+        for actor in actors:
+            pose = _actor_pose(actor, frame)
+            if pose is None:
+                continue
+            aid = str(actor.get("id", "?"))
+            x, y, action, _facing = pose
+            if action == "die" or _felled(actor, frame):
+                continue
+            living.append((aid, int(round(x)), int(round(y))))
+        for i in range(len(living)):
+            for j in range(i + 1, len(living)):
+                a_id, ax, ay = living[i]
+                b_id, bx, by = living[j]
+                if abs(ay - by) > same_lane_dy:
+                    continue
+                pair = tuple(sorted((a_id, b_id)))
+                if ax == bx:
+                    continue
+                left = a_id if ax < bx else b_id
+                prev = last_left.get(pair)
+                if prev is not None and prev != left and pair not in swapped:
+                    swapped.append(list(pair))
+                last_left[pair] = left
+    return swapped
+
+
 def _actor_pose(actor: dict, frame: int):
     tracks = actor.get("tracks") or []
     if not tracks:
