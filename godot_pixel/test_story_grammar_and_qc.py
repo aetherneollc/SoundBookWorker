@@ -813,3 +813,31 @@ def test_a_film_without_a_length_is_left_alone():
     director.stage()
     assert director._budgeted() is False
     assert director._frames_of(play["sequences"][0]) == 0
+
+
+def test_a_shot_is_not_left_standing_still_after_it_has_spoken():
+    # The share of the film was divided evenly between the shots of a scene, so a shot with two
+    # words to say stood still for three seconds after it had said them. The share is now
+    # divided in the proportion of what the shots had to say.
+    import json as _json
+
+    from screenplay import Director
+
+    play = _json.loads((ROOT / "screenplays" / "apocalypse_ch1.json").read_text(encoding="utf-8"))
+    budgeted = _json.loads(_json.dumps(play))
+    budgeted["target_seconds"] = 600
+    for sequence in budgeted["sequences"]:
+        sequence["scene_seconds"] = 600 / len(budgeted["sequences"])
+
+    director = Director(budgeted)
+    director._stage_pass()
+    natural = [shot.frames for shot in director.shots]
+    director.shots = []
+    director.vistas = 0
+    director._shot_floors = director._spread(natural)
+    director._stage_pass()
+    spoken = [shot for shot in director.shots if shot.lines]
+
+    for shot, frames in zip(director.shots, natural):
+        idle = (shot.frames - frames) / 24
+        assert idle <= 1.5, f"a shot stands still for {idle:.1f}s after it has spoken"
