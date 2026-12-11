@@ -19,7 +19,18 @@ import make_character  # noqa: E402
 import pixel_cast  # noqa: E402
 import screenplay  # noqa: E402
 
-PLAY = json.loads((ROOT / "godot_pixel" / "screenplays" / "apocalypse_ch1.json").read_text(encoding="utf-8"))
+PLAY = {
+    "theme": "apocalypse",
+    "sequences": [{"type": "scene", "place": "apoc_ruined_street", "beats": [
+        {"do": "say", "who": "hero", "line": "The gate is open."},
+        {"do": "search", "who": "hero"},
+        {"do": "walk", "who": "hero", "pace": "run"},
+        {"do": "cover", "who": "hero"},
+        {"do": "say", "who": "raider", "line": "Stay behind the door."},
+        {"do": "walk", "who": "raider", "pace": "run"},
+        {"do": "kneel", "who": "raider"},
+    ]}],
+}
 
 
 @pytest.fixture()
@@ -49,7 +60,12 @@ def workshop(tmp_path, monkeypatch):
 
 
 def _manifest(cast: dict) -> dict:
-    return {"renderer": "godot_pixel", "pixel_stage_version": 3, "screenplay": {**PLAY, "cast": cast}}
+    sequences = [
+        {**sequence, "beats": [beat for beat in sequence["beats"] if beat["who"] in cast]}
+        for sequence in PLAY["sequences"]
+    ]
+    return {"renderer": "godot_pixel", "pixel_stage_version": 3,
+            "screenplay": {**PLAY, "cast": cast, "sequences": sequences}}
 
 
 def test_the_story_says_which_actions_a_new_character_needs():

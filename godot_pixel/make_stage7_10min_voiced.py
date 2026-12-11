@@ -5,15 +5,16 @@ The panel writes the story as a manifest of shots (export_stage7_10min_manifest.
 script takes that manifest and turns it into a film a person can watch and hear:
 
     manifest -> stage (120 shots, 14400 frames, 600 s)
-             -> one spoken line per caption, in Chinese (Edge neural voices)
+             -> one spoken line per caption, in Chinese
              -> a score that ducks under every line
              -> a finished MP4 with the captions burned in
 
-The voice is Edge's neural TTS: it needs the network, but no model weights and no money.
+Choose Edge for network synthesis or MOSS for an installed local model.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
@@ -25,7 +26,7 @@ from pathlib import Path
 GODOT_PIXEL = Path(__file__).resolve().parent
 WORKER = GODOT_PIXEL.parent
 CF = WORKER.parent / "SoundBookCF"
-OUT = GODOT_PIXEL / "output" / "screenplays" / "apocalypse_10min"
+OUT = GODOT_PIXEL / "output" / "screenplays" / "apocalypse_10min_repair"
 EXPORT = CF / "scripts" / "export_stage7_10min_manifest.mjs"
 FPS = 24
 
@@ -69,10 +70,6 @@ def compile_stage(manifest_path: Path, stage_path: Path) -> dict:
     doc = json.loads(manifest_path.read_text(encoding="utf-8"))
     started = time.perf_counter()
     stage = build_pixel_stage(doc, manifest_path.resolve().parent, None, stage_path)
-    for shot in stage.get("shots") or []:
-        drive = shot.get("drive_fpv")
-        if isinstance(drive, dict) and drive.get("mode") == "car_fpv":
-            drive["head_turn_demo"] = True
 
     captions = []
     lines = []
@@ -103,7 +100,7 @@ def compile_stage(manifest_path: Path, stage_path: Path) -> dict:
     return stage
 
 
-def speak_lines(lines: list[dict], voice_dir: Path) -> list[dict]:
+def speak_lines(lines: list[dict], voice_dir: Path, engine: str = "edge") -> list[dict]:
     """Give every line a voice, in parallel: the TTS is a network call, and a hundred and
     twenty of them one after another would take longer than the film itself.
 
@@ -111,13 +108,37 @@ def speak_lines(lines: list[dict], voice_dir: Path) -> list[dict]:
     through a manifest of them: a manifest is one file, and a hundred and twenty threads
     writing to it would tear it apart.
     """
+    voice_dir.mkdir(parents=True, exist_ok=True)
+    started = time.perf_counter()
+    if engine == "moss":
+        from voice_lines import speak
+
+        results = [dict(line) for line in lines]
+        if speak(results, language="zh", engine=engine) != engine:
+            raise RuntimeError("MOSS-TTS-Nano is required for --voice moss")
+        for line in results:
+            line["voice_used"] = line["voice"]
+    else:
+        results = _speak_edge(lines, started)
+    results.sort(key=lambda item: item["index"])
+    from voice_lines import wav_seconds
+
+    for number, item in enumerate(results):
+        target = voice_dir / f"line_{number:03d}.wav"
+        shutil.copyfile(item["file"], target)
+        item["file"] = target
+        # Measure the WAV used in the mix, after any synthesizer trimming.
+        item["seconds"] = wav_seconds(target)
+    return results
+
+
+def _speak_edge(lines: list[dict], started: float) -> list[dict]:
     if str(WORKER) not in sys.path:
         sys.path.insert(0, str(WORKER))
     from concurrent.futures import ThreadPoolExecutor
 
     from renderer.synthesize import edge_rate, edge_voice_names, render_edge_line, resolve_edge_voice
 
-    voice_dir.mkdir(parents=True, exist_ok=True)
     cache_dir = GODOT_PIXEL / ".cache" / "voice"
     cache_dir.mkdir(parents=True, exist_ok=True)
     language, rate = "zh", edge_rate("zh")
@@ -136,7 +157,6 @@ def speak_lines(lines: list[dict], voice_dir: Path) -> list[dict]:
             seconds = wav_seconds(Path(output))
         return {**item, "file": Path(output), "seconds": seconds, "voice_used": used}
 
-    started = time.perf_counter()
     results: list[dict] = []
     with ThreadPoolExecutor(max_workers=6) as pool:
         for result in pool.map(one, lines):
@@ -144,15 +164,6 @@ def speak_lines(lines: list[dict], voice_dir: Path) -> list[dict]:
             done = len(results)
             if done % 20 == 0 or done == len(lines):
                 print(f"[voice] {done}/{len(lines)} lines, {time.perf_counter() - started:.1f}s", flush=True)
-    results.sort(key=lambda item: item["index"])
-    from voice_lines import wav_seconds
-    for number, item in enumerate(results):
-        target = voice_dir / f"line_{number:03d}.wav"
-        shutil.copyfile(item["file"], target)
-        item["file"] = target
-        # The wav is the file that will be played, and the converter trims the silence the
-        # network sent, so its own length is the length that has to be written down.
-        item["seconds"] = wav_seconds(target)
     return results
 
 
@@ -224,7 +235,7 @@ def build_audio(stage: dict, manifest: dict, lines: list[dict], voice_dir: Path,
     return {"tracks": len(tracks), "score": written}
 
 
-def render(stage_path: Path, output: Path, cache: Path, qc: Path) -> tuple[float, dict]:
+def render(stage_path: Path, output: Path, cache: Path, qc: Path, render_mode: str) -> tuple[float, dict]:
     cmd = [
         sys.executable,
         str(GODOT_PIXEL / "render_pixel_story.py"),
@@ -232,6 +243,7 @@ def render(stage_path: Path, output: Path, cache: Path, qc: Path) -> tuple[float
         str(output),
         "--aspect", "landscape",
         "--mode", "production",
+        "--render-mode", render_mode,
         "--shot-cache", str(cache),
         "--qc", str(qc),
     ]
@@ -259,25 +271,36 @@ def contact_sheet(video: Path, target: Path, total_frames: int) -> None:
 
 
 def main() -> None:
-    OUT.mkdir(parents=True, exist_ok=True)
-    manifest_path = OUT / "cf_manifest.json"
-    stage_path = OUT / "stage.json"
-    voice_dir = OUT / "voice"
-    cache = OUT / "shot_cache"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=OUT)
+    parser.add_argument("--render-mode", choices=("native_720p", "realism", "pixel"), default="native_720p")
+    parser.add_argument("--voice", choices=("edge", "moss"), default="edge")
+    parser.add_argument("--compile-only", action="store_true", help="Validate and prepare the stage without TTS or rendering.")
+    args = parser.parse_args()
+
+    out = args.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    manifest_path = out / "cf_manifest.json"
+    stage_path = out / "stage.json"
+    voice_dir = out / "voice"
+    cache = out / "shot_cache"
 
     manifest = export_manifest(manifest_path)
     stage = compile_stage(manifest_path, stage_path)
     total = int(stage["total_frames"])
     if total != 14400:
         raise SystemExit(f"total_frames {total} != 14400")
+    if args.compile_only:
+        return
 
     lines = compile_lines(manifest, stage)
-    voiced = speak_lines(lines, voice_dir)
+    voiced = speak_lines(lines, voice_dir, args.voice)
     audio = build_audio(stage, manifest, voiced, voice_dir, stage_path.parent)
     stage_path.write_text(json.dumps(stage, ensure_ascii=False), encoding="utf-8")
 
-    wall, report = render(stage_path, OUT / "apocalypse_10min.mp4", cache, OUT / "render_qc.json")
-    contact_sheet(OUT / "apocalypse_10min.mp4", OUT / "contact_16.png", total)
+    video = out / "apocalypse_10min.mp4"
+    wall, report = render(stage_path, video, cache, out / "render_qc.json", args.render_mode)
+    contact_sheet(video, out / "contact_16.png", total)
     print(json.dumps({
         "shots": len(stage["shots"]),
         "frames": total,

@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "prop_id": "ming_ferry_departing",
+  "title": "南明木帆船",
+  "role": "prop",
+  "era": "ming_1644",
+  "world": "ming",
+  "style_tier": "production_v2",
+  "allowed_roles": [
+    "prop"
+  ],
+  "deprecated": false,
+  "tags": [
+    "ming",
+    "ferry",
+    "river",
+    "departing"
+  ],
+  "cell": [
+    170,
+    158
+  ],
+  "foot": [
+    85,
+    157
+  ],
+  "shadow_w": 0,
+  "holdable": false,
+  "stands": "ground",
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "far": {
+      "row": 1,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "departing": {
+      "row": 2,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

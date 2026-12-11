@@ -20,7 +20,7 @@
     "base": {
       "idle": {"clip": "look.mp4", "static": true, "frames": [0, 10], "fps": 6, "loop": true},
       "look_around": {"clip": "look.mp4", "static": true, "every": 2},
-      "walk": {"clip": "stride.mp4", "cycle": [6, 14], "fps": 24},
+      "walk": {"clip": "stride.mp4", "cycle": [6, 14], "fps": 19},
       "run": {"clip": "run.mp4", "cycle": [4, 10], "fps": 24},
       "talk": {"clip": "talk.mp4", "static": true, "pick": "burst", "max_s": 2.4, "loop": true},
       "pickup_low": {"clip": "pickup.mp4", "static": true, "frames": [8, 44]},

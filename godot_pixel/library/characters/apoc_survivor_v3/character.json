@@ -26,6 +26,9 @@
  "height_px": 75,
  "body_height_px": 75,
  "style_tier": "traced_v1",
+ "carry_actions": {
+  "wasteland_filter_case": ["idle", "walk", "run", "talk", "use", "look_around", "pickup_low"]
+ },
  "actions": {
   "idle": {
    "frames": 10,
@@ -1339,7 +1342,7 @@
   },
   "walk": {
    "frames": 19,
-   "fps": 24.0,
+   "fps": 19.0,
    "loop": true,
    "directions": {
     "front": {

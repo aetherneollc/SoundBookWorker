@@ -869,6 +869,8 @@ func _art_root() -> String:
 
 
 func _realism_pass_dir() -> String:
+	if stage.get("asset_profile") in ["wasteland_v7", "ming_adult_cast"]:
+		return ""
 	# Compiled stages keep library/ beside the stage, not beside the project.
 	var cursor := library.replace("\\", "/")
 	for _step in 8:
@@ -891,6 +893,8 @@ func _chase_dir(shot: Dictionary) -> String:
 	if raw != "":
 		var resolved := _resolve_dir(raw)
 		return resolved if resolved != "" else raw.replace("\\", "/")
+	if stage.get("asset_profile") == "wasteland_v7":
+		return library.path_join("vehicles/chase")
 	var pass_dir := _realism_pass_dir()
 	if pass_dir != "":
 		return pass_dir.path_join("phase2/chase")

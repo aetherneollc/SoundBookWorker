@@ -1066,8 +1066,19 @@ def compile_story(story_spec: dict, target_dir: Path, mode: str | None = None) -
                 "drive_fpv": fpv_desc,
             }, indent=2) + "\n", encoding="utf-8")
 
-    if (LIBRARY / "vehicles").is_dir():
-        shutil.copytree(LIBRARY / "vehicles", lib_dir / "vehicles")
+    vehicles_dir = LIBRARY / "vehicles"
+    if vehicles_dir.is_dir():
+        if story_spec.get("asset_profile") == "wasteland_v7":
+            vehicle_ids = {cfg["vehicle_id"] for cfg in synth_fpv_scenes.values()}
+            for vehicle_id in {"iso_units", *vehicle_ids}:
+                if (vehicles_dir / vehicle_id).is_dir():
+                    shutil.copytree(vehicles_dir / vehicle_id, lib_dir / "vehicles" / vehicle_id)
+            if vehicle_ids:
+                rear = Path("chase/wasteland_suv_rear.png")
+                (lib_dir / "vehicles" / rear.parent).mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(vehicles_dir / rear, lib_dir / "vehicles" / rear)
+        else:
+            shutil.copytree(vehicles_dir, lib_dir / "vehicles")
 
     for member in story_spec.get("cast", {}).values():
         if isinstance(member, dict) and member.get("char_id"):
@@ -1098,6 +1109,9 @@ def compile_story(story_spec: dict, target_dir: Path, mode: str | None = None) -
         "captions": captions,
         "audio_tracks": audio_tracks,
     }
+    if story_spec.get("asset_profile"):
+        stage["asset_profile"] = story_spec["asset_profile"]
+        stage["theme_id"] = story_spec["theme_id"]
     validate_stage_v2(stage, target_dir)
 
     stage_path = target_dir / "stage.json"

@@ -451,6 +451,7 @@ jobs:
           PIXEL_FAL_LEDGER: ${{ runner.temp }}/pixel_fal_ledger.json
           PIXEL_FAL_BUDGET_USD: '6'
           PIXEL_VIDEO_TIER: economy
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           python -m pip install -q httpx numpy pillow
           python renderer/pixel_cast.py manifest.json pixel_cast_report.json 2> >(tee pixel_error.log >&2)

@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "char_id": "ming_courier_r2",
+  "name": "传令兵阿禾",
+  "title": "传令兵阿禾",
+  "world": "ming",
+  "era": "ming_1644",
+  "style_tier": "traced_v1",
+  "tags": [
+    "成人",
+    "无武器",
+    "南明"
+  ],
+  "persona": {
+    "age": "adult",
+    "gender": "m"
+  },
+  "height_px": 75,
+  "body_height_px": 75,
+  "shadow_w": 15,
+  "cell": [
+    88,
+    88
+  ],
+  "foot": [
+    44,
+    82
+  ],
+  "actions": {
+    "idle": {
+      "frames": 1,
+      "fps": 1,
+      "loop": true,
+      "directions": {
+        "side": {
+          "row": 0
+        },
+        "front": {
+          "row": 0
+        },
+        "back": {
+          "row": 0
+        }
+      }
+    },
+    "talk": {
+      "frames": 1,
+      "fps": 1,
+      "loop": true,
+      "directions": {
+        "side": {
+          "row": 0
+        },
+        "front": {
+          "row": 0
+        },
+        "back": {
+          "row": 0
+        }
+      }
+    },
+    "walk": {
+      "frames": 8,
+      "fps": 10,
+      "loop": true,
+      "directions": {
+        "side": {
+          "row": 1
+        },
+        "front": {
+          "row": 1
+        },
+        "back": {
+          "row": 1
+        }
+      },
+      "stride_px": 3.2
+    }
+  }
+}

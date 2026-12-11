@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "prop_id": "wasteland_filter_case",
+  "title": "净水滤芯工具箱",
+  "world": "apocalypse",
+  "era": "post_apoc",
+  "role": "prop",
+  "holdable": true,
+  "cell": [
+    19,
+    12
+  ],
+  "foot": [
+    9,
+    10
+  ],
+  "shadow_w": 12,
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "origin": "pixel_art_extraction",
+  "provider": "existing_generated_scene_asset",
+  "source_asset": "godot_pixel/library/scenes/ming_river_dock/bg.png",
+  "source_record": "godot_pixel/library/scenes/ming_river_dock/source.json",
+  "source_author": "ai_pipeline",
+  "source_license": "generated",
+  "extraction": "manually traced pixel silhouette and low-opacity reflection",
+  "far_state": "nearest-neighbor 62% scale of the same extracted sprite",
+  "departing_state": "mirrored source so the bow faces the direction of motion",
+  "cost_usd": 0.0
+}

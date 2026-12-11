@@ -37,7 +37,7 @@ sys.path.insert(0, str(PIPELINE))
 sys.path.insert(0, str(ROOT))
 
 import gen_traced_character as tracer  # noqa: E402
-from providers import fal_client, fal_video  # noqa: E402
+from providers import fal_client, fal_video, gemini_client  # noqa: E402
 
 CASTING = PIPELINE / "casting"
 TRACED = PIPELINE / "traced"
@@ -62,7 +62,7 @@ DEFAULT_TIER = "economy"
 # stored character gets sheets traced the way sheets are traced today: going over it again
 # builds them anew from the clips it already has (3: the cell fits what the sprite holds, and
 # the sheet measures how far its blade reaches).
-CHECKS = 3
+CHECKS = 4
 # Clips a character has whatever the story (a body that can stand, walk, fight with what it
 # carries, be hit and fall), and the engine actions the others give: with "needs" in the casting
 # an optional clip is filmed only when the story uses one of its actions.
@@ -77,7 +77,8 @@ AVOID = ("camera movement, zoom, pan, background change, scenery, floor shadow, 
          "opponent, projectile, flying object, impact flash, sparks, motion streak, explosion, blood")
 
 LOOK = ("2D side-scrolling game character art, clean cel-shaded illustration with bold dark outlines and flat "
-        "colours, crisp shapes, no gradients, no blur. ")
+        "colours, crisp shapes, natural human anatomy and age-appropriate head and limb proportions, "
+        "no chibi stylization, no gradients, no blur. ")
 POSE = ("Full body from head to feet, exact side profile view facing right, standing upright and relaxed with "
         "{his} arms at {his} sides, centred, the whole figure about three quarters of the image height. "
         "Plain flat solid {backdrop} background, no floor, no shadow, no text, nothing else in the picture.")
@@ -369,6 +370,11 @@ def figure_problems(path: Path, standing: bool = True) -> list[str]:
         found.append("figure is cut off by the picture edge")
     if standing and (xs.max() - xs.min() + 1) > 0.7 * (ys.max() - ys.min() + 1):
         found.append("figure is not standing upright")
+    if standing:
+        body_height = int(ys.max() - ys.min() + 1)
+        head = xs[ys < ys.min() + max(1, round(body_height * 0.16))]
+        if int(head.max() - head.min() + 1) > 0.32 * body_height:
+            found.append("head silhouette is oversized for the full-body reference")
     return found
 
 
@@ -377,8 +383,24 @@ def reference_picture(casting: dict, folder: Path) -> tuple[Path, dict]:
     prompt = LOOK + casting["appearance"].strip() + " " + POSE.format(**words)
     out, seed = folder / "reference.png", int(casting.get("seed", 7000))
     if casting.get("keep_pictures") and out.is_file():
+        problems = figure_problems(out)
+        if problems:
+            raise SystemExit(f"cached reference for {casting['char_id']} failed quality checks: {'; '.join(problems)}")
         return out, {"kept": out.name}
     problems: list[str] = []
+    try:
+        gemini_client.load_gemini_key()
+        for attempt in range(2):
+            gemini_client.gemini_t2i(prompt, aspect_ratio="1:1", seed=seed + attempt, out=out,
+                                     tag=f"character-{casting['char_id']}-reference")
+            problems = figure_problems(out)
+            if not problems:
+                return out, {"prompt": prompt, "seed": seed + attempt, "model": gemini_client.IMAGE_MODEL}
+            print(f"Gemini reference seed {seed + attempt} rejected: {'; '.join(problems)}", flush=True)
+    except gemini_client.GeminiKeyMissingError:
+        pass
+    except gemini_client.GeminiClientError as exc:
+        print(f"Gemini reference failed: {type(exc).__name__}; trying the existing image provider", flush=True)
     for attempt in range(4):
         fal_client.klein_t2i(prompt, size=REFERENCE_SIZE, seed=seed + attempt, out=out,
                              tag=f"character-{casting['char_id']}-reference")
@@ -491,6 +513,8 @@ def clip_problems(job: dict, path: Path, ffmpeg: str) -> list[str]:
             found.append(f"{action}: {exc}")
             continue
         if "stride_px" in row:
+            if row.get("stride_estimated") or row.get("pace_corrected"):
+                found.append(f"{action}: clip has no reliable natural foot-strike timing and ground speed")
             speed = row["stride_px"] * row["fps"]       # sprite pixels a second; the body is 75 px tall
             low, high = (55, 190) if cut.get("gait") == "run" else (22, 85)
             if not low <= speed <= high:
@@ -679,6 +703,8 @@ def make(casting_path: Path, *, plan_only: bool = False, pictures_only: bool = F
         spec["always_holds"] = casting["loadouts"][0]["prop"]
     if not spec["sheets"]["base"].get("idle"):
         raise SystemExit(f"{char_id}: no usable standing clip, so no character. Problems: {bad}")
+    if not spec["sheets"]["base"].get("walk"):
+        raise SystemExit(f"{char_id}: no usable grounded walking cycle. Problems: {bad}")
     spec_path = TRACED / f"{char_id}.json"
     spec_path.parent.mkdir(parents=True, exist_ok=True)
     spec_path.write_text(json.dumps(spec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

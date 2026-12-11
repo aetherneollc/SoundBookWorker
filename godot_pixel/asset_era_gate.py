@@ -9,6 +9,7 @@ and is never universal.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -134,6 +135,55 @@ _KIND_FILES = {
     "prop": ("props", "prop.json"),
     "vehicle": ("vehicles", "vehicle.json"),
 }
+
+PRODUCTION_PROFILES = json.loads(Path(__file__).with_name("production_profiles.json").read_text(encoding="utf-8"))
+_RETIRED_BY_PROFILE = {policy["asset_profile"]: policy["retired"] for policy in PRODUCTION_PROFILES.values()}
+_MING_LEGACY_SOURCE_HASHES = {
+    "c62ade3796a519d0e6e1edc7bd184fff8ced158a292368446687138bcb7c9053": "characters/ming_raider/sheet.png",
+    "e9a0015c48a42719dabb47e0c2208d4c3f3ffa78fab1d65e5f696c49417b3f0d": "characters/ming_soldier/sheet.png",
+    "dd3bed5e788c4b84cf771f71c0299187d6f94c653f478fda7255f26687333b3f": "characters/qing_bannerman/sheet.png",
+}
+_WASTELAND_V7_LEGACY_SOURCE_HASHES = {
+    "6a78d6f3fa1ada11266e27349d9c41151814858f2c6a8b86cd951da9aee5821e": "characters/apoc_survivor/sheet.png",
+    "54a2f4e4cdbb9c89968c97c743e93120cfc18709957424e6d6e0378a60c5d46f": "characters/apoc_raider/sheet.png",
+    "486b9a3c747ab8efb4f809d52f531c3c24bfc48691304c04a7578b449d3ece59": "characters/moto_rider/sheet.png",
+    "72b111ed5725474062970a6912e95d21a59a1d5b1ceba217489532736fb10516": "characters/raincoat_biker/sheet.png",
+    "258356c133df832d8419b923678d0090ec07e12be911c9b13e5d7a96b56aadd4": "characters/lin_raincoat/sheet.png",
+    "aee6818e8688ad8ee3672e5bbf52f8e744be9d9771fd8722e2106175e710babd": "characters/lin_raincoat_adult/sheet.png",
+    "a2c2ff3d4da9c10bbbe78c1b430b79184ec331cd2ed200ab63be2ab88348c2de": "props/offroad_suv_side/sheet.png",
+    "2380530e17eedd79ebf0a54157f24590f958e36fd28b3463734e100a0909c7c4": "props/jdm_coupe_side/sheet.png",
+    "38cc6f89fa826bc5a00129e6ec60c8806c43578817a7fd7e66a94828e20ba14b": "vehicles/offroad_suv/cockpit.png",
+    "047d8389de581c748c70e167e812ed6ed549ea612d33eb6692771868807eade8": "vehicles/offroad_suv/wheel_hands_rot_sheet.png",
+    "c9a40a69503fd16b873c2218270a1ef965bb7634777ceb16910a12f04e7267f8": "vehicles/offroad_suv/wheel_rot_sheet.png",
+    "fa0b6045ef7236ab4aa201bf70d8687b51577625568d278f5e7c66061089350e": "vehicles/offroad_suv/hands_rot_sheet.png",
+    "ac038863abecc84a5e72d07071b13ee0a5d7c01ba37e536d5e5e48876a4712ad": "vehicles/jdm_coupe/cockpit.png",
+    "0b8ae474e9e2f3f598054266c1db6992c1d56647b35fad4f0977c23145677369": "vehicles/jdm_coupe/wheel_hands_rot_sheet.png",
+    "3196f8d4dfd1eb5e5e41d636800aebedef079a9c40961d7539407a0d32396215": "vehicles/jdm_coupe/wheel_rot_sheet.png",
+    "dd7548dbab084add6d5e7ae5d22dcc9d061ecf746dc4c8f124dce4c75af677de": "vehicles/jdm_coupe/hands_rot_sheet.png",
+}
+
+
+def _all_strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from _all_strings(key)
+            yield from _all_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _all_strings(item)
+
+
+def _asset_image_paths(library_root: Path, kind: str, asset_id: str):
+    pair = _KIND_FILES.get(kind)
+    if pair is None or Path(asset_id).name != asset_id or asset_id in {".", ".."}:
+        return ()
+    folder, _filename = pair
+    asset_dir = library_root / folder / asset_id
+    if not asset_dir.is_dir():
+        return ()
+    return tuple(sorted(asset_dir.glob("*.png")))
 
 
 def allowed_eras_for_theme(theme_id: str) -> frozenset[str]:
@@ -388,12 +438,36 @@ def validate_stage_assets(
     library = Path(library_root)
     errors: list[str] = []
 
+    profile = stage_or_spec.get("asset_profile")
+    retired_ids = _RETIRED_BY_PROFILE.get(profile, {})
+    legacy_hashes = {
+        "ming_adult_cast": _MING_LEGACY_SOURCE_HASHES,
+        "wasteland_v7": _WASTELAND_V7_LEGACY_SOURCE_HASHES,
+    }.get(profile, {})
+    if mode == "production" and retired_ids:
+        stage_strings = set(_all_strings(stage_or_spec))
+        for legacy_id in sorted(retired_ids.keys() & stage_strings):
+            kind = retired_ids[legacy_id]
+            errors.append(_format_issue("", kind, legacy_id, f"legacy asset is blocked by {profile} production profile"))
+
     def add(kind: str, asset_id: str, shot_id: str) -> None:
         token = str(asset_id or "").strip()
         if not token:
             return
         meta = _library_meta(library, kind, token)
         errors.extend(validate_asset_for_theme(theme_id, kind, token, meta, shot_id, mode))
+        if mode == "production" and legacy_hashes:
+            for image_path in _asset_image_paths(library, kind, token):
+                try:
+                    digest = hashlib.sha256(image_path.read_bytes()).hexdigest()
+                except OSError:
+                    continue
+                source = legacy_hashes.get(digest)
+                if source:
+                    errors.append(_format_issue(
+                        shot_id, kind, token,
+                        f"legacy source fingerprint matches {source} ({image_path.name})",
+                    ))
 
     def add_character(char_id: str, shot_id: str, member: dict) -> None:
         add("character", char_id, shot_id)

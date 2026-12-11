@@ -1,0 +1,29 @@
+{
+  "apocalypse": {
+    "asset_profile": "wasteland_v7",
+    "retired": {
+      "apoc_survivor": "character",
+      "apoc_raider": "character",
+      "moto_rider": "character",
+      "raincoat_biker": "character",
+      "lin_raincoat": "character",
+      "lin_raincoat_adult": "character",
+      "offroad_suv": "vehicle",
+      "offroad_suv_side": "prop",
+      "jdm_coupe": "vehicle",
+      "jdm_coupe_side": "prop",
+      "sport_moto": "prop",
+      "cruiser_moto": "vehicle"
+    },
+    "exterior_vehicles": ["wasteland_suv_side"]
+  },
+  "ming": {
+    "asset_profile": "ming_adult_cast",
+    "retired": {
+      "ming_raider": "character",
+      "ming_soldier": "character",
+      "qing_bannerman": "character"
+    },
+    "exterior_vehicles": []
+  }
+}

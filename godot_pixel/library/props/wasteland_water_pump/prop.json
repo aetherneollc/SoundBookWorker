@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "prop_id": "wasteland_water_pump",
+  "title": "西巷净水泵",
+  "era": "post_apoc",
+  "world": "apocalypse",
+  "allowed_roles": ["prop"],
+  "cell": [58, 58],
+  "foot": [31, 56],
+  "shadow_w": 33,
+  "states": {
+    "default": {"row": 0, "frames": 1, "fps": 1, "loop": false},
+    "running": {"row": 1, "frames": 6, "fps": 12, "loop": true}
+  }
+}

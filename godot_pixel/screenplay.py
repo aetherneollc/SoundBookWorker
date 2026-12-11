@@ -35,6 +35,7 @@ from pathlib import Path
 import music
 import voice_lines
 from make_stage7_3min_films import _attach_drives, audio_report
+from production_screenplay import production_play
 from qc.auto_qc import audit_rendered_video
 from render_night_stop import find_ffmpeg, find_godot
 from render_pixel_story import render, validate_stage_v2
@@ -835,6 +836,12 @@ class Director:
         for slot, thing in place.things.items():
             if slot in listed:
                 continue                 # staged by the beat itself (its state changes in this shot)
+            holder = thing.get("holder")
+            if holder:
+                if holder in shot.actors:
+                    shot.props.append({"id": slot, "prop_id": thing["asset"],
+                                       "state": thing["state"], "holder": holder})
+                continue
             # What the script puts in the street is part of the set: a brazier, a barricade, a
             # barrel that is about to go off. The set is in the picture even where the camera
             # does not reach it.
@@ -899,6 +906,13 @@ class Director:
         self._close(shot, lines)
         place.car = {"owner": role.id, "asset": asset, "x": car_x}
         place.spots[role.id] = {"x": car_x + stand, "facing": -1, "holding": role.always_holds, "pose": "stand"}
+        if beat.get("unload"):
+            item = beat["unload"]
+            slot, cargo = str(item["thing"]), str(item["asset"])
+            path = LIBRARY / "props" / cargo / "prop.json"
+            if slot in place.things or not path.is_file() or not _read(path).get("holdable"):
+                raise ScreenplayError(f"cannot unload {cargo!r} into {slot!r}")
+            place.things[slot] = {"asset": cargo, "state": "default", "holder": role.id}
 
     def leave(self, beat: dict) -> None:
         """The driver walks to the door, gets in, and the car pulls away to the left."""
@@ -1195,11 +1209,20 @@ class Director:
         start = me.x
         slot = beat.get("thing")
         thing = None
+        thing_meta = {}
+        carry = beat.get("carry", False)
         if slot is not None:
             slot = str(slot)
             if slot not in place.things:
                 raise ScreenplayError(f"'{activity}': no thing {slot!r} in {place.scene_id}; put it there with 'place'")
             thing = place.things[slot]
+            thing_meta = _read(LIBRARY / "props" / thing["asset"] / "prop.json")
+        if carry and (activity not in {"pickup", "take"} or not thing_meta.get("holdable") or thing.get("holder")):
+            raise ScreenplayError(f"'{activity}': carry requires picking up a placed, holdable prop")
+        if carry and self.play.get("asset_profile") and me.holding:
+            me.hold("idle", 10)
+            me.holding = None
+            shot.poses[role.id] = "stand"
         where = beat.get("at", slot)
         if where is not None:
             goal = self._target_x(role, where, int(beat.get("short", 0)))
@@ -1214,6 +1237,19 @@ class Director:
                 self._walk(shot, role, goal, beat.get("pace", "walk"), y=lane)
             if thing is not None and abs(thing["x"] - me.x) >= 2:
                 me.turn(1 if thing["x"] > me.x else -1)
+        if beat.get("put_down"):
+            carried_slot = str(beat["put_down"])
+            carried = place.things.get(carried_slot, {})
+            if carried.get("holder") != role.id:
+                raise ScreenplayError(f"{role.id!r} cannot set down {carried_slot!r} without carrying it")
+            shot.props.append({"id": carried_slot, "prop_id": carried["asset"],
+                               "state": carried["state"], "holder": role.id})
+            begins = me.cursor
+            me.play("pickup_low", 24)
+            contact = begins + max(1, round((me.cursor - begins) * 0.52))
+            at = [place.clamp(me.x + me.facing * 18), me.y]
+            shot.events.append({"offset": contact, "op": "prop_place", "prop": carried_slot, "at": at})
+            carried.update(x=at[0], y=at[1], holder=None)
         if thing is not None:
             # The thing is in this shot as it was; it changes when his hands are on it.
             shot.props.append({"id": slot, "prop_id": thing["asset"], "state": thing.get("state", "default"),
@@ -1222,16 +1258,21 @@ class Director:
         for index, (doing, state) in enumerate(steps):
             begins = me.cursor
             self._do(shot, role, doing, max(0, self._need(lines) - begins) if index == len(steps) - 1 else 0)
-            if thing is None or not state:
+            take = carry and index == 0
+            if thing is None or not (state or take):
                 continue
-            if str(state) not in _read(LIBRARY / "props" / thing["asset"] / "prop.json").get("states", {}):
+            if state and str(state) not in thing_meta.get("states", {}):
                 raise ScreenplayError(f"'{doing}': prop {thing['asset']!r} has no state {state!r}")
             # At the lowest point of a stoop; half-way through anything else.
             share = 0.3 if doing in {"pickup", "take", "search"} else 0.5
             moment = begins + max(1, round((me.cursor - begins) * share))
-            shot.events.append({"offset": moment, "op": "prop_state", "prop": slot, "state": str(state)})
+            if state:
+                shot.events.append({"offset": moment, "op": "prop_state", "prop": slot, "state": str(state)})
+                thing["state"] = str(state)
+            if take:
+                shot.events.append({"offset": moment, "op": "prop_take", "prop": slot, "actor": role.id})
+                thing["holder"] = role.id
             shot.sound(moment, str(beat.get("sound", "door_thunk.wav")), 0.5)
-            thing["state"] = str(state)
         self._meanwhile(shot, beat)
         if where is not None:
             # The camera stays with him and what he does it to, whoever else lies about the street.
@@ -1364,8 +1405,57 @@ class Director:
         else:
             x = self._target_x(next(iter(self.cast.values())), beat.get("at", 0.8))
         self.place.things[slot] = {"asset": asset, "x": self.place.clamp(x), "state": state}
+        if beat.get("y") is not None:
+            y = beat["y"]
+            if not isinstance(y, (int, float)) or isinstance(y, bool):
+                raise ScreenplayError(f"place {slot!r}: y must be an absolute scene coordinate")
+            self.place.things[slot]["y"] = int(round(y))
         if back:
-            self.place.things[slot]["y"] = self.place.back
+            self.place.things[slot]["y"] = int(beat.get("y", self.place.back))
+
+    def move_prop(self, beat: dict) -> None:
+        """Move a placed ground prop while the camera holds on its departure or arrival."""
+        slot = str(beat.get("thing") or "")
+        thing = self.place.things.get(slot)
+        if thing is None or thing.get("holder"):
+            raise ScreenplayError(f"'move_prop': no ground prop {slot!r} in {self.place.scene_id}; place it first")
+        target = beat.get("to")
+        if not isinstance(target, (list, tuple)) or len(target) != 2 or any(
+                not isinstance(value, (int, float)) or isinstance(value, bool) for value in target):
+            raise ScreenplayError("'move_prop': to must be a [x, y] scene point")
+        frames = beat.get("frames")
+        if not isinstance(frames, int) or isinstance(frames, bool) or frames <= 0:
+            raise ScreenplayError("'move_prop': frames must be a positive integer")
+        ease = str(beat.get("ease", "linear"))
+        if ease not in {"linear", "in", "out", "inout"}:
+            raise ScreenplayError("'move_prop': ease must be linear, in, out, or inout")
+        lines = self._lines_of(beat)
+        shot = self._open("calm", beat.get("mood", "vehicle"))
+        start = [int(thing["x"]), int(thing.get("y", self.place.ground))]
+        end = [int(round(target[0])), int(round(target[1]))]
+        if self.play.get("asset_profile") and start == end:
+            raise ScreenplayError(f"'move_prop': {slot!r} needs a destination different from its starting point")
+        state = str(beat.get("state", thing.get("state", "default")))
+        meta = _read(LIBRARY / "props" / thing["asset"] / "prop.json")
+        states = meta.get("states", {})
+        if state not in states:
+            raise ScreenplayError(f"'move_prop': prop {thing['asset']!r} has no state {state!r}")
+        shot.props.append({"id": slot, "prop_id": thing["asset"], "state": thing.get("state", "default"),
+                           "at": start, "exact_y": True})
+        shot.events.append({"offset": 0, "op": "prop_move", "prop": slot, "to": end,
+                            "frames": frames, "ease": ease})
+        if state != thing.get("state", "default"):
+            shot.events.append({"offset": 0, "op": "prop_state", "prop": slot, "state": state})
+        camera_x = beat.get("camera_x")
+        if camera_x is None:
+            camera_x = self.place.camera_x(start[0])
+        if not isinstance(camera_x, (int, float)) or isinstance(camera_x, bool):
+            raise ScreenplayError("'move_prop': camera_x must be a scene coordinate")
+        top = min(start[1], end[1]) - int(meta.get("cell", [0, 0])[1]) - 10
+        camera_y = max(0, min(CAMERA_Y, top))
+        shot.camera = ("fixed", max(0, min(self.place.width - VIEW_W, int(round(camera_x)))), camera_y)
+        self._close(shot, lines)
+        thing.update(x=end[0], y=end[1], state=state)
 
     # ---- fights
 
@@ -2578,7 +2668,7 @@ class Director:
     BEATS = {
         "arrive": "arrive", "leave": "leave", "enter": "enter", "walk": "walk", "say": "say",
         "hold": "hold", "standoff": "hold", "closeup": "closeup", "shoot": "shoot", "strike": "strike",
-        "place": "place_thing", "present": "present", "duel": "duel", "tableau": "tableau",
+        "place": "place_thing", "move_prop": "move_prop", "present": "present", "duel": "duel", "tableau": "tableau",
     }
 
     def stage(self) -> None:
@@ -2747,6 +2837,11 @@ def build_spec(director: Director) -> tuple[dict, list[Shot]]:
     last["chapter_end"] = True
     last["card"] = {"kind": "title", "title": ending.get("title", play["title"]), "text": ending.get("text", "未完待续"),
                     "frames": 72}
+    if ending.get("after_motion"):
+        completed = max((event["offset"] + event["frames"] for event in last.get("events", [])
+                         if event.get("op") == "prop_move"), default=0)
+        start = min(shots[-1].frames - 1, completed)
+        last["card"].update(at=start, frames=min(72, shots[-1].frames - start))
     last["narrative_role"] = "aftermath_payoff"
     beats.append({
         "shot_type": "establish_wide", "duration_s": 3.5, "scene_id": theme["scenes"][0], "actors": [], "props": [],
@@ -2785,6 +2880,8 @@ def build_spec(director: Director) -> tuple[dict, list[Shot]]:
     spec = {"theme_id": play["theme"], "strict_director": False, "include_credits": False, "allow_cold_open": True,
             "cast": {role_id: {"char_id": role.char_id} for role_id, role in director.cast.items()},
             "props": props, "beats": beats}
+    if play.get("asset_profile"):
+        spec["asset_profile"] = play["asset_profile"]
     if play.get("bgm"):
         spec["bgm"] = play["bgm"]
     spec["bgm_volume"] = float(play.get("bgm_volume", 0.2))
@@ -2796,7 +2893,8 @@ def _camera(kind: tuple, ground: int, portrait_x: int | None = None) -> dict:
         y = kind[2] if len(kind) > 2 else ground - 82       # a third value is the top of the view (a sight is centred on its mark)
         return {"landscape": {"zoom": 2, "x": kind[1], "y": y}, "portrait": {"zoom": 2, "x": kind[1] + 35, "y": 150}}
     upright = kind[1] + 70 if portrait_x is None or kind[0] == "pan" else portrait_x
-    camera = {"landscape": {"zoom": 1, "x": kind[1], "y": CAMERA_Y}, "portrait": {"zoom": 1, "x": upright, "y": 0}}
+    y = kind[2] if kind[0] == "fixed" and len(kind) > 2 else CAMERA_Y
+    camera = {"landscape": {"zoom": 1, "x": kind[1], "y": y}, "portrait": {"zoom": 1, "x": upright, "y": 0}}
     if kind[0] == "pan":
         camera["landscape"]["pan_from"] = [kind[1], CAMERA_Y]
         camera["landscape"]["pan_to"] = [kind[2], CAMERA_Y]
@@ -2979,6 +3077,10 @@ def stage_from_manifest(doc: dict, media_root: Path, stage_path: Path | None = N
     play = doc.get("screenplay")
     if not isinstance(play, dict):
         raise ScreenplayError("a pixel_stage_version 3 manifest needs a screenplay")
+    try:
+        play = production_play(play, LIBRARY, packed=True)
+    except ValueError as exc:
+        raise ScreenplayError(str(exc)) from exc
     out_dir = Path(stage_path).resolve().parent if stage_path else Path(media_root) / "pixel_stage"
     tracks = []
     for track in doc.get("audio_tracks") or []:
@@ -3003,6 +3105,7 @@ def main() -> None:
     parser.add_argument("--only", help="first-last shot index: stage and render only those shots")
     parser.add_argument("--no-render", action="store_true", help="stop after stage.json")
     parser.add_argument("--aspect", choices=("landscape", "portrait"), default="landscape")
+    parser.add_argument("--render-mode", choices=("native_720p", "realism", "pixel"), default="pixel")
     parser.add_argument("--godot")
     parser.add_argument("--ffmpeg")
     args = parser.parse_args()
@@ -3018,7 +3121,7 @@ def main() -> None:
         ffmpeg = args.ffmpeg or find_ffmpeg()
         video = out_dir / (args.screenplay.stem + ("" if args.aspect == "landscape" else "_portrait") + ".mp4")
         render(stage_path, video, args.aspect, args.godot or find_godot(), ffmpeg, out_dir / "render_qc.json",
-               output_mode="production", shot_cache_dir=out_dir / "shot_cache", render_mode="pixel")
+               output_mode="production", shot_cache_dir=out_dir / "shot_cache", render_mode=args.render_mode)
         picture = audit_rendered_video(video, _read(stage_path), ffmpeg)
         summary.update(video=str(video), frames_ok=picture.get("frames_ok"), corrupt=picture.get("corrupt"),
                        black_frames=picture.get("black_frames") or [], audio=audio_report(ffmpeg, video))

@@ -780,7 +780,7 @@ def test_a_scene_lasts_the_share_of_the_film_it_was_given():
 
     from screenplay import Director
 
-    play = _json.loads((ROOT / "screenplays" / "apocalypse_ch1.json").read_text(encoding="utf-8"))
+    play = _json.loads((ROOT / "test_fixtures" / "screenplays" / "apocalypse_ch1.json").read_text(encoding="utf-8"))
     plain = Director(play)
     plain.stage()
     plain_seconds = sum(shot.frames for shot in plain.shots) / 24
@@ -808,7 +808,7 @@ def test_a_film_without_a_length_is_left_alone():
 
     from screenplay import Director
 
-    play = _json.loads((ROOT / "screenplays" / "apocalypse_ch1.json").read_text(encoding="utf-8"))
+    play = _json.loads((ROOT / "test_fixtures" / "screenplays" / "apocalypse_ch1.json").read_text(encoding="utf-8"))
     director = Director(play)
     director.stage()
     assert director._budgeted() is False
@@ -823,7 +823,7 @@ def test_a_shot_is_not_left_standing_still_after_it_has_spoken():
 
     from screenplay import Director
 
-    play = _json.loads((ROOT / "screenplays" / "apocalypse_ch1.json").read_text(encoding="utf-8"))
+    play = _json.loads((ROOT / "test_fixtures" / "screenplays" / "apocalypse_ch1.json").read_text(encoding="utf-8"))
     budgeted = _json.loads(_json.dumps(play))
     budgeted["target_seconds"] = 600
     for sequence in budgeted["sequences"]:

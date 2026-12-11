@@ -505,8 +505,9 @@ def ensure(doc: dict, work: Path) -> dict:
     for an earlier film filmed doing what this one adds. Returns the report."""
     sys.path.insert(0, str(PIXEL))
     import screenplay
+    from production_screenplay import production_play
 
-    play = doc.get("screenplay") if isinstance(doc.get("screenplay"), dict) else {}
+    play = production_play(doc.get("screenplay") or {}, LIBRARY)
     report: dict = {"fetched": [], "made": [], "cost_usd": 0.0}
     store = Store()
     before = spent()

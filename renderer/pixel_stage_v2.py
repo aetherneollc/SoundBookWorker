@@ -1561,6 +1561,9 @@ def compile_stage_v2(doc, media_root, library_dir=None, stage_path=None):
         raise ValueError("expected 1 to 300 Godot Pixel shots")
 
     library = Path(library_dir) if library_dir is not None else default_library_dir()
+    uses_wasteland_profile = doc.get("asset_profile") == "wasteland_v7"
+    if uses_wasteland_profile:
+        _apply_manifest_era_gate(doc, library, mode)
     dest = Path(stage_path).parent / "pixel_library" if stage_path is not None else None
     warnings = []
     scene_cache = {}
@@ -1809,7 +1812,8 @@ def compile_stage_v2(doc, media_root, library_dir=None, stage_path=None):
             chapter_end_frame = compiled.get("end_frame")
     _stamp_director(compiled_shots, shots, mode)
     captions = _filter_captions_for_mode(_annotate_caption_kinds(captions, shots), mode)
-    _apply_manifest_era_gate(doc, library, mode)
+    if not uses_wasteland_profile:
+        _apply_manifest_era_gate(doc, library, mode)
     stage = {
         "renderer": "godot_pixel", "schema_version": 2, "fps": FPS,
         "total_frames": total_frames,
@@ -1822,4 +1826,7 @@ def compile_stage_v2(doc, media_root, library_dir=None, stage_path=None):
         "captions": captions,
         "warnings": warnings,
     }
+    if uses_wasteland_profile:
+        stage["asset_profile"] = doc["asset_profile"]
+        stage["theme_id"] = _era_theme_id(doc)
     return stage

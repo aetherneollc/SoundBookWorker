@@ -12,7 +12,7 @@ import pytest
 import screenplay
 
 ROOT = Path(__file__).resolve().parent
-PLAYS = ROOT / "screenplays"
+PLAYS = ROOT / "test_fixtures" / "screenplays"
 FPS = 24
 
 
@@ -36,6 +36,51 @@ def _character(char_id: str) -> dict:
     return json.loads((ROOT / "library" / "characters" / char_id / "character.json").read_text(encoding="utf-8"))
 
 
+def test_generated_wasteland_manifest_preflights_cargo_and_compiles_actions(tmp_path):
+    play = {
+        "title": "North Station", "theme": "apocalypse", "language": "en",
+        "cast": {"driver": {"char": "apoc_survivor_v3", "name": "Mara", "vehicle": "wasteland_suv_side"}},
+        "sequences": [
+            {"type": "scene", "place": "apoc_highway_outpost", "beats": [
+                {"do": "present", "who": "driver", "at": 0.35, "parked": True},
+                {"do": "place", "thing": "crate", "asset": "wasteland_filter_case", "at": 0.45},
+                {"do": "pickup", "who": "driver", "thing": "crate", "carry": True, "text": "North station is waiting."},
+                {"do": "leave", "who": "driver"},
+            ]},
+            {"type": "scene", "place": "apoc_ruined_street", "beats": [
+                {"do": "arrive", "who": "driver", "unload": {"thing": "crate", "asset": "wasteland_filter_case"}},
+                {"do": "walk", "who": "driver", "to": 0.66},
+                {"do": "wait", "who": "driver", "put_down": "crate", "text": "Keep this safe."},
+            ]},
+        ],
+    }
+    doc = {"pixel_stage_version": 3, "screenplay": play}
+    stage = screenplay.stage_from_manifest(doc, tmp_path)
+    assert stage["asset_profile"] == "wasteland_v7"
+    assert stage["props"]["car"]["prop_id"] == "wasteland_suv_side__apoc_survivor_v3"
+    ops = [event["op"] for shot in stage["shots"] for event in shot["events"] if event.get("prop") == "crate"]
+    assert "prop_take" in ops and "prop_place" in ops
+    bad = copy.deepcopy(doc)
+    bad["screenplay"]["sequences"][0]["beats"][1]["asset"] = "cardboard_box"
+    with pytest.raises(screenplay.ScreenplayError, match="no approved two-handed carry"):
+        screenplay.stage_from_manifest(bad, tmp_path / "bad")
+    play["sequences"] = [{"type": "drive", "beats": [{"view": "cockpit", "text": "Head north."}]}]
+    with pytest.raises(screenplay.ScreenplayError, match="legacy driving views"):
+        screenplay.stage_from_manifest(doc, tmp_path / "legacy")
+
+
+def test_generated_ming_applies_retired_cast_and_requires_departure_motion(tmp_path):
+    doc = {"screenplay": {"theme": "ming", "cast": {"guard": {"char": "ming_soldier"}},
+                          "sequences": []}}
+    with pytest.raises(screenplay.ScreenplayError, match="retired character"):
+        screenplay.stage_from_manifest(doc, tmp_path)
+    doc["screenplay"]["cast"]["guard"]["char"] = "ming_soldier_v3"
+    doc["screenplay"]["sequences"] = [{"type": "scene", "place": "ming_river_dock",
+                                      "beats": [{"do": "hold", "text": "渡船缓缓驶离。"}]}]
+    with pytest.raises(screenplay.ScreenplayError, match="visible move_prop"):
+        screenplay.stage_from_manifest(doc, tmp_path)
+
+
 def _x_at(actor: dict, frame: int) -> float:
     """Where an actor stands on a frame: the player moves him evenly along each track."""
     track = next(track for track in actor["tracks"] if track["start_frame"] <= frame < track["end_frame"])
@@ -45,6 +90,44 @@ def _x_at(actor: dict, frame: int) -> float:
 
 def _effects(shot: dict, kind: str) -> list[dict]:
     return [event for event in shot["events"] if event.get("op") == "effect" and event.get("kind") == kind]
+
+
+def test_current_wasteland_chapter_uses_one_exterior_vehicle_and_restores_the_pump(tmp_path):
+    path = ROOT / "screenplays" / "apocalypse_ch1.json"
+    play = json.loads(path.read_text(encoding="utf-8"))
+    stage_path, summary = screenplay.direct(play, tmp_path / "apoc", voice="none")
+    stage = json.loads(stage_path.read_text(encoding="utf-8"))
+
+    assert 60 <= summary["seconds"] <= 90
+    assert stage["asset_profile"] == "wasteland_v7"
+    assert not any("drive_fpv" in shot or shot["scene_id"].startswith("drive_") for shot in stage["shots"])
+    assert stage["props"]["car"]["prop_id"] == "wasteland_suv_side__apoc_survivor_v3"
+    car_events = [(event["op"], event.get("state")) for shot in stage["shots"] for event in shot["events"]
+                  if event.get("prop") == "car"]
+    assert ("prop_state", "enter_seq") in car_events
+    assert ("prop_state", "exit_seq") in car_events
+    assert car_events.count(("prop_move", None)) == 2
+    pickups = [event for shot in stage["shots"] for event in shot["events"]
+               if event.get("op") == "prop_take" and event.get("prop") == "cargo"]
+    assert len(pickups) == 1 and pickups[0]["actor"] == "hero"
+    assert stage["props"]["cargo"]["prop_id"] == "wasteland_filter_case"
+    packed = stage_path.parent / stage["library"]
+    assert (packed / "characters" / "apoc_survivor_v3" / "variants" / "wasteland_filter_case.png").is_file()
+    assert not (packed / "props" / "cardboard_box").exists()
+    assert all(not any(prop["id"] == "cargo" for prop in shot["props"]) for shot in stage["shots"]
+               if any(event.get("prop") == "car" and event.get("state") == "enter_seq" for event in shot["events"]))
+    street = [shot for shot in stage["shots"] if shot["scene_id"] == "apoc_ruined_street"]
+    exit_shot = next(i for i, shot in enumerate(street)
+                     if any(event.get("state") == "exit_seq" for event in shot["events"]))
+    assert any(prop["id"] == "cargo" and prop["holder"] == "hero" for prop in street[exit_shot + 1]["props"])
+    assert any(event.get("op") == "prop_place" and event.get("prop") == "cargo"
+               for shot in street for event in shot["events"])
+    assert any(event.get("prop") == "pump" and event.get("state") == "running"
+               for shot in stage["shots"] for event in shot["events"])
+    assert any(prop["id"] == "pump" and prop["state"] == "running"
+               for shot in stage["shots"] for prop in shot["props"])
+    packed_vehicles = packed / "vehicles"
+    assert {asset.name for asset in packed_vehicles.iterdir()} == {"iso_units"}
 
 
 def test_a_film_comes_out_of_each_screenplay(apocalypse, ming):

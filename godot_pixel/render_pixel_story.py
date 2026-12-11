@@ -903,7 +903,7 @@ def _native_hi_character_dir(overrides: dict) -> str:
     default = str(ROOT / "output" / "stage7" / "realism_pass" / "characters")
     if "hi_character_dir" in overrides and str(overrides.get("hi_character_dir") or "").strip():
         return str(overrides["hi_character_dir"]).strip()
-    return default
+    return default if overrides.get("historical_art", True) else ""
 
 
 def _hi_prop_override_map(raw) -> dict:
@@ -926,6 +926,8 @@ def merge_realism_style(stage: dict | None, style: dict | None, render_mode: str
     if render_mode not in {"realism", "native_720p"}:
         return merged
     stage = stage or {}
+    if stage.get("asset_profile") in {"wasteland_v7", "ming_adult_cast"}:
+        merged["historical_art"] = False
     if not str(merged.get("hi_bg_path") or "").strip():
         raw = stage.get("hi_bg_path")
         if isinstance(raw, str) and raw.strip():
@@ -2536,6 +2538,8 @@ def render(stage_file: Path, output: Path, aspect: str, godot: str, ffmpeg: str,
         mode = output_mode or stage.get("output_mode") or "production"
         require(mode in OUTPUT_MODES, "output_mode must be production, demo, or debug")
         validate_stage_v2(stage, source_root, output_mode=mode)
+        if stage.get("asset_profile") in {"wasteland_v7", "ming_adult_cast"}:
+            apply_era_gate(stage, stage.get("theme_id") or "apocalypse", _stage_library(stage, source_root), mode)
         profile = resolve_render_profile(render_mode, aspect, merge_realism_style(stage, style, render_mode))
         render_v2(
             stage, stage_file, source_root, output, aspect, godot, ffmpeg, qc,

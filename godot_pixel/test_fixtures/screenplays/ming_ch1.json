@@ -1,0 +1,50 @@
+{
+  "screenplay_version": 1,
+  "title": "南明旧事 · 孤城雨夜",
+  "subtitle": "崇祯十七年冬 · 寒江夜雨",
+  "end_card": {"title": "孤城雨夜", "text": "第一章完"},
+  "theme": "ming",
+  "language": "zh",
+  "bgm_volume": 0.3,
+  "cast": {
+    "hero": {"char": "ming_soldier_v3", "name": "守门兵", "weapon": "ming_saber"},
+    "foe": {"char": "qing_bannerman_v3", "name": "旗甲", "weapons": ["matchlock_gun", "ming_saber"]}
+  },
+  "sequences": [
+    {"type": "scene", "place": "ming_city_wall_rain", "beats": [
+      {"do": "place", "thing": "bar", "asset": "ming_gate_bar", "at": "city_gate", "state": "fallen"},
+      {"do": "present", "who": "hero", "at": 0.36, "armed": true, "aiming": true, "facing": "right"},
+      {"do": "present", "who": "foe", "at": "city_gate", "armed": "matchlock_gun", "aiming": true, "facing": "left"},
+      {"do": "shoot", "who": "foe", "at": "hero", "result": "dodge", "shots": 1,
+       "text": "北角门门闩已断——迎面就是一记火铳！"},
+      {"do": "closeup", "plate": "qing_bannerman_v3_glare",
+       "text": "火铳重装要二十息，他一息也不打算给！"},
+      {"do": "duel", "who": "hero", "with": "foe", "rounds": 4, "result": "break", "winner": "foe",
+       "text": ["旗甲弃铳拔刀，火星在暴雨里炸开！", "两刃死死咬住，谁也压不下谁。"]},
+      {"do": "say", "who": "foe", "line": "满城都逃空了，你守给谁看？"},
+      {"do": "say", "who": "hero", "wide": true, "line": "守给江上的渡船看！"},
+      {"do": "duel", "who": "foe", "with": "hero", "rounds": 3, "result": "hit", "where": "shoulder", "wide": true,
+       "text": "第七刀慢了半分，刀锋劈进肩甲！"},
+      {"do": "closeup", "plate": "ming_saber_grip", "text": "虎口震裂，刀还在手里。"},
+      {"do": "say", "who": "hero", "line": "再来！"},
+      {"do": "duel", "who": "hero", "with": "foe", "rounds": 3, "result": "behead", "pass": true, "wide": true,
+       "text": "他把最后一口气，全压在这一步上！"},
+      {"do": "hold", "mood": "aftermath", "wide": true, "text": "旗甲倒在门洞前，雨把火绳浇灭了。"},
+      {"do": "pickup", "who": "hero", "thing": "bar", "state": "taken", "then": "use", "leaves": "default", "short": 14,
+       "mood": "aftermath", "text": "他拾起断门闩，重新死死横回门后。"},
+      {"do": "kneel", "who": "hero", "mood": "aftermath", "text": "单膝跪在门后，长刀横在膝上守到天明。"}
+    ]},
+
+    {"type": "vista", "map": "iso_ming_walled_city", "time": "night", "weather": ["rain"], "sound": "artillery_boom.wav",
+     "text": "五更炮声渐远，城外火把退向了西门。"},
+
+    {"type": "scene", "place": "ming_river_dock", "beats": [
+      {"do": "tableau", "focus": [345, 190], "zoom": 1.7, "weather": ["rain"],
+       "text": "江雾里只剩一点灯火，跟着船一起淡下去。"},
+      {"do": "enter", "who": "hero", "from": "right", "to": 0.55, "mood": "aftermath",
+       "text": "他拖着伤回到渡口时，江雾已经散了一半。"},
+      {"do": "look", "who": "hero", "mood": "aftermath",
+       "text": "最后一条渡船转过江湾。这条江会记得，有人守过这道门。"}
+    ]}
+  ]
+}

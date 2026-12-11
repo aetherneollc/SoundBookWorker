@@ -2,49 +2,257 @@
   "screenplay_version": 1,
   "title": "南明旧事 · 孤城雨夜",
   "subtitle": "崇祯十七年冬 · 寒江夜雨",
-  "end_card": {"title": "孤城雨夜", "text": "第一章完"},
+  "end_card": {
+    "after_motion": true,
+    "title": "孤城雨夜",
+    "text": "第一章完"
+  },
   "theme": "ming",
+  "asset_profile": "ming_adult_cast",
   "language": "zh",
   "bgm_volume": 0.3,
   "cast": {
-    "hero": {"char": "ming_soldier_v3", "name": "守门兵", "weapon": "ming_saber"},
-    "foe": {"char": "qing_bannerman_v3", "name": "旗甲", "weapons": ["matchlock_gun", "ming_saber"]}
+    "guard": {
+      "char": "ming_soldier_v3",
+      "name": "守门兵沈砚",
+      "weapon": "ming_saber"
+    },
+    "bannerman": {
+      "char": "qing_bannerman_v3",
+      "name": "旗甲",
+      "weapons": [
+        "matchlock_gun",
+        "ming_saber"
+      ]
+    },
+    "courier": {
+      "char": "ming_courier_r2",
+      "name": "传令兵阿禾"
+    },
+    "ferryman": {
+      "char": "ming_ferryman_r2",
+      "name": "船夫老周"
+    }
   },
   "sequences": [
-    {"type": "scene", "place": "ming_city_wall_rain", "beats": [
-      {"do": "place", "thing": "bar", "asset": "ming_gate_bar", "at": "city_gate", "state": "fallen"},
-      {"do": "present", "who": "hero", "at": 0.36, "armed": true, "aiming": true, "facing": "right"},
-      {"do": "present", "who": "foe", "at": "city_gate", "armed": "matchlock_gun", "aiming": true, "facing": "left"},
-      {"do": "shoot", "who": "foe", "at": "hero", "result": "dodge", "shots": 1,
-       "text": "北角门门闩已断——迎面就是一记火铳！"},
-      {"do": "closeup", "plate": "qing_bannerman_v3_glare",
-       "text": "火铳重装要二十息，他一息也不打算给！"},
-      {"do": "duel", "who": "hero", "with": "foe", "rounds": 4, "result": "break", "winner": "foe",
-       "text": ["旗甲弃铳拔刀，火星在暴雨里炸开！", "两刃死死咬住，谁也压不下谁。"]},
-      {"do": "say", "who": "foe", "line": "满城都逃空了，你守给谁看？"},
-      {"do": "say", "who": "hero", "wide": true, "line": "守给江上的渡船看！"},
-      {"do": "duel", "who": "foe", "with": "hero", "rounds": 3, "result": "hit", "where": "shoulder", "wide": true,
-       "text": "第七刀慢了半分，刀锋劈进肩甲！"},
-      {"do": "closeup", "plate": "ming_saber_grip", "text": "虎口震裂，刀还在手里。"},
-      {"do": "say", "who": "hero", "line": "再来！"},
-      {"do": "duel", "who": "hero", "with": "foe", "rounds": 3, "result": "behead", "pass": true, "wide": true,
-       "text": "他把最后一口气，全压在这一步上！"},
-      {"do": "hold", "mood": "aftermath", "wide": true, "text": "旗甲倒在门洞前，雨把火绳浇灭了。"},
-      {"do": "pickup", "who": "hero", "thing": "bar", "state": "taken", "then": "use", "leaves": "default", "short": 14,
-       "mood": "aftermath", "text": "他拾起断门闩，重新死死横回门后。"},
-      {"do": "kneel", "who": "hero", "mood": "aftermath", "text": "单膝跪在门后，长刀横在膝上守到天明。"}
-    ]},
-
-    {"type": "vista", "map": "iso_ming_walled_city", "time": "night", "weather": ["rain"], "sound": "artillery_boom.wav",
-     "text": "五更炮声渐远，城外火把退向了西门。"},
-
-    {"type": "scene", "place": "ming_river_dock", "beats": [
-      {"do": "tableau", "focus": [345, 190], "zoom": 1.7, "weather": ["rain"],
-       "text": "江雾里只剩一点灯火，跟着船一起淡下去。"},
-      {"do": "enter", "who": "hero", "from": "right", "to": 0.55, "mood": "aftermath",
-       "text": "他拖着伤回到渡口时，江雾已经散了一半。"},
-      {"do": "look", "who": "hero", "mood": "aftermath",
-       "text": "最后一条渡船转过江湾。这条江会记得，有人守过这道门。"}
-    ]}
+    {
+      "type": "scene",
+      "place": "ming_city_wall_rain",
+      "beats": [
+        {
+          "do": "place",
+          "thing": "bar",
+          "asset": "ming_gate_bar",
+          "at": "city_gate",
+          "state": "fallen"
+        },
+        {
+          "do": "present",
+          "who": "guard",
+          "at": 0.36,
+          "armed": true,
+          "facing": "right"
+        },
+        {
+          "do": "present",
+          "who": "bannerman",
+          "at": "city_gate",
+          "armed": "matchlock_gun",
+          "aiming": true,
+          "facing": "left"
+        },
+        {
+          "do": "enter",
+          "who": "courier",
+          "from": "left",
+          "to": 0.29,
+          "pace": "walk",
+          "mood": "urgent",
+          "text": "沈砚！最后一船还没离岸，船上有城南的孩子和伤员。"
+        },
+        {
+          "do": "say",
+          "who": "bannerman",
+          "line": "开门。你挡不住天亮以前的事。"
+        },
+        {
+          "do": "say",
+          "who": "guard",
+          "wide": true,
+          "line": "船没过江，门就不能开。"
+        },
+        {
+          "do": "shoot",
+          "who": "bannerman",
+          "at": "guard",
+          "result": "dodge",
+          "shots": 1,
+          "text": "火光一闪，沈砚伏身躲过，身后的门钉迸出火星。"
+        },
+        {
+          "do": "duel",
+          "who": "guard",
+          "with": "bannerman",
+          "rounds": 3,
+          "result": "break",
+          "text": [
+            "刀刃撞响，雨水溅上两人的脸。",
+            "沈砚在门前拖住对手。阿禾得把消息送到渡口。"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "scene",
+      "place": "ming_river_dock_departure",
+      "beats": [
+        {
+          "do": "place",
+          "thing": "ferry",
+          "asset": "ming_ferry_departing",
+          "at": 0.345,
+          "y": 222,
+          "state": "default"
+        },
+        {
+          "do": "present",
+          "who": "ferryman",
+          "at": "mooring_post",
+          "facing": "left"
+        },
+        {
+          "do": "say",
+          "who": "ferryman",
+          "wide": true,
+          "line": "缆绳还系着，孩子们都已上船。等城门的灯号一亮，我就解缆。"
+        },
+        {
+          "do": "enter",
+          "who": "courier",
+          "from": "right",
+          "to": 0.66,
+          "pace": "walk",
+          "mood": "urgent",
+          "text": "阿禾赶到渡口，低声问：城门还能撑多久？"
+        },
+        {
+          "do": "say",
+          "who": "ferryman",
+          "line": "等沈砚把门闩上。你看见灯号，我就开船。"
+        },
+        {
+          "do": "say",
+          "who": "courier",
+          "line": "我回去帮他。门闩落下，我就向江上摇灯。"
+        },
+        {
+          "do": "hold",
+          "mood": "aftermath",
+          "wide": true,
+          "text": "阿禾折回城门。渡船仍系在桩边等信号。"
+        }
+      ]
+    },
+    {
+      "type": "scene",
+      "place": "ming_city_wall_rain",
+      "beats": [
+        {
+          "do": "place",
+          "thing": "bar",
+          "asset": "ming_gate_bar",
+          "at": "city_gate",
+          "state": "fallen"
+        },
+        {
+          "do": "present",
+          "who": "guard",
+          "at": 0.44,
+          "armed": true,
+          "facing": "right"
+        },
+        {
+          "do": "present",
+          "who": "bannerman",
+          "at": "city_gate",
+          "armed": "ming_saber",
+          "facing": "left"
+        },
+        {
+          "do": "enter",
+          "who": "courier",
+          "from": "left",
+          "to": 0.3,
+          "pace": "walk",
+          "mood": "urgent",
+          "text": "阿禾冒雨赶回：船还系在岸边，门闩落下我就发信号。"
+        },
+        {
+          "do": "duel",
+          "who": "guard",
+          "with": "bannerman",
+          "rounds": 3,
+          "result": "hit",
+          "where": "shoulder",
+          "text": "沈砚挡开来刀，旗甲踉跄撞上门框。"
+        },
+        {
+          "do": "say",
+          "who": "bannerman",
+          "line": "你守住这扇门，又能守住什么？"
+        },
+        {
+          "do": "say",
+          "who": "guard",
+          "wide": true,
+          "line": "至少守住他们过江的这一夜。"
+        },
+        {
+          "do": "pickup",
+          "who": "guard",
+          "thing": "bar",
+          "state": "taken",
+          "then": "use",
+          "leaves": "default",
+          "short": 12,
+          "mood": "urgent",
+          "text": "沈砚撑起断闩，把它推回门座。"
+        },
+        {
+          "do": "hold",
+          "mood": "aftermath",
+          "wide": true,
+          "text": "粗木闩落进门座。阿禾举灯向江上摇了三下，船灯随即回应。"
+        }
+      ]
+    },
+    {
+      "type": "scene",
+      "place": "ming_river_dock_departure",
+      "beats": [
+        {
+          "do": "place",
+          "thing": "ferry",
+          "asset": "ming_ferry_departing",
+          "at": 0.345,
+          "y": 222,
+          "state": "default"
+        },
+        {
+          "do": "move_prop",
+          "thing": "ferry",
+          "to": [
+            20,
+            222
+          ],
+          "frames": 112,
+          "ease": "out",
+          "state": "departing",
+          "camera_x": 0,
+          "mood": "aftermath",
+          "text": "老周解开缆绳。渡船载着孩子和伤员离岸，船尾灯火在江雾里渐渐缩小。"
+        }
+      ]
+    }
   ]
 }

@@ -16,7 +16,7 @@ import screenplay
 import story_grammar
 
 ROOT = Path(__file__).resolve().parent
-PLAYS = ROOT / "screenplays"
+PLAYS = ROOT / "test_fixtures" / "screenplays"
 FPS = 24
 
 

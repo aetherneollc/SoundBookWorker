@@ -52,6 +52,15 @@ outputs/
 *.mp4
 *.ttf
 *.otf
+!godot_pixel/library/props/wasteland_water_pump/sheet.png
+!godot_pixel/library/props/ming_ferry_departing/sheet.png
+!godot_pixel/library/scenes/ming_river_dock_departure/bg.png
+!godot_pixel/asset_pipeline/references/episode_repair/ming_support.png
+!godot_pixel/library/characters/ming_courier_r2/sheet.png
+!godot_pixel/library/characters/ming_ferryman_r2/sheet.png
+!godot_pixel/asset_pipeline/references/episode_repair/wasteland_carry.png
+!godot_pixel/library/characters/apoc_survivor_v3/variants/wasteland_filter_case.png
+!godot_pixel/library/props/wasteland_filter_case/sheet.png
 
 # Godot pixel local render outputs
 godot_pixel/**/output/

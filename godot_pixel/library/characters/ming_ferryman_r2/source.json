@@ -1,0 +1,8 @@
+{
+  "origin": "generated_internal",
+  "provider": "OpenAI ImageGen",
+  "license": "generated_internal",
+  "source_url": "godot_pixel/asset_pipeline/references/episode_repair/ming_support.png",
+  "source_sha256": "4a84ea9188b6c5a24da09b6c01480a7863a3470fb4464473039022cd66dbe4a4",
+  "transform": "six authored standing/contact poses; chroma key, consistent standing height, fixed foot baseline and compressed passing positions"
+}
