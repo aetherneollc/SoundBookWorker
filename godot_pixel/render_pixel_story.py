@@ -2547,6 +2547,87 @@ def _enforce_held_prop_qc(*folders: Path | None) -> None:
             raise RuntimeError(_format_held_prop_qc_failure(path, result))
 
 
+def _load_qc_staging_physics():
+    """Import the wall/body clip checker. A missing module is optional; a present one must import."""
+    import importlib
+    here = Path(__file__).resolve().parent
+    present = (here / "qc_staging_physics.py").is_file() or (here / "qc" / "qc_staging_physics.py").is_file()
+    if not present:
+        try:
+            return importlib.import_module("qc_staging_physics")
+        except ImportError:
+            return None
+    if (here / "qc_staging_physics.py").is_file():
+        return importlib.import_module("qc_staging_physics")
+    return importlib.import_module("qc.qc_staging_physics")
+
+
+def _format_physics_qc_failure(result: dict) -> str:
+    lines = ["staging physics QC failed: wall clipping or body clipping blocks delivery"]
+    lines.append(
+        f"wall_clip={result.get('wall_clip_count', 0)} body_clip={result.get('body_clip_count', 0)}"
+    )
+    errors = result.get("errors") or []
+    if isinstance(errors, dict):
+        errors = [errors]
+    for item in errors[:12]:
+        if not isinstance(item, dict):
+            lines.append(str(item))
+            continue
+        kind = item.get("kind")
+        shot = item.get("shot_id") or ""
+        if kind == "wall_clip":
+            lines.append(
+                f"wall_clip {item.get('side')} shot {shot} actor {item.get('actor_id')} "
+                f"x={item.get('x')} wall_x={item.get('wall_x')} action={item.get('action')}"
+            )
+        elif kind == "body_clip":
+            actors = ",".join(str(name) for name in (item.get("actors") or []))
+            lines.append(
+                f"body_clip shot {shot} frame {item.get('frame')} actors {actors} "
+                f"dist={item.get('dist_px')} min={item.get('min_px')} actions={item.get('actions')}"
+            )
+        else:
+            lines.append(str(item))
+    extra = len(errors) - 12
+    if extra > 0:
+        lines.append(f"... {extra} more")
+    return "\n".join(lines)
+
+
+def _audit_staging_physics(stage: dict, library_dir: Path) -> dict:
+    """Run the physics gate. A missing checker is recorded as skipped and does not block."""
+    module = _load_qc_staging_physics()
+    if module is None:
+        return {
+            "ok": True,
+            "skipped": True,
+            "shots_checked": 0,
+            "wall_clip_count": 0,
+            "body_clip_count": 0,
+            "errors": [],
+        }
+    auditor = getattr(module, "audit_stage_physics", None)
+    if auditor is None:
+        raise RuntimeError("qc_staging_physics.py is present but audit_stage_physics() is missing")
+    result = auditor(stage, library_dir, strict=True)
+    if not isinstance(result, dict):
+        raise RuntimeError("audit_stage_physics() did not return a report")
+    return result
+
+
+def _reject_staging_physics(result: dict, qc: Path | None) -> None:
+    """Stop before any frame is drawn when the stage clips a wall or a body."""
+    if not isinstance(result, dict) or result.get("ok") is not False:
+        return
+    if qc:
+        qc = Path(qc).resolve()
+        qc.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"renderer": "godot_pixel", "ok": False, "decode_ok": False, "physics_qc": result}
+        qc.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    raise RuntimeError(_format_physics_qc_failure(result))
+
+
 def render_v2(stage: dict, stage_file: Path, source_root: Path, output: Path, aspect: str, godot: str, ffmpeg: str, qc: Path | None, output_mode: str | None = None, shot_cache_dir: Path | None = None, render_profile: dict | None = None):
     mode = output_mode or stage.get("output_mode") or "production"
     require(mode in OUTPUT_MODES, "output_mode must be production, demo, or debug")
@@ -2554,6 +2635,8 @@ def render_v2(stage: dict, stage_file: Path, source_root: Path, output: Path, as
     width, height = profile["output"]
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
+    physics_qc = _audit_staging_physics(stage, _stage_library(stage, source_root))
+    _reject_staging_physics(physics_qc, qc)
     started = perf_counter()
     with tempfile.TemporaryDirectory(prefix="pixel-story-v2-") as directory:
         work = Path(directory)
@@ -2610,7 +2693,8 @@ def render_v2(stage: dict, stage_file: Path, source_root: Path, output: Path, as
                   "hard_outline": profile["hard_outline"], "black_stroke": profile["black_stroke"],
                   "sample_filter": profile["sample_filter"],
                   "cache_hits": len(reused), "cache_misses": len(rerendered),
-                  "rerendered_shots": rerendered, "reused_shots": reused}
+                  "rerendered_shots": rerendered, "reused_shots": reused,
+                  "ok": True, "physics_qc": physics_qc}
         _enforce_held_prop_qc(output, work, source_root)
         if qc:
             qc = Path(qc).resolve()
@@ -2664,6 +2748,8 @@ def render(stage_file: Path, output: Path, aspect: str, godot: str, ffmpeg: str,
     width, height = DIMENSIONS[aspect]
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
+    physics_qc = _audit_staging_physics(stage, _stage_library(stage, source_root))
+    _reject_staging_physics(physics_qc, qc)
     started = perf_counter()
     with tempfile.TemporaryDirectory(prefix="pixel-story-") as directory:
         work = Path(directory)
@@ -2710,7 +2796,8 @@ def render(stage_file: Path, output: Path, aspect: str, godot: str, ffmpeg: str,
             report = {"renderer": "godot_pixel", "width": width * 4, "height": height * 4, "fps": FPS,
                       "frames": len(frames), "seconds": len(frames) / FPS, "decode_ok": True,
                       "captions": len(stage.get("captions", [])), "render_seconds": round(perf_counter() - started, 2),
-                      "zoom_filter": "nearest", "aspect": aspect, "contact_sheet_frames": sampled_frames}
+                      "zoom_filter": "nearest", "aspect": aspect, "contact_sheet_frames": sampled_frames,
+                      "ok": True, "physics_qc": physics_qc}
             qc.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
 

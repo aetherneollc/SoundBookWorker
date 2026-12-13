@@ -2184,6 +2184,84 @@
       "estimated_cost_usd": 0.2,
       "input_hash": "6a9aeeb0a1a609bbae8cbc509d69986515f1ac2abd860b408789a400831f9c16",
       "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-13T18:59:47Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "lin_mo-cardinal-front",
+      "size": [
+        768,
+        1024
+      ],
+      "megapixels": 0.786432,
+      "estimated_cost_usd": 0.007864,
+      "input_hash": "f594a183e479b29ba44438c82eeed8b9f67b2482a3bf3794076520fe14732756",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-13T18:59:52Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "lin_mo-cardinal-back",
+      "size": [
+        768,
+        1024
+      ],
+      "megapixels": 0.786432,
+      "estimated_cost_usd": 0.007864,
+      "input_hash": "2226fed3867fe1ab272233b577db0a6ed73cd1b155d699327507d5709deeb94a",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-13T19:01:05Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "tao_xuanqing-cardinal-front",
+      "size": [
+        768,
+        1024
+      ],
+      "megapixels": 0.786432,
+      "estimated_cost_usd": 0.007864,
+      "input_hash": "c0cc526dd4a29f26652b43458b66fa5a8f95513d14c76db3feb880113f5d16dc",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-13T19:01:09Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "tao_xuanqing-cardinal-back",
+      "size": [
+        768,
+        1024
+      ],
+      "megapixels": 0.786432,
+      "estimated_cost_usd": 0.007864,
+      "input_hash": "063f2b03ee6cd4abba76a5ae946d1e11a07d4881c98bf2fcf141928059efbe5d",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-13T19:01:14Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "faceless_clerk-cardinal-front",
+      "size": [
+        768,
+        1024
+      ],
+      "megapixels": 0.786432,
+      "estimated_cost_usd": 0.007864,
+      "input_hash": "4433237c21590194d6ef6997509dd5d98421e2b9895a4ef0972dcb4c4040d592",
+      "status": "COMPLETED"
+    },
+    {
+      "time": "2026-12-13T19:01:19Z",
+      "model": "fal-ai/flux-2/klein/4b/edit",
+      "tag": "faceless_clerk-cardinal-back",
+      "size": [
+        768,
+        1024
+      ],
+      "megapixels": 0.786432,
+      "estimated_cost_usd": 0.007864,
+      "input_hash": "1c34e011ddb7f9b8f5e53396238b53697bfc6d21e3849d009a3f26e46382bf07",
+      "status": "COMPLETED"
     }
   ]
 }

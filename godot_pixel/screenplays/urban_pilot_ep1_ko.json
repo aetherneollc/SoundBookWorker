@@ -259,7 +259,8 @@
           "do": "enter",
           "who": "daoist",
           "from": "left",
-          "to": 0.44,
+          "to": 0.60,
+          "facing": "left",
           "pace": "walk",
           "mood": "tense",
           "text": "차가운 사무실 복도. 엘리베이터 문은 닫혀 있다."
@@ -268,7 +269,8 @@
           "do": "enter",
           "who": "linmo",
           "from": "left",
-          "to": 0.30,
+          "to": 0.36,
+          "facing": "back",
           "pace": "walk",
           "text": "둘은 복도를 걸어 오른쪽 닫힌 엘리베이터로 향한다."
         },
@@ -293,7 +295,9 @@
         {
           "do": "use",
           "who": "daoist",
-          "at": 0.56,
+          "at": 0.60,
+          "lane": "far",
+          "facing": "left",
           "pace": "walk",
           "thing": "compass",
           "state": "active",
@@ -303,7 +307,8 @@
         {
           "do": "walk",
           "who": "linmo",
-          "to": 0.40,
+          "to": 0.36,
+          "facing": "back",
           "pace": "walk",
           "meanwhile": {"daoist": "guard"},
           "text": "린모가 따라붙고, 둘은 대비 자세를 취한다."

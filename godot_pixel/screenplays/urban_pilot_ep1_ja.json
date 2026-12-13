@@ -259,7 +259,8 @@
           "do": "enter",
           "who": "daoist",
           "from": "left",
-          "to": 0.44,
+          "to": 0.60,
+          "facing": "left",
           "pace": "walk",
           "mood": "tense",
           "text": "冷たいオフィスの廊下。エレベーターの扉は閉じている。"
@@ -268,7 +269,8 @@
           "do": "enter",
           "who": "linmo",
           "from": "left",
-          "to": 0.30,
+          "to": 0.36,
+          "facing": "back",
           "pace": "walk",
           "text": "二人は廊下を進み、右の閉まった扉へ向かう。"
         },
@@ -293,7 +295,9 @@
         {
           "do": "use",
           "who": "daoist",
-          "at": 0.56,
+          "at": 0.60,
+          "lane": "far",
+          "facing": "left",
           "pace": "walk",
           "thing": "compass",
           "state": "active",
@@ -303,7 +307,8 @@
         {
           "do": "walk",
           "who": "linmo",
-          "to": 0.40,
+          "to": 0.36,
+          "facing": "back",
           "pace": "walk",
           "meanwhile": {"daoist": "guard"},
           "text": "林黙が追いつき、二人は身構える。"

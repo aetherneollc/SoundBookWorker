@@ -1,0 +1,15 @@
+{
+  "provider": "fal",
+  "model": "fal-ai/flux-2/klein/4b/edit",
+  "prompt": "Keep the exact same character, exact same 16-bit pixel art style, exact same palette, hair, and outfit from the reference image. Rotate the character to a direct straight-on BACK VIEW facing directly away from the camera, showing the back of the head, hair, shoulders, coat/hoodie back, pants, and boots. Full body head to shoes, standing upright in a relaxed neutral pose, arms hanging naturally at sides, crisp dark pixel outline, flat solid pure magenta #FF00FF background, no shadow, no text, no props. 42-year-old wiry Chinese Daoist scholar-exorcist, dark slate-blue modern Daoist robe-coat over dark stand-collar tunic with subtle brass bagua buckle, wire-rimmed glasses, neat short dark hair with a small wooden hairpin at the crown, calm sharp eyes, dark trousers and cloth-soled boots small wooden hairpin at the back of the hair",
+  "size": [
+    768,
+    1024
+  ],
+  "seed": 7492,
+  "input_hash": "063f2b03ee6cd4abba76a5ae946d1e11a07d4881c98bf2fcf141928059efbe5d",
+  "estimated_cost_usd": 0.007864,
+  "megapixels": 0.786432,
+  "tag": "tao_xuanqing-cardinal-back",
+  "cached": false
+}

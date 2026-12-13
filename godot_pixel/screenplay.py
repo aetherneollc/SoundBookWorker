@@ -87,7 +87,8 @@ COVER_DY = -4               # and this far up the picture, so the car is drawn i
 HURRY = 1.5                 # a walk played this much faster stands in for a run the sheet does not have
 LIMP, LIMP_LEG = 0.85, 0.7  # how much slower a wounded man walks
 SHUFFLE = 1.2               # px a frame someone with no walk and no run drawn is moved, standing
-PERSONAL = 44               # how far from someone a person stops who is sent to the very spot he stands on
+PERSONAL = 58               # how far from someone a person stops who is sent to the very spot he stands on
+ARMED_STANDOFF = 78         # feet to feet when either holds a weapon or stands ready: a lean and a blade clear the other body
 LANE_APART = 14             # two people whose feet are no further apart than this up the picture share a lane
 KNOCK = 4                   # px a blow moves a man whose flinch was drawn on the spot
 WOUND_UP = {"head": 68, "shoulder": 57, "arm": 54, "chest": 50, "belly": 40, "leg": 22}   # px above the feet
@@ -809,6 +810,101 @@ class Role:
     def end_shift(self, action: str) -> int:
         return int(self.actions[action].get("end_shift_px", 0))
 
+    def has_distinct_dir(self, action: str, direction: str, holding: str | None = None) -> bool:
+        """Whether this sheet really draws `direction` apart from the side row.
+
+        A legacy sheet stores front, side and back on one row. Those characters stay in
+        profile. A posed utility prop (a phone, a compass) may use front or back only when
+        that direction has measured grip anchors and the grip sheet has its own row, so the
+        prop is never dropped by a view the hand was not drawn for.
+        """
+        if direction == "side":
+            return True
+        if direction not in {"front", "back"}:
+            return False
+        directions = ((self.doc.get("actions") or {}).get(action) or {}).get("directions") or {}
+        if not isinstance(directions, dict):
+            return False
+        side = directions.get("side")
+        view = directions.get(direction)
+        if not isinstance(side, dict) or not isinstance(view, dict):
+            return False
+        if "row" not in side or "row" not in view:
+            return False
+        try:
+            if int(view["row"]) == int(side["row"]):
+                return False
+        except (TypeError, ValueError):
+            return False
+        if holding and not weapon_is_natural(str(holding)):
+            grip = grip_class_of(str(holding))
+            if grip and not self._grip_dir_ready(action, direction, grip):
+                return False
+        return True
+
+    def _grip_dir_ready(self, action: str, direction: str, grip: str) -> bool:
+        """Measured anchors for this view, and a grip sheet whose row is not the side row."""
+        name = grip_variant_name(grip)
+        block = ((self.doc.get("grip_anchors") or {}).get(name) or {}).get(action)
+        if not isinstance(block, dict) or not _points_measured(block.get(direction)):
+            return False
+        return self._grip_sheet_has_distinct_row(name, action, direction)
+
+    def _grip_sheet_has_distinct_row(self, variant: str, action: str, direction: str) -> bool:
+        cache = getattr(self, "_grip_row_cache", None)
+        if cache is None:
+            cache = {}
+            self._grip_row_cache = cache
+        key = (variant, action, direction)
+        if key not in cache:
+            cache[key] = self._grip_rows_differ(variant, action, direction)
+        return cache[key]
+
+    def _grip_rows_differ(self, variant: str, action: str, direction: str) -> bool:
+        directions = ((self.actions.get(action) or {}).get("directions") or {})
+        side = directions.get("side") if isinstance(directions.get("side"), dict) else {}
+        view = directions.get(direction) if isinstance(directions.get(direction), dict) else {}
+        try:
+            side_row = int(side.get("row"))
+            view_row = int(view.get("row"))
+        except (TypeError, ValueError):
+            return False
+        if view_row == side_row:
+            return False
+        cell = self.doc.get("cell") or [0, 0]
+        try:
+            cell_h = int(cell[1])
+        except (TypeError, ValueError, IndexError):
+            return False
+        if cell_h <= 0:
+            return False
+        path = LIBRARY / "characters" / str(self.char_id) / "variants" / f"{variant}.png"
+        if not path.is_file():
+            return False
+        sheets = getattr(self, "_grip_sheet_cache", None)
+        if sheets is None:
+            sheets = {}
+            self._grip_sheet_cache = sheets
+        image = sheets.get(variant)
+        if image is None:
+            try:
+                from PIL import Image
+                image = Image.open(path).convert("RGBA")
+                image.load()
+            except OSError:
+                image = None
+            sheets[variant] = image
+        if image is None:
+            return False
+        width, height = image.size
+        if view_row < 0 or side_row < 0:
+            return False
+        if (view_row + 1) * cell_h > height or (side_row + 1) * cell_h > height:
+            return False
+        view_bytes = image.crop((0, view_row * cell_h, width, (view_row + 1) * cell_h)).tobytes()
+        side_bytes = image.crop((0, side_row * cell_h, width, (side_row + 1) * cell_h)).tobytes()
+        return view_bytes != side_bytes
+
     def muzzle(self, action: str) -> tuple[int, int]:
         """Muzzle of a levelled gun as (forward, up) from the feet."""
         spec = self.actions.get(action, {})
@@ -824,8 +920,10 @@ class Role:
 class Timeline:
     """An actor's tracks for a shot, built step by step; each step starts where the last ended."""
 
-    def __init__(self, role: Role, x: float, y: int, facing: int, holding: str | None) -> None:
+    def __init__(self, role: Role, x: float, y: int, facing: int, holding: str | None,
+                 dir_name: str = "side") -> None:
         self.role, self.x, self.y, self.facing, self.holding = role, float(x), y, facing, holding
+        self.dir = dir_name if dir_name in {"front", "side", "back"} else "side"
         self.cursor = 0
         self.tracks: list[dict] = []
         self.ground = y                   # the lane he walks on; `y` leaves it when he steps behind cover
@@ -837,6 +935,35 @@ class Timeline:
         """The action he is in the middle of, if the last step of this shot was one."""
         return self.tracks[-1]["action"] if self.tracks else ""
 
+    def _dir_ok(self, action: str, direction: str) -> bool:
+        """Side always plays. Front and back play only when this sheet really has them."""
+        if direction == "side":
+            return True
+        checker = getattr(self.role, "has_distinct_dir", None)
+        if checker is None:
+            return False
+        return bool(checker(action, direction, self.holding))
+
+    def _choose_dir(self, action: str, dx: float, dy: float, explicit) -> str:
+        """Profile on a sideways step. Back when walking up the picture, front when walking down.
+
+        An author who names `dir` wins when the sheet has that view. A still pose keeps the
+        direction he was already facing. A sheet with one row for every view stays in profile,
+        so a posed prop is never asked to sit on a hand that was not drawn.
+        """
+        if explicit is not None:
+            wanted = str(explicit)
+            if wanted in {"front", "side", "back"} and self._dir_ok(action, wanted):
+                return wanted
+            return "side"
+        if abs(dy) >= 8 and abs(dy) >= abs(dx) * 0.65:
+            desired = "back" if dy < 0 else "front"
+            return desired if self._dir_ok(action, desired) else "side"
+        if abs(dx) >= 4:
+            return "side"
+        current = self.dir if self.dir in {"front", "side", "back"} else "side"
+        return current if self._dir_ok(action, current) else "side"
+
     def _add(self, action: str, frames: int, to_x: float | None = None, to_y: int | None = None, **extra) -> None:
         if frames <= 0:
             return
@@ -844,9 +971,14 @@ class Timeline:
             extra["wounds"] = list(self.wounds)
         end_x = self.x if to_x is None else float(to_x)
         end_y = self.y if to_y is None else int(to_y)
+        dx, dy = end_x - self.x, end_y - self.y
+        explicit = extra.pop("dir") if "dir" in extra else None
+        track_dir = self._choose_dir(action, dx, dy, explicit)
         self.tracks.append({"start_frame": self.cursor, "end_frame": self.cursor + frames, "action": action,
-                            "dir": "side", "facing": self.facing,
+                            "dir": track_dir, "facing": self.facing,
                             "from": [round(self.x), self.y], "to": [round(end_x), end_y], **extra})
+        if abs(dx) >= 4 or abs(dy) >= 8:
+            self.dir = track_dir
         self.cursor += frames
         self.x, self.y = end_x, end_y
 
@@ -867,7 +999,13 @@ class Timeline:
         return self
 
     def turn(self, facing: int) -> "Timeline":
+        """Face left (-1) or right (1). Turning toward a person or a side of the street is profile.
+
+        A depth view is only for walking up or down the picture. A lane-dodge that glanced
+        toward the camera must not leave him staring at it after he turns to face someone.
+        """
         self.facing = facing
+        self.dir = "side"
         return self
 
     def reel(self, away: int, knock: int = KNOCK) -> "Timeline":
@@ -956,13 +1094,18 @@ class Timeline:
         self.tracks[index:] = pieces + later
         self.cursor += frames
 
-    def go(self, x: float, pace: str = "walk", y: int | None = None) -> "Timeline":
+    def go(self, x: float, pace: str = "walk", y: int | None = None, *, dir: str | None = None) -> "Timeline":
         """Walk or run to x at the speed the sprites were drawn for. He ends on his lane, or at `y`
-        (a few pixels up the picture is behind whatever stands on the lane)."""
+        (a few pixels up the picture is behind whatever stands on the lane).
+
+        `dir` forces the view for this step. A street lane-dodge passes ``side`` so the short
+        step between lanes is not read as walking toward or away from the camera.
+        """
         end_y = self.ground if y is None else int(y)
+        view = {} if dir is None else {"dir": dir}
         if abs(x - self.x) < 2 and abs(end_y - self.y) <= 6:
             if end_y != self.y:
-                self._add(self.role.act("idle", self.holding), 3, to_y=end_y)
+                self._add(self.role.act("idle", self.holding), 3, to_y=end_y, **view)
             return self
         # The ground he covers, across the street and up or down the picture: a walk to another
         # lane is as many steps as its slant is long.
@@ -975,7 +1118,7 @@ class Timeline:
             if not self.role.has("run"):
                 # No gait was drawn for him at all: he shifts across as he stands, at a walk's speed.
                 self.facing = self.facing if abs(x - self.x) < 1 else 1 if x > self.x else -1
-                self._add(self.role.act("idle", self.holding), max(4, round(distance / SHUFFLE)), to_x=x, to_y=end_y)
+                self._add(self.role.act("idle", self.holding), max(4, round(distance / SHUFFLE)), to_x=x, to_y=end_y, **view)
                 return self
             action, slow = "run", 0.6        # no walk drawn: his run, taken slowly
         other = "run" if action == "walk" else "walk"
@@ -997,10 +1140,13 @@ class Timeline:
         for gait, rate in gaits:
             speed = self.role.speed(gait, self.holding) * rate
             frames = max(3, round(distance / speed))
+            extra = dict(view)
+            if rate != 1.0:
+                extra["rate"] = rate
             if abs(distance - frames * speed) <= 0.2 * frames * speed:
-                self._add(gait, frames, to_x=x, to_y=end_y, **({} if rate == 1.0 else {"rate": rate}))
+                self._add(gait, frames, to_x=x, to_y=end_y, **extra)
                 return self
-        self._add(self.role.act("idle", self.holding), 4, to_x=x, to_y=end_y)
+        self._add(self.role.act("idle", self.holding), 4, to_x=x, to_y=end_y, **view)
         return self
 
 
@@ -1013,7 +1159,10 @@ class Place:
             raise ScreenplayError(f"no scene {scene_id!r} in the library")
         doc = _read(path)
         self.scene_id = scene_id
-        self.width = int(doc.get("size", [640, 320])[0])
+        size = doc.get("size") or [640, 320]
+        self.width = int(size[0])
+        self.height = int(size[1] if len(size) > 1 else 320)
+        self.template = str(doc.get("template") or "")
         self.ground = int((doc.get("lanes") or {}).get("near", 296))
         # Further up the picture is further from the camera: the far lane runs along the foot of
         # whatever stands behind the street (a wall, a gate), and `back` is that foot itself.
@@ -1048,6 +1197,19 @@ class Place:
     @property
     def dark(self) -> bool:
         return self.time == "night"
+
+    @property
+    def left_walled(self) -> bool:
+        """The walkable span starts inboard of the picture: a solid wall, not an open street."""
+        return self.walk[0] > 32
+
+    @property
+    def right_walled(self) -> bool:
+        return self.walk[1] < self.width - 32
+
+    @property
+    def is_corridor(self) -> bool:
+        return self.template == "corridor" or (self.left_walled and self.right_walled)
 
     def clamp(self, x: float) -> int:
         return int(max(self.walk[0], min(self.walk[1], round(x))))
@@ -1368,7 +1530,7 @@ class Director:
         shot.beat_do = self._cur_beat_do
         for role_id, spot in self.place.spots.items():
             timeline = Timeline(self.cast[role_id], spot["x"], self.place.ground + int(spot.get("dy", 0)),
-                                spot["facing"], spot["holding"])
+                                spot["facing"], spot["holding"], dir_name=str(spot.get("dir") or "side"))
             timeline.ground = self.place.ground
             timeline.gore = spot.get("gore")
             shot.actors[role_id] = timeline
@@ -1396,6 +1558,10 @@ class Director:
             if index < len(self._shot_floors):
                 shot.least = max(shot.least, self._shot_floors[index])
         shot.lines = list(lines or [])
+        if shot.kind == "fight":
+            # A lunge in the guard pose still crosses the armed standoff. Those frames are the
+            # cut's approach: show them as the slash so a held guard never rests inside a body.
+            self._paint_melee_approaches(shot)
         self._hold_blows(shot)
         if shot.cut:
             shot.frames = max([24, shot.cut] + [timeline.cursor for timeline in shot.actors.values()])
@@ -1414,7 +1580,8 @@ class Director:
                 action, extra = "die", {"gore": {**timeline.gore, "elapsed": since}}
             timeline.until(shot.frames, action, **extra)
             place.spots[role_id].update(x=timeline.x, facing=timeline.facing, holding=timeline.holding,
-                                        pose=shot.poses[role_id], dy=timeline.y - place.ground, gore=timeline.gore)
+                                        pose=shot.poses[role_id], dy=timeline.y - place.ground, gore=timeline.gore,
+                                        dir=timeline.dir if timeline.dir in {"front", "side", "back"} else "side")
         for event in shot.lasting:
             event["frames"] = max(1, shot.frames - event["offset"])
         if shot.place is not None:
@@ -1639,7 +1806,8 @@ class Director:
         shot.camera = ("fixed", place.camera_x(car_x))
         self._close(shot, lines)
         place.car = {"owner": role.id, "asset": asset, "x": car_x}
-        place.spots[role.id] = {"x": car_x + stand, "facing": -1, "holding": role.always_holds, "pose": "stand"}
+        place.spots[role.id] = {"x": car_x + stand, "facing": -1, "dir": "side",
+                                "holding": role.always_holds, "pose": "stand"}
         if beat.get("unload"):
             item = beat["unload"]
             slot, cargo = str(item["thing"]), str(item["asset"])
@@ -1725,9 +1893,11 @@ class Director:
         if target in place.landmarks:
             x = place.landmarks[target]
         elif target in self.cast and target in place.spots:
-            other = place.spots[target]["x"]
-            goal = place.clamp(other - (1 if other > here else -1) * max(short, 40))
-            return place.avoid_occluders(goal, y=place.ground, avoid_xs=[other], min_gap=PERSONAL - 4)
+            other_spot = place.spots[target]
+            other = other_spot["x"]
+            min_gap = self._pair_gap_spots(role, target, other_spot)
+            goal = place.clamp(other - (1 if other > here else -1) * max(short, min_gap))
+            return place.avoid_occluders(goal, y=place.ground, avoid_xs=[other], min_gap=min_gap - 4)
         elif target in {"car_door", "car", "cover", "car_tail"} and place.car:
             _, stand = self._door(place.car["asset"])
             x = place.car["x"] + (stand if target in {"car_door", "car"} else COVER_BEHIND_CAR)
@@ -1738,27 +1908,72 @@ class Director:
                                   f"landmarks here: {sorted(place.landmarks)}")
         return self._clear(role, place.clamp(x - (1 if x > here else -1) * short), coming)
 
+    def _armed_body(self, role: Role | None, holding, pose) -> bool:
+        """A drawn weapon, a ready stance, a weapon baked into every frame, or claws."""
+        if holding or pose in {"ready", "aim"}:
+            return True
+        if role is None:
+            return False
+        if role.always_holds:
+            return True
+        if any(weapon_is_natural(str(weapon)) for weapon in role.weapons):
+            return True
+        return any(bool(name) for name in (role.doc.get("natural_weapons") or []))
+
+    def _pair_gap_spots(self, role: Role, other_id: str, other_spot: dict | None) -> int:
+        """How far apart these two may be stood. A weapon, a natural weapon, or a ready stance
+        needs the armed standoff; otherwise a body's own breadth is enough."""
+        mine = self.place.spots.get(role.id) or {}
+        other = other_spot or {}
+        other_role = self.cast.get(other_id)
+        armed = (
+            self._armed_body(role, mine.get("holding"), mine.get("pose"))
+            or self._armed_body(other_role, other.get("holding"), other.get("pose"))
+        )
+        return ARMED_STANDOFF if armed else PERSONAL
+
+    def _body_gap(self, role_a: Role | None, holding_a, pose_a, role_b: Role | None, holding_b, pose_b) -> int:
+        armed = self._armed_body(role_a, holding_a, pose_a) or self._armed_body(role_b, holding_b, pose_b)
+        return ARMED_STANDOFF if armed else PERSONAL
+
     def _clear(self, role: Role, x: int, coming: int | None = None) -> int:
         """Two people are never stood on one spot. Someone sent to where another already stands
         (the same landmark, the same share of the street) stops a pace short of him, on the side
         he comes from (for someone walking into the place, the side of the frame he enters by);
-        the dead are not in anyone's way. Also avoids foreground occluders (>30% overlap)."""
+        the dead are not in anyone's way. A drawn weapon keeps the armed standoff. Also avoids
+        foreground occluders (>30% overlap)."""
         place = self.place
         mine = place.spots.get(role.id)
+        need = PERSONAL
+        for _pass in range(6):
+            changed = False
+            for other_id, spot in place.spots.items():
+                if other_id == role.id or spot.get("pose") == "down":
+                    continue
+                min_gap = self._pair_gap_spots(role, other_id, spot)
+                need = max(need, min_gap)
+                if abs(spot["x"] - x) >= min_gap - 4:
+                    continue
+                if mine is not None and mine["x"] != spot["x"]:
+                    side = 1 if mine["x"] > spot["x"] else -1
+                elif coming:
+                    side = 1 if coming > 0 else -1
+                else:
+                    side = 1 if spot["x"] < place.width / 2 else -1       # where there is more room
+                nudged = place.clamp(spot["x"] + side * min_gap)
+                if abs(nudged - spot["x"]) < min_gap - 4:
+                    # The wall ate the pace. The other side of him, when it has more room.
+                    alt = place.clamp(spot["x"] - side * min_gap)
+                    if abs(alt - spot["x"]) > abs(nudged - spot["x"]):
+                        nudged = alt
+                if nudged != x:
+                    x = nudged
+                    changed = True
+            if not changed:
+                break
         living_xs = [spot["x"] for other_id, spot in place.spots.items()
                      if other_id != role.id and spot.get("pose") != "down"]
-        for other_id, spot in place.spots.items():
-            if other_id == role.id or spot.get("pose") == "down" or abs(spot["x"] - x) >= PERSONAL - 4:
-                continue
-            if mine is not None and mine["x"] != spot["x"]:
-                side = 1 if mine["x"] > spot["x"] else -1
-            elif coming:
-                side = 1 if coming > 0 else -1
-            else:
-                side = 1 if spot["x"] < place.width / 2 else -1       # where there is more room
-            x = place.clamp(spot["x"] + side * PERSONAL)
-            break
-        return place.avoid_occluders(x, y=place.ground, avoid_xs=living_xs, min_gap=PERSONAL - 4)
+        return place.avoid_occluders(x, y=place.ground, avoid_xs=living_xs, min_gap=need - 4)
 
     def _walk(self, shot: Shot, role: Role, goal: float, pace: str = "walk", y: int | None = None) -> None:
         """Walk someone to `goal`, on his own lane or ending on the lane `y`, without walking
@@ -1771,26 +1986,38 @@ class Director:
         lane = me.ground if y is None else int(y)
         side = 1 if goal > me.x else -1
         low, high = min(me.x, goal) + 2, max(me.x, goal) - 2
-        standing = [other for name, other in shot.actors.items()
+        standing = [(name, other) for name, other in shot.actors.items()
                     if name != role.id and shot.poses.get(name) != "down" and low < other.x < high]
-        near = sorted((other.x for other in standing if abs(other.y - me.ground) <= LANE_APART), key=lambda x: x * side)
-        if not near:
+        blocking = sorted(
+            ((name, other) for name, other in standing if abs(other.y - me.ground) <= LANE_APART),
+            key=lambda item: item[1].x * side,
+        )
+        if not blocking:
             me.go(goal, pace, y=y)
             return
-        behind = place.far < me.ground - LANE_APART and not any(abs(other.y - place.far) <= LANE_APART for other in standing)
+        first_name, first = blocking[0]
+        last_name, last = blocking[-1]
+        gap_first = self._body_gap(role, me.holding, shot.poses.get(role.id), first.role, first.holding, shot.poses.get(first_name))
+        gap_last = self._body_gap(role, me.holding, shot.poses.get(role.id), last.role, last.holding, shot.poses.get(last_name))
+        behind = place.far < me.ground - LANE_APART and not any(abs(other.y - place.far) <= LANE_APART for _, other in standing)
         if not behind:
-            me.go(near[0] - side * PERSONAL, pace, y=y)       # nowhere to pass: he comes up to the first and stops
+            me.go(first.x - side * gap_first, pace, y=y)       # nowhere to pass: he comes up to the first and stops
             return
-        before, beyond = near[0] - side * PERSONAL, near[-1] + side * PERSONAL
+        before, beyond = first.x - side * gap_first, last.x + side * gap_last
         # Onto the far lane by a pace before the first of them (straight up to it when he is nearer than that already).
-        me.go(before if (before - me.x) * side > 2 else me.x, pace, y=place.far)
+        # An open street has no depth to walk: stepping behind a bystander and back down to the
+        # near lane is a sidestep, and it must stay in profile. A corridor (or a real walk up
+        # or down the floor, which does not come through this detour) still picks front or back
+        # from the step itself.
+        profile = None if place.is_corridor else "side"
+        me.go(before if (before - me.x) * side > 2 else me.x, pace, y=place.far, dir=profile)
         if lane == place.far or (goal - beyond) * side <= 2:
-            me.go(goal, pace, y=place.far)
+            me.go(goal, pace, y=place.far, dir=profile)
             if lane != place.far:
-                me.go(goal, pace, y=lane)
+                me.go(goal, pace, y=lane, dir=profile)
         else:
-            me.go(beyond, pace, y=place.far)
-            me.go(goal, pace, y=lane)
+            me.go(beyond, pace, y=place.far, dir=profile)
+            me.go(goal, pace, y=lane, dir=profile)
 
     def _do(self, shot: Shot, role: Role, activity: str, least: int = 0) -> None:
         """Stage one activity for a person who is already where it happens."""
@@ -1818,6 +2045,9 @@ class Director:
                 raise ScreenplayError(f"{role.id!r} has no such weapon to draw")
             if activity != "draw_gun":
                 self._pocket_utilities(shot, role)
+            if weapon and not Role.is_gun(weapon):
+                # The blade comes out only once the point is clear of the other face.
+                self._yield_blade_room(shot, role)
             if me.holding != weapon:
                 me.holding = weapon
                 me.play("draw_weapon", 8)
@@ -1837,7 +2067,9 @@ class Director:
         elif activity in {"stand", "rise", "lower"}:
             pose = "stand"
         elif activity == "turn":
-            me.turn(-me.facing)
+            # An author who names front, back, left or right already set the pose.
+            if not getattr(me, "facing_set", False):
+                me.turn(-me.facing)
         elif activity in {"wait", "hold", ""}:
             pass
         elif activity == "reel":
@@ -1866,13 +2098,25 @@ class Director:
         if other is None:
             me.hold("idle", max(least, 12))
             return pose
+        armed = (
+            self._armed_body(role, me.holding, pose)
+            or self._armed_body(other.role, other.holding, shot.poses.get(other.role.id))
+        )
+        min_gap = ARMED_STANDOFF if armed else PERSONAL
+        gap_now = abs(other.x - me.x)
         toward = 1 if other.x >= me.x else -1
         if back:
             toward = -toward
+        elif gap_now < min_gap:
+            # Already inside the standoff: do not step closer. Ease back, or hold if the wall is there.
+            toward = -toward
+            step = int(min_gap - gap_now)
         else:
-            step = int(max(0, min(step, abs(other.x - me.x) - PERSONAL)))
+            step = int(max(0, min(step, gap_now - min_gap)))
         goal = self.place.clamp(me.x + toward * step)
-        if abs(goal - me.x) >= 8:
+        if not back and gap_now <= min_gap and abs(goal - other.x) + 0.5 < gap_now:
+            goal = me.x
+        if abs(goal - me.x) >= 8 or (not back and gap_now < min_gap and abs(goal - me.x) >= 2):
             # A drawn blade or a set of claws often has no walk cycle. Slide in the guard
             # those sheets do have, so the weapon stays in the hand.
             if me.holding and not role.shown_armed("walk", me.holding):
@@ -1904,6 +2148,67 @@ class Director:
             return str(armed)
         return role.always_holds
 
+    @staticmethod
+    def _read_facing(beat: dict, facing: int) -> tuple[int, str]:
+        """`(facing, dir)` from a beat. Front and back keep the left/right he already had.
+
+        `facing` 1 and -1 are which way a profile looks. `dir` is the view: side, or the
+        camera-facing front, or the back turned to the camera.
+        """
+        name = beat.get("facing")
+        if name == "right":
+            return 1, "side"
+        if name == "left":
+            return -1, "side"
+        if name == "front":
+            return facing, "front"
+        if name == "back":
+            return facing, "back"
+        return facing, "side"
+
+    def _apply_facing(self, timeline: Timeline, beat: dict) -> None:
+        """Honor an explicit `facing` on this beat. Left and right are profile; front and back are depth."""
+        if beat.get("facing") not in {"front", "back", "left", "right"}:
+            return
+        face, dir_name = self._read_facing(beat, timeline.facing)
+        timeline.facing = face
+        timeline.dir = dir_name
+        timeline.facing_set = True
+
+    def _corridor_depth(self, place: Place, me: Timeline, goal: float, beat: dict) -> int | None:
+        """How far up or down the picture a corridor step goes when the beat names front or back.
+
+        The step has to be deep enough that it reads as walking into the hall or out toward
+        the camera, not as a crab-walk along the floor.
+        """
+        if not place.is_corridor:
+            return None
+        named = beat.get("facing")
+        if named not in {"front", "back"}:
+            return None
+        run = abs(float(goal) - me.x)
+        depth = max(16, int(math.ceil(run * 0.65)))
+        if named == "back":
+            return max(place.far, int(me.y) - depth)
+        return min(place.ground + 56, int(me.y) + depth)
+
+    def _settle_corridor_dir(self, shot: Shot, role: Role, beat: dict) -> None:
+        """After walking up a corridor, hold the view he arrived in.
+
+        Back when he is still looking up the hall toward the far end. Side when the beat
+        turns him toward another person.
+        """
+        me = shot.actors[role.id]
+        action = me.role.act("idle", me.holding)
+        named = beat.get("facing")
+        if named in {"left", "right"} or beat.get("toward"):
+            me.dir = "side"
+        elif named in {"front", "back"}:
+            me.dir = named if me.role.has_distinct_dir(action, str(named), me.holding) else "side"
+        elif me.role.has_distinct_dir(action, "back", me.holding):
+            me.dir = "back"
+        me.hold("idle", 8)
+
     def present(self, beat: dict) -> None:
         """Someone is already standing in the place when the sequence opens. Takes no screen time.
         With `parked`, his car is already parked beside him so a cold-open fight has cover and a getaway."""
@@ -1917,7 +2222,8 @@ class Director:
             place.car = {"owner": role.id, "asset": asset, "x": car_x}
             default_at = place.clamp(car_x + stand)
         x = self._target_x(role, beat.get("at", default_at))
-        place.spots[role.id] = {"x": x, "facing": 1 if beat.get("facing") == "right" else -1, "holding": holding,
+        face, dir_name = self._read_facing(beat, -1)
+        place.spots[role.id] = {"x": x, "facing": face, "dir": dir_name, "holding": holding,
                                 "pose": "ready" if beat.get("aiming") else "stand"}
 
     def enter(self, beat: dict) -> None:
@@ -1937,18 +2243,41 @@ class Director:
         lines = self._lines_of(beat)
         shot = self._open("calm", beat.get("mood", "threat" if holding else "quiet"))
         camera_x = place.camera_x(*(self._everyone(shot) + [stop]))
-        # He comes in from outside the frame, even where the frame ends at the end of the street:
-        # nobody is found standing half in the picture when the shot opens.
-        start = camera_x + VIEW_W + 14 if side > 0 else camera_x - 14
-        me = Timeline(role, start, place.ground, -side, holding)
+        # An open street: he comes in from outside the frame, even where the frame ends at the
+        # end of the street, so nobody is found standing half in the picture when the shot opens.
+        # A corridor or a walled side has no off-screen pavement. He steps in from the near
+        # foreground opening, already inside the walkable span, and walks up the floor.
+        walled_entry = place.is_corridor or (side < 0 and place.left_walled) or (side > 0 and place.right_walled)
+        if not walled_entry:
+            start = camera_x + VIEW_W + 14 if side > 0 else camera_x - 14
+            start_y = place.ground
+        else:
+            inner_lo = int(place.walk[0]) + 6
+            inner_hi = int(place.walk[1]) - 6
+            if inner_lo > inner_hi:
+                inner_lo, inner_hi = int(place.walk[0]), int(place.walk[1])
+            # side < 0 enters from the left, so he starts a step to the left of where he stops.
+            start = int(max(inner_lo, min(inner_hi, round(stop + side * 16))))
+            start_y = min(place.height - 8, place.ground + 56)
+        face, dir_name = self._read_facing(beat, -side)
+        me = Timeline(role, start, start_y, face, holding, dir_name=dir_name)
+        me.ground = place.ground
         shot.actors[role.id] = me
         shot.poses[role.id] = "ready" if beat.get("aiming", bool(holding)) else "stand"
-        place.spots[role.id] = {"x": start, "facing": -side, "holding": holding, "pose": shot.poses[role.id]}
+        place.spots[role.id] = {"x": start, "facing": face, "dir": dir_name, "holding": holding,
+                                "pose": shot.poses[role.id]}
         after = int(beat.get("after", 2))
         me.hold("idle", after)
         pace = beat.get("pace") or ("run" if beat.get("mood") in {"urgent", "alarm", "fight"} or (holding and place.fought) else "walk")
-        self._walk(shot, role, stop, pace)
-        me.turn(-side)
+        self._walk(shot, role, stop, pace, y=place.ground)
+        if beat.get("facing") in {"front", "back", "left", "right"}:
+            self._apply_facing(me, beat)
+        else:
+            me.turn(-side)
+        if place.is_corridor:
+            # The walk up the floor (dy about -56) is back when the sheet has that view.
+            # Hold it if he is still looking up the hall; turn side when he faces a person.
+            self._settle_corridor_dir(shot, role, beat)
         if holding and shot.poses[role.id] == "ready":
             # Someone walks in with a weapon up: whoever is standing about turns to face it.
             for other_id, other in shot.actors.items():
@@ -1966,6 +2295,7 @@ class Director:
         lines = self._lines_of(beat)
         shot = self._open("calm", beat.get("mood", "quiet"))
         me = shot.actors[role.id]
+        self._apply_facing(me, beat)
         start = me.x
         if beat.get("by") is not None:
             goal = place.clamp(start + float(beat["by"]))
@@ -1977,7 +2307,8 @@ class Director:
         hurried = beat.get("mood") in {"urgent", "alarm", "fight"} or any(
             pose == "ready" for name, pose in shot.poses.items() if name != role.id)
         me.hold("idle", 2 if hurried else 4)
-        self._walk(shot, role, goal, beat.get("pace") or ("run" if hurried else "walk"))
+        depth_y = self._corridor_depth(place, me, goal, beat)
+        self._walk(shot, role, goal, beat.get("pace") or ("run" if hurried else "walk"), y=depth_y)
         if beat.get("then"):
             self._do(shot, role, str(beat["then"]))
         elif beat.get("face"):
@@ -2009,6 +2340,7 @@ class Director:
         shot = self._open("calm", beat.get("mood", "quiet"))
         activity = str(beat.get("act") or beat["do"])
         me = shot.actors[role.id]
+        self._apply_facing(me, beat)
         start = me.x
         slot = beat.get("thing")
         thing = None
@@ -2204,6 +2536,7 @@ class Director:
         lines = self._lines_of(beat)
         shot = self._open("calm", beat.get("mood", "tense"))
         me = shot.actors[role.id]
+        self._apply_facing(me, beat)
         rest, extra = self._rest(role, shot.poses[role.id], me.holding)
         # He gestures as he talks, unless that would mean lowering a weapon he is pointing.
         free = shot.poses[role.id] == "stand" and role.has("talk") and role.shown_armed("talk", me.holding)
@@ -2257,6 +2590,12 @@ class Director:
             for role_id, pose in shot.poses.items():
                 if pose in {"ready", "cover"}:
                     shot.poses[role_id] = "stand"       # it is over: weapons come down
+        who = beat.get("who")
+        if who in shot.actors:
+            self._apply_facing(shot.actors[who], beat)
+        elif beat.get("facing") in {"front", "back", "left", "right"}:
+            for timeline in shot.actors.values():
+                self._apply_facing(timeline, beat)
         self._meanwhile(shot, beat)
         xs = self._everyone(shot) or [self.place.width / 2]
         self._frame(shot, *xs, tight=bool(beat.get("close")))
@@ -2519,6 +2858,10 @@ class Director:
         if kind == "blade":
             self._pocket_utilities(shot, role)
         if me.holding != weapon:
+            # The draw itself is a still pose. Open the gap before the weapon comes out,
+            # or the first frame of draw_weapon is already inside the other body.
+            if not Role.is_gun(weapon):
+                self._yield_blade_room(shot, role)
             me.holding = weapon
             me.play("draw_weapon", 6)
         if shot.poses[role.id] in {"cover", "kneel"} and kind == "gun":
@@ -3073,6 +3416,198 @@ class Director:
             return -defender.end_shift("parry") * (lands + 1) / defender.length("parry")
         return 0.0
 
+    def _yield_blade_room(self, shot: Shot, role: Role) -> None:
+        """Step back to the armed standoff before a blade is drawn, so the point never starts in a face."""
+        me = shot.actors[role.id]
+        place = self.place
+        for _attempt in range(4):
+            others = [other for name, other in shot.actors.items()
+                      if name != role.id and shot.poses.get(name) != "down" and not other.gore]
+            if not others:
+                return
+            other = min(others, key=lambda item: abs(item.x - me.x))
+            gap = abs(other.x - me.x)
+            if gap >= ARMED_STANDOFF:
+                return
+            away = -1 if other.x >= me.x else 1
+            safe_x = place.clamp(other.x + away * ARMED_STANDOFF)
+            if abs(safe_x - other.x) < ARMED_STANDOFF - 4 or (safe_x - me.x) * away <= 0:
+                return
+            if abs(safe_x - me.x) < 2:
+                return
+            me.go(safe_x, "walk")
+            me.turn(1 if other.x >= me.x else -1)
+
+    def _actor_x_at(self, timeline: Timeline, frame: int) -> float:
+        if not timeline.tracks:
+            return timeline.x
+        for track in timeline.tracks:
+            start, end = track["start_frame"], track["end_frame"]
+            if start <= frame < end:
+                span = end - start
+                along = 0.0 if span <= 0 else (frame - start) / span
+                return track["from"][0] + (track["to"][0] - track["from"][0]) * along
+        if frame < timeline.tracks[0]["start_frame"]:
+            return float(timeline.tracks[0]["from"][0])
+        return float(timeline.tracks[-1]["to"][0])
+
+    def _is_melee_threat(self, shot: Shot, name: str, other: Timeline) -> bool:
+        if other.holding or other.role.always_holds or shot.poses.get(name) in {"ready", "aim"}:
+            return True
+        return any(weapon_is_natural(weapon) for weapon in other.role.weapons)
+
+    def _track_at(self, timeline: Timeline, frame: int) -> dict | None:
+        for track in timeline.tracks:
+            if track["start_frame"] <= frame < track["end_frame"]:
+                return track
+        if timeline.tracks and frame >= timeline.tracks[-1]["end_frame"]:
+            return timeline.tracks[-1]
+        return timeline.tracks[0] if timeline.tracks else None
+
+    def _track_crosses_standoff(self, shot: Shot, role_id: str, track: dict) -> bool:
+        frames = [int(track["start_frame"])]
+        last = int(track["end_frame"]) - 1
+        if last > frames[0]:
+            frames.append(last)
+        me = shot.actors[role_id]
+        me_threat = self._is_melee_threat(shot, role_id, me)
+        for frame in frames:
+            x = self._actor_x_at(me, frame)
+            for name, other in shot.actors.items():
+                if name == role_id:
+                    continue
+                # The pose at the end of the shot is not the pose during the approach.
+                # A man who falls on the last cut was on his feet for the lunge.
+                theirs = self._track_at(other, frame)
+                if theirs is None or theirs.get("action") == "die" or theirs.get("gore"):
+                    continue
+                need = ARMED_STANDOFF if (me_threat or self._is_melee_threat(shot, name, other)) else PERSONAL
+                if abs(x - self._actor_x_at(other, frame)) < need - 1:
+                    return True
+        return False
+
+    def _paint_melee_approaches(self, shot: Shot) -> None:
+        """Guard, walk and run tracks that enter the armed standoff just before a cut are the lunge.
+
+        They keep their feet. Only the pose changes to the slash, held, so a stationary guard is
+        never the thing overlapping the other body. The real cut still owns the frame it lands on."""
+        protected = {"slash", "parry", "hit", "die", "dodge_back", "stagger", "draw_weapon",
+                     "kneel_down", "pickup_low", "crouch_cover"}
+        for role_id, timeline in shot.actors.items():
+            if not timeline.role.has("slash"):
+                continue
+            tracks = timeline.tracks
+            index = 0
+            while index < len(tracks):
+                if tracks[index].get("action") != "slash" or tracks[index].get("gore"):
+                    index += 1
+                    continue
+                cursor = index - 1
+                while cursor >= 0:
+                    track = tracks[cursor]
+                    action = track.get("action")
+                    if action in protected or track.get("gore") or track.get("hop"):
+                        break
+                    if not self._track_crosses_standoff(shot, role_id, track):
+                        break
+                    track["action"] = "slash"
+                    track["rate"] = 0
+                    track["anim_offset"] = 0
+                    cursor -= 1
+                while index < len(tracks) and tracks[index].get("action") == "slash":
+                    index += 1
+
+    def _blade_hold_at(self, me: Timeline) -> int | None:
+        if not me.tracks:
+            return None
+        last = me.tracks[-1]
+        action = last.get("action")
+        if action not in {"slash", "parry"} or not me.role.has(action):
+            return None
+        whole = me.role.length(action)
+        offset = int(last.get("anim_offset", 0))
+        if last.get("rate", 1) == 0:
+            return min(max(0, offset), whole - 1)
+        played = last["end_frame"] - last["start_frame"]
+        return min(whole - 1, max(0, offset + played - 1))
+
+    def _cover_with_blade(self, me: Timeline, until: int, down: bool) -> None:
+        if down or me.gore or until <= me.cursor:
+            return
+        hold_at = self._blade_hold_at(me)
+        if hold_at is None:
+            return
+        me._add(me.tracks[-1]["action"], until - me.cursor, anim_offset=hold_at, rate=0)
+
+    def _combat_shift(self, me: Timeline, dest: float, down: bool) -> None:
+        if down or me.gore or abs(dest - me.x) < 2:
+            return
+        hold_at = self._blade_hold_at(me)
+        action = me.tracks[-1]["action"] if hold_at is not None and me.tracks else None
+        if action is None and self._armed_body(me.role, me.holding, None):
+            # Opening the gap out of a still aim. The slide is the cut's frame, so the feet
+            # can cross the old distance without a resting pose sitting inside it.
+            # An unarmed man (a lamp in his other hand) walks clear; he does not grow a slash.
+            for candidate in ("slash", "parry"):
+                if me.role.has(candidate):
+                    action = candidate
+                    landed = me.role.landing(candidate, 0.4 if candidate == "slash" else 0.35)
+                    hold_at = min(max(0, landed), me.role.length(candidate) - 1)
+                    break
+        if action is None or hold_at is None:
+            me.go(dest, "walk")
+            return
+        frames = max(3, round(abs(dest - me.x) / DASH))
+        me._add(action, frames, to_x=dest, anim_offset=hold_at, rate=0)
+
+    def _recover_standoff(self, shot: Shot, *roles: Role) -> None:
+        """After the blades have met, open the living fighters back to a standoff.
+
+        The step back rides the cut or the block already playing, so the held frames at the end of
+        the shot are clear of each other and the lunge itself is left where the blade lands."""
+        found: list[tuple[Timeline, bool]] = []
+        for role in roles:
+            if role.id not in shot.actors:
+                continue
+            timeline = shot.actors[role.id]
+            down = shot.poses.get(role.id) == "down" or bool(timeline.gore)
+            found.append((timeline, down))
+        if len(found) < 2:
+            return
+        (first, first_down), (second, second_down) = found[0], found[1]
+        armed = (
+            self._armed_body(first.role, first.holding, shot.poses.get(first.role.id))
+            or self._armed_body(second.role, second.holding, shot.poses.get(second.role.id))
+        )
+        need = ARMED_STANDOFF if armed else PERSONAL
+        end = max(first.cursor, second.cursor)
+        if abs(first.x - second.x) < need - 1:
+            place = self.place
+            left, left_down = (first, first_down) if first.x <= second.x else (second, second_down)
+            right, right_down = (second, second_down) if left is first else (first, first_down)
+            short = need - (right.x - left.x)
+            move_left, move_right = not left_down, not right_down
+            if move_left and move_right:
+                left_share = right_share = short / 2
+            elif move_left:
+                left_share, right_share = short, 0
+            else:
+                left_share, right_share = 0, short
+            left_x = place.clamp(left.x - left_share) if move_left else left.x
+            right_x = place.clamp(right.x + right_share) if move_right else right.x
+            got = (left.x - left_x) + (right_x - right.x)
+            remain = short - got
+            if remain > 1 and move_left:
+                left_x = place.clamp(left_x - remain)
+                remain = short - ((left.x - left_x) + (right_x - right.x))
+            if remain > 1 and move_right:
+                right_x = place.clamp(right_x + remain)
+            self._combat_shift(left, left_x, left_down)
+            self._combat_shift(right, right_x, right_down)
+            end = max(end, left.cursor, right.cursor)
+        self._cover_with_blade(first, end, first_down)
+        self._cover_with_blade(second, end, second_down)
+
     def _exchange(self, shot: Shot, attacker: Role, defender: Role, kind: str, where: str | None = None,
                   depth: int = 0, quick: bool = False, lead_in: int = 0) -> None:
         """One cut and what the other man does about it: "parry", "dodge", "riposte" (he blocks
@@ -3088,11 +3623,21 @@ class Director:
         for _ in range(lead_in):
             self._exchange(shot, attacker, defender, "graze", depth=depth + 1, quick=True)
             d.cut_at(a.cursor)
+        if not quick and abs(a.x - d.x) < ARMED_STANDOFF - 1:
+            # The breath before a new exchange is a still guard. Open it out of the blades first.
+            self._recover_standoff(shot, attacker, defender)
         side = 1 if d.x > a.x else -1
         guard, ward = attacker.stance(a.holding), defender.stance(d.holding)
         now = max(a.cursor, d.cursor)
-        a.turn(side).until(now, guard)
-        d.turn(-side).until(now, ward)
+        a.turn(side)
+        d.turn(-side)
+        if abs(a.x - d.x) < ARMED_STANDOFF - 1:
+            # Still inside a clash: catch up on the cut, not on a resting aim.
+            self._cover_with_blade(a, now, False)
+            self._cover_with_blade(d, now, False)
+        else:
+            a.until(now, guard)
+            d.until(now, ward)
         drawn = attacker.has("slash")
         # A cut that lands reaches the man; one that is blocked reaches his blade, a little short of him.
         reach = attacker.reach() + (BLOCK_GAP if kind in {"parry", "riposte", "bind", "flurry"} else 0)
@@ -3109,7 +3654,7 @@ class Director:
             a.dash(stand, guard)
         elif gap <= -2:
             a.dash(stand, guard, face=side)         # too close to swing: a hop back, still facing him
-        if depth == 0 and not quick:
+        if depth == 0 and not quick and abs(a.x - d.x) >= ARMED_STANDOFF - 1:
             a.hold(guard, 2)
         swing = a.cursor
         lands = swing + lead
@@ -3132,6 +3677,8 @@ class Director:
             self._exchange(shot, attacker, defender, "parry", depth=depth + 1, quick=True)
         else:
             self._struck(shot, defender, lands, kind, side, gun=False, where=where, arms=arms)
+        if depth == 0 and not quick:
+            self._recover_standoff(shot, attacker, defender)
 
     def _string(self, shot: Shot, attacker: Role, defender: Role, cuts: int, locked: bool = False) -> None:
         """A run of quick cuts, every one of them blocked: blade on blade about three times a
@@ -3260,7 +3807,11 @@ class Director:
         }
 
     def _face_off(self, shot: Shot, attacker: Role, defender: Role) -> tuple[Timeline, Timeline, int, str, str]:
-        """Both men brought to the same frame, facing each other, on guard."""
+        """Both men brought to the same frame, facing each other, on guard.
+
+        A guard is a still pose. It is never held inside the armed standoff: they open the gap
+        first, and only then stand ready."""
+        self._recover_standoff(shot, attacker, defender)
         a, d = shot.actors[attacker.id], shot.actors[defender.id]
         side = 1 if d.x > a.x else -1
         guard, ward = attacker.stance(a.holding), defender.stance(d.holding)
@@ -3515,6 +4066,7 @@ class Director:
             getattr(self, f"_{kind}")(shot, attacker, defender)
         else:
             self._string(shot, attacker, defender, 3)
+        self._recover_standoff(shot, attacker, defender)
 
     def _pass_cut(self, shot: Shot, attacker: Role, defender: Role, result: str, where: str | None = None) -> None:
         """The cut made at a run, past the other man. He measures the distance, goes through in one
@@ -3714,6 +4266,9 @@ class Director:
                 while far() + 28 < self._need(share):
                     self._string(shot, *((first, second) if turn % 2 == 0 else (second, first)), 3)
                     turn += 1
+            # The pause between rounds, and the hold after the last clash, is a still aim.
+            # It stands at the armed standoff, never at the distance the blade just reached.
+            self._recover_standoff(shot, first, second)
             end = max(a.cursor, b.cursor) + 6
             for role, timeline in ((first, a), (second, b)):
                 if shot.poses[role.id] == "ready":

@@ -1,0 +1,15 @@
+{
+  "provider": "fal",
+  "model": "fal-ai/flux-2/klein/4b/edit",
+  "prompt": "Keep the exact same character, exact same 16-bit pixel art style, exact same palette, hair, and outfit from the reference image. Rotate the character to a direct straight-on BACK VIEW facing directly away from the camera, showing the back of the head, hair, shoulders, coat/hoodie back, pants, and boots. Full body head to shoes, standing upright in a relaxed neutral pose, arms hanging naturally at sides, crisp dark pixel outline, flat solid pure magenta #FF00FF background, no shadow, no text, no props. tall lanky eerie urban legend monster wearing a crooked green-and-white striped convenience store clerk vest over pale grey shirt and dark slacks, completely smooth blank pale faceless head with zero facial features, , long curved pale bone claws with crimson tips growing DIRECTLY and SEAMLESSLY from his fingers and wrists, zero floating claws, zero detached fragments long pale red-tipped claws hanging straight down at sides",
+  "size": [
+    768,
+    1024
+  ],
+  "seed": 7091,
+  "input_hash": "1c34e011ddb7f9b8f5e53396238b53697bfc6d21e3849d009a3f26e46382bf07",
+  "estimated_cost_usd": 0.007864,
+  "megapixels": 0.786432,
+  "tag": "faceless_clerk-cardinal-back",
+  "cached": false
+}

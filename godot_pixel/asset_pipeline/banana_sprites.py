@@ -12,7 +12,9 @@ tall uses ``128×96`` (foot ``64, 92``).
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import io
 import json
 import os
 import sys
@@ -33,6 +35,9 @@ import character_contract  # noqa: E402
 import sprite_finish  # noqa: E402
 from pixelize import Palette, _compose, _despeckle, _index_map, add_outline, pixelize  # noqa: E402
 from providers import gemini_client  # noqa: E402
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from asset_pipeline.providers import fal_client  # noqa: E402
 from sprite_finish import (  # noqa: E402
     STD_CELL,
     STD_FOOT,
@@ -1033,13 +1038,14 @@ def _wrist_edge(frame: np.ndarray) -> tuple[int, int] | None:
 
 # Resting actions keep talons hanging down. Combat actions aim, cut, and block.
 _DOWN_CLAW_MOTIONS = {"idle", "look", "walk", "talk", "react", "use", "stoop", "sit", "hit", "reach"}
-# (torso drop in px, forward lean). Positive lean moves the head toward the nose.
-_AIM_KEYS = ((8, 14), (11, 16), (9, 15), (12, 16), (8, 14), (10, 15))
-_SLASH_KEYS = ((3, -14), (5, -18), (7, 18), (9, 22), (8, 18), (5, 8), (2, 3), (1, 0))
-_PARRY_KEYS = ((7, -5), (9, -7), (8, -6), (9, -7), (7, -5), (6, -4))
-_DODGE_KEYS = ((4, -6), (7, -10), (10, -13), (11, -13), (8, -9), (4, -5))
-_DRAW_KEYS = ((1, 1), (3, 4), (6, 7), (8, 8))
-_HIT_KEYS = ((2, -8), (4, -12), (3, -10), (1, -6))
+# (knee compression in px, spine lean). Positive lean moves the head toward the nose.
+# Compression stays in the knees. Lean is one curve from the ankle, never a hip hinge.
+_AIM_KEYS = ((3, 4), (4, 5), (3, 4), (4, 5), (3, 4), (4, 5))
+_SLASH_KEYS = ((2, -5), (3, -7), (4, 8), (5, 10), (4, 8), (3, 4), (1, 2), (0, 0))
+_PARRY_KEYS = ((3, -3), (4, -4), (3, -3), (4, -4), (3, -3), (2, -2))
+_DODGE_KEYS = ((3, -4), (5, -6), (7, -8), (7, -8), (5, -6), (3, -4))
+_DRAW_KEYS = ((1, 1), (2, 2), (3, 3), (3, 4))
+_HIT_KEYS = ((1, -4), (3, -6), (2, -5), (1, -3))
 _BREATHE_LIFT = (0, 1, 2, 2, 1, 0, 1, 0)
 _BREATHE_SWAY = (0, 1, 0, -1, 0, 1, -1, 1)
 
@@ -1086,12 +1092,63 @@ def _hip_y(frame: np.ndarray) -> int:
     return min(int(frame.shape[0]) - 2, int(FOOT[1]) - 32)
 
 
-def _lean_dx(y: int, lean: int, hip: int) -> int:
-    """Hinge at the hip so the waist stays on the legs and the chest still leans."""
-    if y >= hip:
+def _lean_dx(y: int, lean: int, hip: int, head_y: int | None = None) -> int:
+    """Continuous spine lean. Zero at the ankle, full lean at the head.
+
+    ``hip`` is accepted so older callers keep working. The offset does not hinge
+    there: legs, waist, torso, and head share one curve.
+    """
+    del hip
+    if lean == 0:
         return 0
-    weight = (hip - y) / max(1, hip)
-    return int(round(lean * weight))
+    foot_y = int(FOOT[1])
+    ankle = foot_y - 4
+    if y >= ankle:
+        return 0
+    crown = max(0, foot_y - int(BODY_H)) if head_y is None else int(head_y)
+    span = max(1, ankle - crown)
+    t = (ankle - y) / span
+    if t <= 0:
+        return 0
+    if t > 1:
+        t = 1.0
+    return int(round(float(lean) * (float(t) ** 1.35)))
+
+
+def _bend_anchors(frame: np.ndarray) -> tuple[int, int, int, int, int]:
+    """Foot line, ankle, top of the knee band, crown, and hip."""
+    height = int(frame.shape[0])
+    foot_y = min(int(FOOT[1]), height - 1)
+    ankle = max(0, foot_y - 4)
+    hip = min(height - 2, foot_y - 32)
+    knee_top = max(0, min(ankle, hip - 4))
+    solid_y = np.nonzero(frame[..., 3] == 255)[0]
+    head_y = int(solid_y.min()) if len(solid_y) else max(0, foot_y - int(BODY_H))
+    return foot_y, ankle, knee_top, head_y, hip
+
+
+def _bend_compress(drop: int, ankle: int, knee_top: int) -> int:
+    """How many rows the knee band gives up. At least three rows of leg remain."""
+    band = max(1, ankle - knee_top)
+    return min(max(0, int(drop)), max(0, band - 3))
+
+
+def _map_bend_point(frame: np.ndarray, x: int, y: int, drop: int, lean: int) -> tuple[int, int]:
+    """Where one body pixel lands after the knee compression and the spine curve."""
+    _foot_y, ankle, knee_top, head_y, hip = _bend_anchors(frame)
+    compress = _bend_compress(drop, ankle, knee_top)
+    if y >= ankle:
+        ny = y
+    elif y >= knee_top:
+        src_span = max(1, ankle - knee_top)
+        dest_top = knee_top + compress
+        dest_span = max(1, ankle - dest_top)
+        ny = dest_top + int(round((y - knee_top) * dest_span / src_span))
+    else:
+        ny = y + compress
+    ny = int(np.clip(ny, 0, frame.shape[0] - 1))
+    nx = int(np.clip(x + _lean_dx(ny, lean, hip, head_y), 0, frame.shape[1] - 1))
+    return nx, ny
 
 
 def _join_body(frame: np.ndarray, max_gap: int = 6) -> np.ndarray:
@@ -1136,30 +1193,56 @@ def _join_body(frame: np.ndarray, max_gap: int = 6) -> np.ndarray:
     return out
 
 
-def _drop_upper(frame: np.ndarray, drop: int, lean: int) -> np.ndarray:
-    """Slide the head and torso down and lean them, leaving the feet planted.
+def _bend_body(frame: np.ndarray, drop: int, lean: int) -> tuple[np.ndarray, int]:
+    """Compress the knees and lean the whole spine. Returns the planted frame and the plant shift.
 
-    The thighs disappear under the torso, so the pose reads as bent knees
-    without squashing the head into a shorter person.
+    Vertical ``drop`` resamples the lower-leg band (``hip - 4`` down to the ankle) with
+    nearest-neighbor rows, so the coat hem slides down onto bent knees instead of
+    stacking on the thighs. Horizontal ``lean`` is ``lean * ((ankle - y) / span) ** 1.35``,
+    zero at the ankle and full at the head. Adjacent rows differ by about one pixel,
+    so the waist has no kink.
     """
-    if drop <= 0 and lean == 0:
-        return frame
-    hip = _hip_y(frame)
-    out = frame.copy()
-    out[: hip + 1] = 0
-    height, width = frame.shape[:2]
-    for y in range(hip + 1):
-        row = frame[y]
+    if int(drop) <= 0 and int(lean) == 0:
+        return frame, 0
+    height = int(frame.shape[0])
+    mask = frame[..., 3] == 255
+    if not mask.any():
+        return frame, 0
+    foot_y, ankle, knee_top, head_y, hip = _bend_anchors(frame)
+    compress = _bend_compress(drop, ankle, knee_top)
+    out = np.zeros_like(frame)
+
+    def paste(src_y: int, dst_y: int) -> None:
+        if not (0 <= src_y < height and 0 <= dst_y < height):
+            return
+        row = frame[src_y]
         if not (row[..., 3] == 255).any():
-            continue
-        ny = y + max(0, drop)
-        dx = _lean_dx(y, lean, hip)
-        if not (0 <= ny < height):
-            continue
-        moved = _shift_row(row, dx)
+            return
+        moved = _shift_row(row, _lean_dx(dst_y, lean, hip, head_y))
         opaque = moved[..., 3] == 255
-        out[ny, opaque] = moved[opaque]
-    return _join_body(out)
+        out[dst_y, opaque] = moved[opaque]
+
+    for y in range(0, knee_top):
+        paste(y, y + compress)
+    dest_top = knee_top + compress
+    src_span = max(1, ankle - knee_top)
+    dest_span = max(1, ankle - dest_top)
+    for y in range(dest_top, ankle + 1):
+        src_y = knee_top + int(round((y - dest_top) * src_span / dest_span))
+        paste(int(np.clip(src_y, knee_top, ankle)), y)
+    for y in range(ankle + 1, height):
+        row = frame[y]
+        if (row[..., 3] == 255).any():
+            opaque = row[..., 3] == 255
+            out[y, opaque] = row[opaque]
+    planted, delta = plant_feet(_join_body(out), foot_y)
+    return planted, int(delta)
+
+
+def _drop_upper(frame: np.ndarray, drop: int, lean: int) -> np.ndarray:
+    """Bend the whole body from the ankle to the head and keep the feet planted."""
+    planted, _delta = _bend_body(frame, drop, lean)
+    return planted
 
 
 def _breathe(frame: np.ndarray, lift: int, sway: int) -> np.ndarray:
@@ -2233,6 +2316,533 @@ def _price(model: str) -> float:
     return float(IMAGE_PRICE_USD.get(model, DEFAULT_PRICE))
 
 
+CARDINAL_SIZE = (768, 1024)
+_FRONT_PROMPT = (
+    "Keep the exact same character, exact same 16-bit pixel art style, exact same palette, face, hair, "
+    "and outfit from the reference image. Rotate the character to a direct straight-on FRONT VIEW facing "
+    "directly toward the camera. Full body head to shoes, standing upright in a relaxed neutral pose, "
+    "arms hanging naturally at sides, feet slightly apart, crisp dark pixel outline, flat solid pure "
+    "magenta #FF00FF background, no shadow, no text, no props."
+)
+_BACK_PROMPT = (
+    "Keep the exact same character, exact same 16-bit pixel art style, exact same palette, hair, and "
+    "outfit from the reference image. Rotate the character to a direct straight-on BACK VIEW facing "
+    "directly away from the camera, showing the back of the head, hair, shoulders, coat/hoodie back, "
+    "pants, and boots. Full body head to shoes, standing upright in a relaxed neutral pose, arms hanging "
+    "naturally at sides, crisp dark pixel outline, flat solid pure magenta #FF00FF background, no shadow, "
+    "no text, no props."
+)
+_WALK_BOB = (0, 1, 1, 0, 0, 1, 1, 0)
+_LEFT_LIFT = (0, 2, 3, 0, 0, 0, 0, 0)
+_RIGHT_LIFT = (0, 0, 0, 0, 0, 2, 3, 0)
+_VIEW_PHRASES = (
+    "uncanny hunched side-profile posture",
+    "hunched side-profile posture",
+    "side profile facing right",
+    "side-profile posture",
+    "side profile",
+    "side-profile",
+    "facing right",
+)
+
+
+def _rgb_for_cutout(source) -> np.ndarray:
+    """RGB with transparency flattened onto pure magenta, matching the side-profile key."""
+    if isinstance(source, (str, Path)):
+        return _rgb_of(Path(source))
+    if isinstance(source, Image.Image):
+        rgba = source.convert("RGBA")
+        base = Image.new("RGB", rgba.size, MAGENTA)
+        base.paste(rgba, mask=rgba.getchannel("A"))
+        return np.asarray(base, dtype=np.uint8)
+    arr = np.asarray(source)
+    if arr.ndim != 3 or arr.shape[2] < 3:
+        raise BoardError("cutout expected an image")
+    if arr.shape[2] == 3:
+        return np.array(arr[..., :3], dtype=np.uint8, copy=True)
+    rgb = np.array(arr[..., :3], dtype=np.uint8, copy=True)
+    rgb[arr[..., 3] < 128] = MAGENTA
+    return rgb
+
+
+def cutout(source) -> Image.Image:
+    """Key the magenta backdrop and return one cropped RGBA figure.
+
+    Same chroma key as the side-profile reference (``key_rgb`` plus a tight crop).
+    Nearby pieces such as hair stay; a distant shadow does not.
+    """
+    rgb = _rgb_for_cutout(source)
+    mask, clean = key_rgb(rgb)
+    count, labels, stats, _centroids = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
+    if count > 2:
+        main = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+        mx, my, mw, mh = (int(stats[main, cv2.CC_STAT_LEFT]), int(stats[main, cv2.CC_STAT_TOP]),
+                          int(stats[main, cv2.CC_STAT_WIDTH]), int(stats[main, cv2.CC_STAT_HEIGHT]))
+        keep = np.zeros(count, dtype=bool)
+        keep[main] = True
+        pad = 12
+        for idx in range(1, count):
+            if idx == main or int(stats[idx, cv2.CC_STAT_AREA]) < 24:
+                continue
+            x = int(stats[idx, cv2.CC_STAT_LEFT])
+            y = int(stats[idx, cv2.CC_STAT_TOP])
+            w = int(stats[idx, cv2.CC_STAT_WIDTH])
+            h = int(stats[idx, cv2.CC_STAT_HEIGHT])
+            separated = x > mx + mw + pad or mx > x + w + pad or y > my + mh + pad or my > y + h + pad
+            if not separated:
+                keep[idx] = True
+        mask = keep[labels]
+    ys, xs = np.nonzero(mask)
+    if len(xs) < 40:
+        raise BoardError("cutout has no figure")
+    return _rgba_crop(
+        clean, mask,
+        int(xs.min()), int(ys.min()),
+        int(xs.max() - xs.min()) + 1, int(ys.max() - ys.min()) + 1,
+    )
+
+
+def _magenta_data_uri(path: Path) -> str:
+    """``reference.png`` flattened onto ``#FF00FF`` as a PNG data URI. The URI is never logged."""
+    rgba = Image.open(path).convert("RGBA")
+    canvas = Image.new("RGB", rgba.size, MAGENTA)
+    canvas.paste(rgba, mask=rgba.getchannel("A"))
+    buffer = io.BytesIO()
+    canvas.save(buffer, format="PNG")
+    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    return "data:image/png;base64," + encoded
+
+
+def _sanitized_appearance(casting: dict | None) -> str:
+    text = " ".join(str((casting or {}).get("appearance") or "").split())
+    for phrase in _VIEW_PHRASES:
+        text = text.replace(phrase, " ")
+    return " ".join(text.split()).strip(" ,.;")
+
+
+def _hairpin_back(casting: dict | None) -> bool:
+    casting = casting or {}
+    meta = casting.get("meta") if isinstance(casting.get("meta"), dict) else {}
+    blob = " ".join([
+        str(casting.get("char_id") or ""),
+        str(casting.get("appearance") or ""),
+        str(meta.get("name") or ""),
+        str(meta.get("title") or ""),
+        " ".join(str(tag) for tag in (meta.get("tags") or [])),
+    ]).lower()
+    return any(token in blob for token in ("hairpin", "daoist", "tao_xuanqing", "tao xuanqing", "道", "簪"))
+
+
+def _cardinal_suffix(casting: dict | None, view: str) -> str:
+    """Character-specific appearance appended after the shared turnaround prompt."""
+    casting = casting or {}
+    bits: list[str] = []
+    appearance = _sanitized_appearance(casting)
+    if appearance:
+        bits.append(appearance)
+    natural = set(_natural_ids(casting))
+    if "yao_claw" in natural and view == "front":
+        bits.append(
+            "completely smooth blank pale faceless head with zero eyes or facial features, "
+            "pale bony red-tipped claws hanging straight down at sides"
+        )
+    if view == "back" and _hairpin_back(casting):
+        bits.append("small wooden hairpin at the back of the hair")
+    if "yao_claw" in natural and view == "back":
+        bits.append("long pale red-tipped claws hanging straight down at sides")
+    unique: list[str] = []
+    for bit in bits:
+        if bit and bit not in unique:
+            unique.append(bit)
+    return " ".join(unique)
+
+
+def _cardinal_prompt(view: str, casting: dict | None) -> str:
+    base = _FRONT_PROMPT if view == "front" else _BACK_PROMPT
+    extra = _cardinal_suffix(casting, view)
+    if not extra:
+        return base
+    return base + " " + extra
+
+
+def _casting_for_folder(folder: Path, casting: dict | None) -> dict:
+    if casting:
+        return casting
+    factory = CASTINGS.get(folder.name)
+    if factory is not None:
+        return factory()
+    appearance = ""
+    natural: list[str] = []
+    seed = 7000
+    document_path = folder / "character.json"
+    if document_path.is_file():
+        try:
+            document = json.loads(document_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            document = {}
+        if isinstance(document, dict):
+            natural = [str(item) for item in (document.get("natural_weapons") or [])]
+    source_path = folder / "source.json"
+    if source_path.is_file():
+        try:
+            source = json.loads(source_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            source = {}
+        if isinstance(source, dict):
+            appearance = str(source.get("prompt") or "")
+            try:
+                seed = int(source.get("seed") or seed)
+            except (TypeError, ValueError):
+                seed = 7000
+    return {
+        "char_id": folder.name,
+        "appearance": appearance,
+        "natural_weapons": natural,
+        "seed": seed,
+    }
+
+
+def _cardinal_reference_valid(path: Path) -> bool:
+    """True when a cached turnaround still keys into one standing full-body figure."""
+    if not path.is_file() or path.stat().st_size < 4096:
+        return False
+    try:
+        rgb = _rgb_of(path)
+    except Exception:
+        return False
+    edge = np.concatenate([
+        rgb[:4].reshape(-1, 3),
+        rgb[-4:].reshape(-1, 3),
+        rgb[:, :4].reshape(-1, 3),
+        rgb[:, -4:].reshape(-1, 3),
+    ])
+    if float(edge.astype(np.float32).std(axis=0).max()) > 36.0:
+        return False
+    try:
+        figure = cutout(path)
+    except BoardError:
+        return False
+    if figure.height < 200 or figure.height < figure.width * 1.15:
+        return False
+    if figure.height < rgb.shape[0] * 0.42:
+        return False
+    return True
+
+
+def generate_cardinal_references(
+    folder: Path,
+    casting: dict | None = None,
+    *,
+    force: bool = False,
+    seed: int | None = None,
+) -> dict[str, Path]:
+    """Image-to-image front and back turnarounds anchored on ``reference.png``.
+
+    Writes ``reference_front.png`` and ``reference_back.png`` beside the reference.
+    A valid cached file skips the edit unless ``force`` is set.
+    """
+    folder = Path(folder)
+    reference = folder / "reference.png"
+    if not reference.is_file():
+        raise BoardError(f"{folder.name} is missing reference.png")
+    casting = _casting_for_folder(folder, casting)
+    base_seed = int(casting.get("seed") if seed is None else seed)
+    uri = None
+    written: dict[str, Path] = {}
+    for index, view in enumerate(("front", "back")):
+        dest = folder / f"reference_{view}.png"
+        if not force and _cardinal_reference_valid(dest):
+            print(f"cardinal {folder.name} {view} cached", flush=True)
+            written[view] = dest
+            continue
+        if uri is None:
+            uri = _magenta_data_uri(reference)
+        prompt = _cardinal_prompt(view, casting)
+        saved = False
+        last = "no figure"
+        for attempt in range(2):
+            print(
+                f"cardinal {folder.name} {view} klein_edit {CARDINAL_SIZE[0]}x{CARDINAL_SIZE[1]}",
+                flush=True,
+            )
+            try:
+                fal_client.klein_edit(
+                    prompt,
+                    [uri],
+                    size=CARDINAL_SIZE,
+                    seed=base_seed + index * 20 + attempt,
+                    out=dest,
+                    tag=f"{folder.name}-cardinal-{view}",
+                )
+            except Exception as exc:
+                status = getattr(exc, "status_code", None)
+                detail = f" HTTP {status}" if status else ""
+                print(
+                    f"cardinal {folder.name} {view} attempt {attempt + 1} failed: {type(exc).__name__}{detail}",
+                    flush=True,
+                )
+                last = type(exc).__name__
+                continue
+            if _cardinal_reference_valid(dest):
+                saved = True
+                break
+            last = "cutout rejected the image"
+            print(f"cardinal {folder.name} {view} attempt {attempt + 1} rejected", flush=True)
+        if not saved:
+            raise BoardError(f"{folder.name} {view} turnaround failed ({last})")
+        written[view] = dest
+    return written
+
+
+def _keep_largest(frame: np.ndarray) -> np.ndarray:
+    mask = frame[..., 3] == 255
+    if not mask.any():
+        return frame
+    count, labels, stats, _centroids = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
+    if count <= 2:
+        return frame
+    main = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    out = frame.copy()
+    out[(labels != 0) & (labels != main)] = 0
+    return out
+
+
+def _seal_frame(frame: np.ndarray, foot_y: int) -> np.ndarray:
+    """Plant, bridge, and keep one outlined component."""
+    planted, _delta = plant_feet(frame, foot_y)
+    planted = _join_body(planted, max_gap=6)
+    try:
+        planted = _clean_detached_fragments(planted)
+    except BoardError:
+        planted = _keep_largest(_join_body(planted, max_gap=12))
+    planted = _keep_largest(planted)
+    planted, _delta = plant_feet(planted, foot_y)
+    _ink_outline(planted)
+    solid = planted[..., 3] == 255
+    planted[~solid, :3] = 0
+    planted[..., 3] = np.where(solid, 255, 0)
+    return planted
+
+
+def _ink_outline(frame: np.ndarray) -> None:
+    mask = frame[..., 3] == 255
+    if not mask.any():
+        return
+    padded = np.pad(mask, 1, constant_values=False)
+    edge = mask & ~(
+        padded[0:-2, 1:-1] & padded[2:, 1:-1] & padded[1:-1, 0:-2] & padded[1:-1, 2:]
+    )
+    frame[edge, 0] = OUTLINE[0]
+    frame[edge, 1] = OUTLINE[1]
+    frame[edge, 2] = OUTLINE[2]
+
+
+def _cardinal_base(path: Path, palette: Palette) -> np.ndarray:
+    """Cut out one AI turnaround and plant it on the same cell as the side profile."""
+    keyed = cutout(path)
+    rgba = np.asarray(keyed.convert("RGBA"), dtype=np.uint8)
+    cell = (int(CELL[0]), int(CELL[1]))
+    foot = (int(FOOT[0]), int(FOOT[1]))
+    planted, _info = normalize_cell(rgba, cell=cell, foot=foot, target_h=BODY_H, outline_rgb=OUTLINE)
+    if palette is not None:
+        planted, _info = normalize_cell(
+            _snap(planted, palette), cell=cell, foot=foot, target_h=BODY_H, outline_rgb=OUTLINE,
+        )
+    planted = _seal_frame(planted, foot[1])
+    height = _opaque_height(planted)
+    print(f"cardinal {Path(path).name} body {height}px", flush=True)
+    if abs(int(height) - int(BODY_H)) > 2:
+        raise BoardError(f"{Path(path).name} body height {height}px outside {BODY_H}±2")
+    report = check_body_connectivity(planted, min_fragment_px=4)
+    if not report["connected"]:
+        raise BoardError(f"{Path(path).name} cardinal base is detached")
+    return planted
+
+
+def _paint_lifted_sole(frame: np.ndarray, lifted: np.ndarray | None) -> None:
+    """Darken the sole of a raised foot and leave a 1px contact shadow under it."""
+    if lifted is None or not np.any(lifted):
+        return
+    ys, xs = np.nonzero(lifted)
+    bottom = int(ys.max())
+    for x in xs[ys == bottom]:
+        x = int(x)
+        if frame[bottom, x, 3] != 255:
+            continue
+        rgb = tuple(int(channel) for channel in frame[bottom, x, :3])
+        dark = tuple(max(0, channel - 36) for channel in rgb)
+        frame[bottom, x, 0] = dark[0]
+        frame[bottom, x, 1] = dark[1]
+        frame[bottom, x, 2] = dark[2]
+        shadow_y = bottom + 1
+        if shadow_y < frame.shape[0] and frame[shadow_y, x, 3] == 0:
+            shadow = tuple(max(0, channel - 52) for channel in rgb)
+            _put_px(frame, x, shadow_y, shadow)
+
+
+def _shift_masked(base: np.ndarray, mask: np.ndarray, dy: int) -> np.ndarray | None:
+    if dy == 0 or not mask.any():
+        return None
+    piece = np.zeros_like(base)
+    piece[mask] = base[mask]
+    moved = _shift(piece, 0, dy)
+    return moved[..., 3] == 255
+
+
+def _cardinal_walk_frame(base: np.ndarray, foot_x: int, foot_y: int, left_px: int, right_px: int, bob: int) -> np.ndarray:
+    """Lift one foot of the AI turnaround without cutting the body in half.
+
+    Only the shin/foot band moves (``foot_y - 12`` and below). The coat, waist,
+    thighs, head, and face stay the original AI pixels. A one-pixel breathe bob
+    is applied to the whole figure so the walk never opens a black seam at the hip.
+    """
+    shin = max(0, int(foot_y) - 12)
+    opaque = base[..., 3] == 255
+    left = np.zeros(opaque.shape, dtype=bool)
+    right = np.zeros(opaque.shape, dtype=bool)
+    if shin < opaque.shape[0]:
+        left[shin:, :int(foot_x)] = opaque[shin:, :int(foot_x)]
+        right[shin:, int(foot_x):] = opaque[shin:, int(foot_x):]
+
+    # Soft whole-body bob first so the silhouette stays continuous.
+    out = _breathe(base, max(0, int(bob)), 0)
+    if not left_px and not right_px:
+        return _seal_frame(out, int(foot_y))
+
+    def lift_foot(mask: np.ndarray, dy: int) -> np.ndarray | None:
+        if dy <= 0 or not mask.any():
+            return None
+        # Erase the planted foot, then paste it higher. Bridge the small gap at the shin.
+        out[mask] = 0
+        piece = np.zeros_like(base)
+        piece[mask] = base[mask]
+        moved = _shift(piece, 0, -int(dy))
+        solid = moved[..., 3] == 255
+        out[solid] = moved[solid]
+        # Fill any 1–2px shin gap left by the lift with the nearest opaque coat/pants pixel.
+        for y in range(max(0, shin - 2), min(out.shape[0] - 1, shin + 3)):
+            for x in range(out.shape[1]):
+                if out[y, x, 3] != 0:
+                    continue
+                above = out[max(0, y - 1), x]
+                below = out[min(out.shape[0] - 1, y + 1), x]
+                if above[3] == 255 and below[3] == 255:
+                    out[y, x] = above
+        return solid
+
+    left_solid = lift_foot(left, int(left_px)) if left_px else None
+    right_solid = lift_foot(right, int(right_px)) if right_px else None
+    if left_px:
+        _paint_lifted_sole(out, left_solid)
+    if right_px:
+        _paint_lifted_sole(out, right_solid)
+    return _seal_frame(out, int(foot_y))
+
+
+def _cardinal_idle_frames(base: np.ndarray, foot_y: int, count: int) -> list[np.ndarray]:
+    frames = []
+    for index in range(count):
+        lift = int(_BREATHE_LIFT[index % len(_BREATHE_LIFT)])
+        frames.append(_seal_frame(_breathe(base, lift, 0), foot_y))
+    return frames
+
+
+def _cardinal_walk_frames(base: np.ndarray, foot_x: int, foot_y: int) -> list[np.ndarray]:
+    frames = []
+    for index in range(8):
+        frames.append(_cardinal_walk_frame(
+            base, foot_x, foot_y,
+            int(_LEFT_LIFT[index]), int(_RIGHT_LIFT[index]), int(_WALK_BOB[index]),
+        ))
+    return frames
+
+
+def _animate_cardinal_views(front_base: np.ndarray, back_base: np.ndarray) -> dict[str, list[np.ndarray]]:
+    foot_x, foot_y = int(FOOT[0]), int(FOOT[1])
+    return {
+        "idle_front": _cardinal_idle_frames(front_base, foot_y, 6),
+        "idle_back": _cardinal_idle_frames(back_base, foot_y, 6),
+        "walk_front": _cardinal_walk_frames(front_base, foot_x, foot_y),
+        "walk_back": _cardinal_walk_frames(back_base, foot_x, foot_y),
+    }
+
+
+_CARDINAL_ORDER = ("idle_front", "idle_back", "walk_front", "walk_back")
+
+
+def _measured_view(frames: list[np.ndarray], row: int) -> dict:
+    hands, offhands = [], []
+    for frame in frames:
+        hand = _leading_hand(frame)
+        if hand is None:
+            mask = frame[..., 3] == 255
+            ys, xs = np.nonzero(mask)
+            hand = [int(xs.max()), int(np.median(ys))] if len(xs) else [1, 1]
+        else:
+            hand = [int(hand[0]), int(hand[1])]
+        off = _offhand_of(frame, hand)
+        offhands.append([int(off[0]), int(off[1])] if off is not None else [int(hand[0]), int(hand[1])])
+        hands.append(hand)
+    return {"row": int(row), "hand": hands, "offhand": offhands}
+
+
+def _append_cardinal_rows(
+    action_rows: list[list[np.ndarray]],
+    front_base: np.ndarray,
+    back_base: np.ndarray,
+) -> tuple[list[list[np.ndarray]], dict[str, int]]:
+    """Append AI front/back idle and walk under the side rows. Side indices stay put."""
+    built = _animate_cardinal_views(front_base, back_base)
+    rows = [list(row) for row in action_rows]
+    index: dict[str, int] = {}
+    for key in _CARDINAL_ORDER:
+        index[key] = len(rows)
+        rows.append([np.array(frame, copy=True) for frame in built[key]])
+    return rows, index
+
+
+
+def _pad_grip_cardinal_rows(rows: list[list[np.ndarray]], actions: dict) -> list[list[np.ndarray]]:
+    """Copy side idle/walk onto front/back rows of a grip sheet so the measured fist still lands."""
+    padded = [[np.array(frame, copy=True) for frame in row] for row in rows]
+    if not isinstance(actions, dict):
+        return padded
+    targets: list[tuple[int, list[np.ndarray]]] = []
+    action_count = len(rows)
+    for action_name in ("idle", "walk"):
+        entry = actions.get(action_name)
+        if not isinstance(entry, dict):
+            continue
+        directions = entry.get("directions") if isinstance(entry.get("directions"), dict) else {}
+        side = directions.get("side") if isinstance(directions.get("side"), dict) else {}
+        try:
+            side_row = int(side.get("row") or 0)
+        except (TypeError, ValueError):
+            continue
+        if not (0 <= side_row < len(padded)) or not padded[side_row]:
+            continue
+        donor = padded[side_row]
+        for view_name in ("front", "back"):
+            view = directions.get(view_name) if isinstance(directions.get(view_name), dict) else {}
+            try:
+                row_index = int(view.get("row") or 0)
+            except (TypeError, ValueError):
+                continue
+            if row_index == side_row or row_index < action_count:
+                continue
+            targets.append((row_index, donor))
+    for row_index, donor in sorted(targets, key=lambda item: item[0]):
+        blank = [np.zeros_like(donor[0]) for _ in donor]
+        while len(padded) < row_index:
+            padded.append([np.array(frame, copy=True) for frame in blank])
+        copy = [np.array(frame, copy=True) for frame in donor]
+        if len(padded) == row_index:
+            padded.append(copy)
+        else:
+            padded[row_index] = copy
+    return padded
+
+
 def _clear_constant_hands(actions: dict) -> None:
     """A single repeated hand point is the hardcoded anchor Contract v2 rejects."""
     points = []
@@ -2259,7 +2869,8 @@ def _clear_constant_hands(actions: dict) -> None:
 
 
 def _assemble(folder: Path, casting: dict, meta: dict, unarmed: list[Image.Image], combat: list[Image.Image] | None,
-              prop: str, model: str, meter: CallMeter, seed: int, *, ref_image: Image.Image | None = None) -> dict:
+              prop: str, model: str, meter: CallMeter, seed: int, *, ref_image: Image.Image | None = None,
+              cardinal_refs: dict | None = None) -> dict:
     global CELL, FOOT
     CELL, FOOT = _canvas_for([*unarmed, *(combat or []), *([ref_image] if ref_image is not None else [])])
     natural_ids = _natural_ids(casting)
@@ -2300,8 +2911,17 @@ def _assemble(folder: Path, casting: dict, meta: dict, unarmed: list[Image.Image
             )
             for row, gaps, spec in zip(raw_armed, gaps_armed, ACTIONS)
         ]
-        if combat else base_done
+        if combat else None
     )
+    if not cardinal_refs or not cardinal_refs.get("front") or not cardinal_refs.get("back"):
+        raise BoardError(f"{casting.get('char_id')} is missing AI front/back turnarounds")
+    front_base = _cardinal_base(Path(cardinal_refs["front"]), palette)
+    back_base = _cardinal_base(Path(cardinal_refs["back"]), palette)
+    base_done, cardinal_index = _append_cardinal_rows(base_done, front_base, back_base)
+    if armed_done is not None:
+        armed_done, _armed_index = _append_cardinal_rows(armed_done, front_base, back_base)
+    else:
+        armed_done = base_done
 
     folder.mkdir(parents=True, exist_ok=True)
     variants = folder / "variants"
@@ -2325,6 +2945,10 @@ def _assemble(folder: Path, casting: dict, meta: dict, unarmed: list[Image.Image
         entry = _action_doc(spec, base_done[index], reach_frame=reach_frame)
         for direction in entry["directions"].values():
             direction["row"] = index
+        if spec["name"] in {"idle", "walk"}:
+            for facing, key in (("front", f"{spec['name']}_front"), ("back", f"{spec['name']}_back")):
+                row_index = int(cardinal_index[key])
+                entry["directions"][facing] = _measured_view(base_done[row_index], row_index)
         actions[spec["name"]] = entry
     _clear_constant_hands(actions)
 
@@ -2757,18 +3381,17 @@ def _grip_dodge(block: dict) -> dict:
     for index, (drop, lean) in enumerate(_DODGE_KEYS):
         frame = base_frames[min(index, len(base_frames) - 1)]
         grip = base_grips[min(index, len(base_grips) - 1)] if base_grips else None
-        posed = _drop_upper(np.array(frame, copy=True), drop, lean)
-        posed, _shift = plant_feet(posed)
+        posed, delta = _bend_body(np.array(frame, copy=True), drop, lean)
+        posed, delta2 = plant_feet(posed)
         moved = grip
         if grip:
-            hip = _hip_y(frame)
             gx, gy = int(grip[0]), int(grip[1])
-            if gy <= hip:
-                moved = [gx + _lean_dx(gy, lean, hip), gy + drop]
-            moved = [
-                int(np.clip(moved[0], 0, posed.shape[1] - 1)),
-                int(np.clip(moved[1], 0, posed.shape[0] - 1)),
-            ]
+            nx, ny = _map_bend_point(frame, gx, gy, drop, lean)
+            nx = int(np.clip(nx, 0, posed.shape[1] - 1))
+            ny = int(np.clip(ny + int(delta) + int(delta2), 0, posed.shape[0] - 1))
+            moved = [nx, ny]
+            if posed[ny, nx, 3] != 255 or not _is_skin_pixel(tuple(int(channel) for channel in posed[ny, nx, :3])):
+                _stamp_fist(posed, nx, ny)
             posed = _anchor_fist(posed, moved)
         try:
             posed = _clean_detached_fragments(posed)
@@ -3201,6 +3824,7 @@ def build_grip_variants(
                 if len(base) != count:
                     base = _resample_block({"frames": base, "grips": [None] * len(base), "missing": False}, count)["frames"]
                 rows.append(base)
+        rows = _pad_grip_cardinal_rows(rows, document.get("actions") or {})
         Image.fromarray(_compose_frames(rows, cell), "RGBA").save(folder / "variants" / f"{name}.png")
         grip_anchors[name] = anchors
         variant_actions[name] = covered
@@ -3252,6 +3876,7 @@ def build_character(
     library: Path | None = None,
     grip_variants: str | None = None,
     apply_grip_default: bool = False,
+    force_cardinal: bool = False,
 ) -> dict:
     """Generate one traced character. ``library`` is the characters directory, not the character folder."""
     model = gemini_client.resolve_image_model(model)
@@ -3297,7 +3922,13 @@ def build_character(
             char_id, appearance, weapon, clause, cache, weapon_path, _weapon_image,
             model=model, seed=seed, meter=meter,
         )
-    document = _assemble(folder, casting, meta, unarmed, combat, prop, model, meter, seed, ref_image=_ref_image)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "reference.png").write_bytes(ref_path.read_bytes())
+    cardinal_refs = generate_cardinal_references(folder, casting, force=force_cardinal, seed=seed)
+    document = _assemble(
+        folder, casting, meta, unarmed, combat, prop, model, meter, seed,
+        ref_image=_ref_image, cardinal_refs=cardinal_refs,
+    )
     for name in ("reference.png", "board_unarmed.png", "board_combat.png"):
         src = cache / name
         if src.is_file():
@@ -3516,6 +4147,11 @@ def main() -> None:
         default=None,
         help="grip_chest,grip_forward or off. Default: both for leads and unarmed roles",
     )
+    parser.add_argument(
+        "--force-cardinal",
+        action="store_true",
+        help="Regenerate reference_front.png and reference_back.png even when a valid cache exists",
+    )
     args = parser.parse_args()
     reports = []
     for char_id in args.char_id:
@@ -3524,6 +4160,7 @@ def main() -> None:
         reports.append(build_character(
             CASTINGS[char_id](), model=args.model, library=args.library,
             grip_variants=args.grip_variants, apply_grip_default=True,
+            force_cardinal=args.force_cardinal,
         ))
     print(json.dumps({"characters": reports}, ensure_ascii=False), flush=True)
 

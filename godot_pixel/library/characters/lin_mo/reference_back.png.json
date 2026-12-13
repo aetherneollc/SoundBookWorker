@@ -1,0 +1,15 @@
+{
+  "provider": "fal",
+  "model": "fal-ai/flux-2/klein/4b/edit",
+  "prompt": "Keep the exact same character, exact same 16-bit pixel art style, exact same palette, hair, and outfit from the reference image. Rotate the character to a direct straight-on BACK VIEW facing directly away from the camera, showing the back of the head, hair, shoulders, coat/hoodie back, pants, and boots. Full body head to shoes, standing upright in a relaxed neutral pose, arms hanging naturally at sides, crisp dark pixel outline, flat solid pure magenta #FF00FF background, no shadow, no text, no props. 24-year-old lean Chinese convenience store night-shift clerk, neat short black hair, tired alert eyes, dark charcoal zip hoodie under a forest-green convenience store apron, dark blue jeans, white sneakers",
+  "size": [
+    768,
+    1024
+  ],
+  "seed": 7088,
+  "input_hash": "2226fed3867fe1ab272233b577db0a6ed73cd1b155d699327507d5709deeb94a",
+  "estimated_cost_usd": 0.007864,
+  "megapixels": 0.786432,
+  "tag": "lin_mo-cardinal-back",
+  "cached": false
+}
