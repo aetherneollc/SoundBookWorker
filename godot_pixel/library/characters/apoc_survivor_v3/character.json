@@ -1,6 +1,7 @@
 {
  "schema_version": 1,
  "char_id": "apoc_survivor_v3",
+ "art_family": "pixel_v3",
  "name": "废土幸存者",
  "title": "废土幸存者",
  "era": "post_apoc",

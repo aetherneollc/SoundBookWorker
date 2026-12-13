@@ -32,8 +32,11 @@ from PIL import Image, ImageDraw, ImageFilter
 
 PIPELINE = Path(__file__).resolve().parent
 ROOT = PIPELINE.parent
+sys.path.insert(0, str(PIPELINE))
 sys.path.insert(0, str(ROOT))
 
+import character_contract  # noqa: E402
+import sprite_finish  # noqa: E402
 from render_night_stop import find_ffmpeg  # noqa: E402
 
 LIBRARY = ROOT / "library" / "characters"
@@ -123,6 +126,21 @@ def body_blob(solid: np.ndarray, near: tuple[float, float] | None) -> tuple[np.n
     return body, (float(bx.mean()), float(by.mean()))
 
 
+def _close_dark_holes(solid: np.ndarray, frame: np.ndarray, distance: np.ndarray) -> np.ndarray:
+    """Heal enclosed interior holes inside the body silhouette that come from dark/shadow fabric
+    falling near KEY_DISTANCE, while keeping genuine bright-backdrop gaps between limbs."""
+    padded = np.zeros((solid.shape[0] + 2, solid.shape[1] + 2), dtype=np.uint8)
+    padded[1:-1, 1:-1] = solid.astype(np.uint8) * 255
+    ext = Image.fromarray(padded).copy()
+    ImageDraw.floodfill(ext, (0, 0), 128)
+    enclosed = np.asarray(ext)[1:-1, 1:-1] == 0
+    if not enclosed.any():
+        return solid
+    # Genuine negative-space gaps show bright, pure backdrop; dark clothes/shadows do not.
+    not_pure_backdrop = (distance > KEY_DISTANCE * 0.45) | (frame.max(-1) < 135.0)
+    return solid | (enclosed & not_pure_backdrop)
+
+
 def matte(frame: np.ndarray, near: tuple[float, float] | None = None):
     """(mask, colour, centre): the actor's pixels, with the backdrop's tint taken back out of his edges."""
     backdrop = backdrop_of(frame)
@@ -130,6 +148,7 @@ def matte(frame: np.ndarray, near: tuple[float, float] | None = None):
     mask = Image.fromarray(((distance > KEY_DISTANCE) * 255).astype(np.uint8))
     mask = mask.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3))
     solid, near = body_blob(np.asarray(mask) > 127, near)
+    solid = _close_dark_holes(solid, frame, distance)
     mask = Image.fromarray(solid.astype(np.uint8) * 255)
     # Spill: near the silhouette the backdrop bleeds into the actor. Pull those pixels towards
     # their own grey along the backdrop's colour direction; deep inside nothing changes.
@@ -798,11 +817,21 @@ def shared_palette(groups: list[list[np.ndarray]], colours: int) -> list[list[np
     opaque = strip[..., 3] > 0
     flat = Image.fromarray(strip[..., :3] * opaque[..., None].astype(np.uint8), "RGB")
     reduced = np.asarray(flat.quantize(colours, method=Image.MEDIANCUT, dither=Image.NONE).convert("RGB"))
-    strip = np.dstack([reduced, strip[..., 3]])
-    solid = strip[..., 3] > 0
+    binary_alpha = np.where(strip[..., 3] >= 128, 255, 0).astype(np.uint8)
+    strip = np.dstack([reduced, binary_alpha])
+    solid = strip[..., 3] == 255
     padded = np.pad(solid, 1)
+    # Fill isolated 1px interior pinholes inside limbs/torso before drawing the 1px dark outline.
+    pinhole = ~solid & padded[:-2, 1:-1] & padded[2:, 1:-1] & padded[1:-1, :-2] & padded[1:-1, 2:]
+    if pinhole.any():
+        above_rgb = np.vstack([strip[:1, :, :3], strip[:-1, :, :3]])
+        strip[pinhole, :3] = above_rgb[pinhole]
+        strip[pinhole, 3] = 255
+        solid = strip[..., 3] == 255
+        padded = np.pad(solid, 1)
     near = padded[:-2, 1:-1] | padded[2:, 1:-1] | padded[1:-1, :-2] | padded[1:-1, 2:]
     strip[near & ~solid] = (*OUTLINE, 255)
+    strip[strip[..., 3] == 0, :3] = 0
     out, cursor = [], 0
     for group in groups:
         out.append([strip[:, (cursor + index) * CELL_W:(cursor + index + 1) * CELL_W] for index in range(len(group))])
@@ -850,6 +879,240 @@ def reach_of(cell: np.ndarray, foot: tuple[int, int]) -> int:
 
 def _resample(cells: list, count: int) -> list:
     return cells if len(cells) == count else [cells[int(index * len(cells) / count)] for index in range(count)]
+
+
+def _v2_canvas(cells: list[np.ndarray]) -> tuple[tuple[int, int], tuple[int, int]]:
+    """Standard 96×96, or 128×96 when a 75px-tall sprite would leave the cell."""
+    limit = sprite_finish.STD_CELL[0] - 2
+    for cell in cells:
+        solid = cell[..., 3] > 0
+        ys, xs = np.nonzero(solid)
+        if not len(xs):
+            continue
+        height = int(ys.max() - ys.min() + 1)
+        width = int(xs.max() - xs.min() + 1)
+        if height and width * sprite_finish.TARGET_BODY_H / height > limit:
+            return sprite_finish.WIDE_CELL, sprite_finish.WIDE_FOOT
+    return sprite_finish.STD_CELL, sprite_finish.STD_FOOT
+
+
+def _marker_rgb_of(spec: dict, entry: dict | None) -> tuple[int, int, int]:
+    raw = entry.get("marker_rgb") if isinstance(entry, dict) else None
+    if raw is None and isinstance(spec, dict):
+        raw = spec.get("marker_rgb")
+    if isinstance(raw, (list, tuple)) and len(raw) >= 3:
+        try:
+            return int(raw[0]), int(raw[1]), int(raw[2])
+        except (TypeError, ValueError):
+            pass
+    appearance = ""
+    if isinstance(spec, dict):
+        appearance = str(spec.get("appearance") or "")
+        reference = spec.get("reference")
+        if not appearance and isinstance(reference, dict):
+            appearance = str(reference.get("appearance") or reference.get("prompt") or "")
+    _name, rgb = sprite_finish.choose_marker_color(appearance)
+    return rgb
+
+
+def _spec_marker(spec: dict, sheet_name: str, action: str, row: dict) -> tuple[int, int, int]:
+    if isinstance(row, dict) and row.get("marker_rgb") is not None:
+        return _marker_rgb_of(spec, row)
+    sheet = (spec.get("sheets") or {}).get(sheet_name) if isinstance(spec, dict) else None
+    entry = sheet.get(action) if isinstance(sheet, dict) else None
+    return _marker_rgb_of(spec, entry if isinstance(entry, dict) else None)
+
+
+def _plant_traced(cell: np.ndarray, canvas, foot, marker_rgb=None):
+    """Normalize one traced cell. Grip sheets are measured, then the cube is erased."""
+    source = np.asarray(cell)
+    grip_xy = None
+    if marker_rgb is not None:
+        source, found = sprite_finish.detect_and_erase_marker(source, marker_rgb)
+        if found is None:
+            planted, _info = sprite_finish.normalize_cell(source, cell=canvas, foot=foot, outline_rgb=OUTLINE)
+            return planted, None
+        grip_xy = found
+    planted, info = sprite_finish.normalize_cell(
+        source, cell=canvas, foot=foot, outline_rgb=OUTLINE, grip_xy=grip_xy,
+    )
+    return planted, info.get("grip")
+
+
+def _leading_point(cell: np.ndarray) -> list[int] | None:
+    mask = cell[..., 3] == 255
+    if not mask.any():
+        return None
+    ys = np.nonzero(mask)[0]
+    top, bottom = int(ys.min()), int(ys.max())
+    span = max(1, bottom - top + 1)
+    y0 = top + int(span * 0.28)
+    y1 = top + int(span * 0.62)
+    band_y, band_x = np.nonzero(mask[y0:y1 + 1])
+    origin = y0
+    if not len(band_x):
+        band_y, band_x = np.nonzero(mask)
+        origin = 0
+    if not len(band_x):
+        return None
+    tip = int(band_x.max())
+    rows = band_y[band_x >= tip - 1]
+    return [tip, int(origin + float(np.median(rows)))]
+
+
+def _off_point(cell: np.ndarray, hand: list[int] | None) -> list[int] | None:
+    if hand is None:
+        return None
+    x, y = int(hand[0]), int(hand[1])
+    height, width = cell.shape[:2]
+    for step in range(2, 9):
+        px = x - step
+        if 0 <= px < width and 0 <= y < height and cell[y, px, 3] == 255:
+            return [px, y]
+    return [x, y]
+
+
+def _null_constant_hands(hands_by_action: dict[str, tuple[list, list]]) -> None:
+    points = []
+    for hands, _offs in hands_by_action.values():
+        for point in hands:
+            if isinstance(point, (list, tuple)) and len(point) == 2 and point[0] is not None:
+                points.append((int(point[0]), int(point[1])))
+    if len(points) < 2 or len(set(points)) != 1:
+        return
+    for action, (hands, offs) in hands_by_action.items():
+        hands_by_action[action] = ([None] * len(hands), [None] * len(offs))
+
+
+def write_contract_v2(folder: Path, spec: dict, plain: dict, sheets: dict, actions_in_order: list[str]) -> dict:
+    """Plant traced frames on the shared v2 cell and write ``character.json``.
+
+    ``grip_chest`` and ``grip_forward`` sheets are measured with
+    ``detect_and_erase_marker``. Hand anchors are the leading edge of each frame.
+    A missing marker is stored as null — it is never replaced with ``foot + (9, -38)``.
+    """
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "variants").mkdir(parents=True, exist_ok=True)
+    pool = [cell for row in plain.values() for cell in row.get("cells") or []]
+    canvas, foot = _v2_canvas(pool)
+    cell_w, cell_h = int(canvas[0]), int(canvas[1])
+    foot_xy = (int(foot[0]), int(foot[1]))
+    columns = max(len(row["cells"]) for row in plain.values())
+    grip_anchors: dict = {}
+    normalized: dict[str, list[np.ndarray]] = {}
+    planted_sheets: dict[tuple[str, str], list[np.ndarray]] = {}
+
+    for sheet_name, rows in sheets.items():
+        image = np.zeros((len(actions_in_order) * cell_h, columns * cell_w, 4), dtype=np.uint8)
+        if sheet_name in sprite_finish.GRIP_VARIANTS:
+            grip_anchors[sheet_name] = {}
+        for row_index, action in enumerate(actions_in_order):
+            source_row = (rows.get(action) if sheet_name != "base" else plain[action]) or plain[action]
+            count = len(plain[action]["cells"])
+            cells = _resample(source_row["cells"], count)
+            measure = sheet_name in sprite_finish.GRIP_VARIANTS and action in rows
+            marker = _spec_marker(spec, sheet_name, action, source_row) if measure else None
+            planted_row = []
+            grips = []
+            for cell in cells:
+                planted, grip = _plant_traced(cell, canvas, foot_xy, marker if measure else None)
+                planted_row.append(planted)
+                if measure:
+                    grips.append(None if grip is None else [int(grip[0]), int(grip[1])])
+            planted_sheets[(sheet_name, action)] = planted_row
+            if sheet_name == "base":
+                normalized[action] = planted_row
+            elif action not in normalized:
+                normalized.setdefault(action, planted_row)
+            for index, planted in enumerate(planted_row):
+                image[row_index * cell_h:(row_index + 1) * cell_h, index * cell_w:(index + 1) * cell_w] = planted
+            if measure:
+                payload = [None if point is None else [int(point[0]), int(point[1])] for point in grips]
+                grip_anchors[sheet_name][action] = {
+                    direction: json.loads(json.dumps(payload)) for direction in ("front", "side", "back")
+                }
+        target = folder / "sheet.png" if sheet_name == "base" else folder / "variants" / f"{sheet_name}.png"
+        Image.fromarray(image, "RGBA").save(target)
+
+    if "base" in sheets:
+        for action in actions_in_order:
+            normalized[action] = normalized.get(action) or []
+    hands_by_action = {}
+    for action in actions_in_order:
+        cells = normalized.get(action) or []
+        hands = [_leading_point(cell) for cell in cells]
+        offs = [_off_point(cell, hand) for cell, hand in zip(cells, hands)]
+        hands_by_action[action] = (hands, offs)
+    _null_constant_hands(hands_by_action)
+
+    doc_actions = {}
+    for row_index, action in enumerate(actions_in_order):
+        row = plain[action]
+        cells = normalized.get(action) or row["cells"]
+        count = len(cells)
+        hands, offs = hands_by_action.get(action, ([None] * count, [None] * count))
+        view = {"row": row_index, "hand": hands, "offhand": offs}
+        armed = [(name, rows[action]) for name, rows in sheets.items() if name != "base" and action in rows]
+        aimed = next((other for _, other in armed if other.get("muzzle")), None)
+        if row.get("muzzle"):
+            view["muzzle"] = [muzzle_of(cell, foot_xy) for cell in cells]
+        elif aimed:
+            aimed_name = next(name for name, other in armed if other is aimed)
+            aimed_cells = planted_sheets.get((aimed_name, action)) or aimed["cells"]
+            view["muzzle"] = _resample([muzzle_of(cell, foot_xy) for cell in aimed_cells], count)
+        entry = {"frames": count, "fps": row["fps"], "loop": row["loop"],
+                 "directions": {"front": dict(view), "side": dict(view), "back": dict(view)},
+                 "grounded_frames": list(range(count))}
+        if "stride_px" in row:
+            entry["stride_px"] = row["stride_px"]
+            strides = {name: round(other["stride_px"] * len(other["cells"]) / count, 2)
+                       for name, other in armed if "stride_px" in other and other is not row}
+            if strides:
+                entry["variant_stride_px"] = strides
+        if "end_shift_px" in row:
+            entry["end_shift_px"] = row["end_shift_px"]
+        if row.get("contact_rule"):
+            entry["contact"] = contact_frame(cells, row["contact_rule"])
+            entry["reach_px"] = reach_of(cells[entry["contact"]], foot_xy)
+        doc_actions[action] = entry
+
+    variants = [name for name in sheets if name != "base"]
+    meta_in = dict(spec.get("meta") or {})
+    meta_in.setdefault("art_family", "pixel_v3")
+    natural = spec.get("natural_weapons") or []
+    if isinstance(natural, str):
+        natural = [natural] if natural.strip() else []
+    doc = {
+        "char_id": spec["char_id"],
+        **meta_in,
+        "schema_version": sprite_finish.SCHEMA_VERSION,
+        "provider": "fal",
+        "cell": [cell_w, cell_h],
+        "foot": [foot_xy[0], foot_xy[1]],
+        "shadow_w": 18,
+        "height_px": BODY_H,
+        "body_height_px": BODY_H,
+        "style_tier": "traced_v1",
+        "actions": doc_actions,
+        "variants": variants,
+    }
+    if grip_anchors:
+        doc["grip_anchors"] = grip_anchors
+    if natural:
+        doc["natural_weapons"] = [str(item) for item in natural if str(item).strip()]
+    if variants:
+        guns = [name for name in variants if any(row.get("muzzle") for row in sheets[name].values())]
+        doc["muzzle_prop"] = spec.get("muzzle_prop") or (guns[0] if guns else variants[0])
+        doc["variant_actions"] = {name: sorted(sheets[name]) or sorted(sheets.get("base") or plain) for name in variants}
+    if spec.get("always_holds"):
+        doc["always_holds"] = spec["always_holds"]
+    (folder / "character.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    report = character_contract.validate(folder)
+    if report["errors"]:
+        print("character contract: " + "; ".join(str(item) for item in report["errors"]), file=sys.stderr)
+    doc["contract_ok"] = bool(report["contract_ok"])
+    return doc
 
 
 def build(spec_path: Path, review: Path | None = None) -> Path:
@@ -917,69 +1180,9 @@ def build(spec_path: Path, review: Path | None = None) -> Path:
                 **row, "cells": _resample(row["cells"], count), "fps": steady["fps"], "pace_corrected": False,
                 "stride_px": round(row["stride_px"] * len(row["cells"]) / count, 2)}
     actions_in_order = list(plain)
-    columns = max(len(row["cells"]) for row in plain.values())
-
     folder = LIBRARY / char_id
-    (folder / "variants").mkdir(parents=True, exist_ok=True)
-    for sheet_name, rows in sheets.items():
-        # A variant sheet has the plain sheet's rows; an action it does not redraw keeps those cells.
-        image = np.zeros((len(actions_in_order) * cell_h, columns * cell_w, 4), dtype=np.uint8)
-        for row_index, action in enumerate(actions_in_order):
-            own = plain if sheet_name == "base" else rows
-            # The player times a variant by the plain action, so it gets the same number of frames.
-            cells = _resample((own.get(action) or plain[action])["cells"], len(plain[action]["cells"]))
-            for index, cell in enumerate(cells):
-                image[row_index * cell_h:(row_index + 1) * cell_h, index * cell_w:(index + 1) * cell_w] = cell
-        target = folder / "sheet.png" if sheet_name == "base" else folder / "variants" / f"{sheet_name}.png"
-        Image.fromarray(image, "RGBA").save(target)
-
-    doc_actions = {}
-    for row_index, action in enumerate(actions_in_order):
-        row = plain[action]
-        count = len(row["cells"])
-        view = {"row": row_index, "hand": [[foot[0] + 9, foot[1] - 38]] * count,
-                "offhand": [[foot[0] + 4, foot[1] - 40]] * count}
-        armed = [(name, rows[action]) for name, rows in sheets.items() if name != "base" and action in rows]
-        aimed = next((other for _, other in armed if other["muzzle"]), None)
-        if row["muzzle"]:
-            view["muzzle"] = [muzzle_of(cell, foot) for cell in row["cells"]]
-        elif aimed:
-            view["muzzle"] = _resample([muzzle_of(cell, foot) for cell in aimed["cells"]], count)
-        entry = {"frames": count, "fps": row["fps"], "loop": row["loop"],
-                 "directions": {"front": dict(view), "side": dict(view), "back": dict(view)},
-                 "grounded_frames": list(range(count))}
-        if "stride_px" in row:
-            entry["stride_px"] = row["stride_px"]
-            # An armed gait is drawn with the plain gait's frame count; its own ground speed is
-            # what one of those frames covers, so the feet still hold the ground.
-            strides = {name: round(other["stride_px"] * len(other["cells"]) / count, 2)
-                       for name, other in armed if "stride_px" in other and other is not row}
-            if strides:
-                entry["variant_stride_px"] = strides
-        if "end_shift_px" in row:
-            entry["end_shift_px"] = row["end_shift_px"]
-        if row.get("contact_rule"):
-            entry["contact"] = contact_frame(row["cells"], row["contact_rule"])
-            # How far ahead of the feet the blow reaches on the frame it lands. The director puts
-            # the two fighters this far apart, so a blade's tip lands on the other man, not past him.
-            entry["reach_px"] = reach_of(row["cells"][entry["contact"]], foot)
-        doc_actions[action] = entry
-
-    variants = [name for name in sheets if name != "base"]
-    doc = {"schema_version": 1, "char_id": char_id, **spec.get("meta", {}),
-           "cell": [cell_w, cell_h], "foot": list(foot), "shadow_w": 18,
-           "height_px": BODY_H, "body_height_px": BODY_H, "style_tier": "traced_v1",
-           "actions": doc_actions, "variants": variants}
-    if variants:
-        guns = [name for name in variants if any(row["muzzle"] for row in sheets[name].values())]
-        doc["muzzle_prop"] = spec.get("muzzle_prop") or (guns[0] if guns else variants[0])
-        # Which actions show the weapon in hand, per weapon: the ones its sheet draws, and for a
-        # sheet that only repeats the plain one (a character never seen unarmed) all of them.
-        doc["variant_actions"] = {name: sorted(sheets[name]) or sorted(sheets["base"]) for name in variants}
-    if spec.get("always_holds"):
-        # Never seen without this weapon: the plain sheet already has it in his hand.
-        doc["always_holds"] = spec["always_holds"]
-    (folder / "character.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    doc = write_contract_v2(folder, spec, plain, sheets, actions_in_order)
+    doc_actions = doc["actions"]
     sheet = Image.open(folder / "sheet.png").convert("RGBA")
     colours = sorted({pixel[:3] for pixel in sheet.getdata() if pixel[3]})
     (folder / "palette.json").write_text(json.dumps(
@@ -987,6 +1190,7 @@ def build(spec_path: Path, review: Path | None = None) -> Path:
         encoding="utf-8")
     (folder / "source.json").write_text(json.dumps({
         "origin": "traced_from_generated_video",
+        "provider": "fal",
         "source_url": "godot_pixel/asset_pipeline/gen_traced_character.py",
         "spec": spec_path.resolve().relative_to(ROOT).as_posix(),
         "reference": spec.get("reference", {}),

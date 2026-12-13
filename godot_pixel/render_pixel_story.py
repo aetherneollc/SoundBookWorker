@@ -1760,14 +1760,39 @@ def _png_size(path: Path) -> tuple[int, int] | None:
     return width, height
 
 
-def _video_filters(profile: dict, burn_captions: bool, aspect: str) -> str:
+def _subtitle_font_name(captions: list | None = None, language: str = "") -> str:
+    lang = (language or "").strip().lower()
+    text = " ".join(str(item.get("text") or "") for item in (captions or []) if isinstance(item, dict))
+    has_hangul = lang.startswith("ko") or any("\uac00" <= ch <= "\ud7a3" for ch in text)
+    has_kana = lang.startswith("ja") or any("\u3040" <= ch <= "\u30ff" for ch in text)
+    if os.name == "nt":
+        if has_hangul:
+            return "Malgun Gothic"
+        if has_kana:
+            return "Yu Gothic UI"
+        return "Microsoft YaHei"
+    if has_hangul:
+        return "Noto Sans CJK KR"
+    if has_kana:
+        return "Noto Sans CJK JP"
+    return "Noto Sans CJK SC"
+
+
+def _video_filters(
+    profile: dict,
+    burn_captions: bool,
+    aspect: str,
+    *,
+    captions: list | None = None,
+    language: str = "",
+) -> str:
     parts = []
     if int(profile["ffmpeg_scale"]) != 1:
         flags = "neighbor" if profile["integer_scale"] else "lanczos"
         out_w, out_h = profile["output"]
         parts.append(f"scale={out_w}:{out_h}:flags={flags}")
     if burn_captions:
-        font = "Microsoft YaHei" if os.name == "nt" else "Noto Sans CJK SC"
+        font = _subtitle_font_name(captions, language)
         size = 17 if aspect == "landscape" else 11
         parts.append(
             f"subtitles=episode.zh.srt:force_style='FontName={font},FontSize={size},Outline=1.3,MarginV={SUBTITLE_MARGIN_V}'"
@@ -2440,6 +2465,88 @@ def _encode_with_shot_cache(stage, stage_file, source_root, work, aspect, godot,
     return chunks, reused, rerendered
 
 
+def _held_prop_log_paths(*folders: Path | None) -> list[Path]:
+    """held_props.jsonl written beside the delivery file or in the Godot work folder."""
+    found: list[Path] = []
+    seen: set[str] = set()
+    for folder in folders:
+        if not folder:
+            continue
+        folder = Path(folder)
+        if folder.suffix:
+            folder = folder.parent
+        path = folder / "held_props.jsonl"
+        if not path.is_file():
+            continue
+        key = str(path.resolve())
+        if key in seen:
+            continue
+        seen.add(key)
+        found.append(path)
+    return found
+
+
+def _load_qc_held_props():
+    """Import the held-prop checker. Missing module is optional; a present module must import."""
+    import importlib
+    here = Path(__file__).resolve().parent
+    present = (here / "qc_held_props.py").is_file() or (here / "qc" / "qc_held_props.py").is_file()
+    if not present:
+        try:
+            return importlib.import_module("qc_held_props")
+        except ImportError:
+            return None
+    if (here / "qc_held_props.py").is_file():
+        return importlib.import_module("qc_held_props")
+    return importlib.import_module("qc.qc_held_props")
+
+
+def _format_held_prop_qc_failure(path: Path, result: dict) -> str:
+    lines = [f"held-prop QC failed ({path.name}): floating props block delivery"]
+    errors = result.get("errors") or result.get("messages") or []
+    if isinstance(errors, str):
+        errors = [errors]
+    for item in errors:
+        lines.append(str(item))
+    frames = result.get("frames") or result.get("floating") or result.get("floating_frames") or []
+    if isinstance(frames, dict):
+        frames = [frames]
+    for item in frames:
+        if isinstance(item, dict):
+            frame = item.get("frame", item.get("frame_index", "?"))
+            prop = item.get("prop") or item.get("prop_id") or item.get("id") or "prop"
+            shot = item.get("shot") or item.get("shot_id") or ""
+            where = f" in shot {shot}" if shot else ""
+            lines.append(f"floating prop {prop} at frame {frame}{where}")
+        else:
+            lines.append(f"floating prop frame {item}")
+    detail = result.get("detail") or result.get("message")
+    if detail and str(detail) not in lines:
+        lines.append(str(detail))
+    return "\n".join(lines)
+
+
+def _enforce_held_prop_qc(*folders: Path | None) -> None:
+    """Fail the render when a held-prop log reports a prop floating off the hand.
+
+    No log means there is nothing to gate. A missing qc_held_props.py is skipped. When that
+    module is present, ok False blocks delivery.
+    """
+    logs = _held_prop_log_paths(*folders)
+    if not logs:
+        return
+    module = _load_qc_held_props()
+    if module is None:
+        return
+    checker = getattr(module, "check_held_props", None)
+    if checker is None:
+        raise RuntimeError("qc_held_props.py is present but check_held_props() is missing")
+    for path in logs:
+        result = checker(str(path))
+        if isinstance(result, dict) and result.get("ok") is False:
+            raise RuntimeError(_format_held_prop_qc_failure(path, result))
+
+
 def render_v2(stage: dict, stage_file: Path, source_root: Path, output: Path, aspect: str, godot: str, ffmpeg: str, qc: Path | None, output_mode: str | None = None, shot_cache_dir: Path | None = None, render_profile: dict | None = None):
     mode = output_mode or stage.get("output_mode") or "production"
     require(mode in OUTPUT_MODES, "output_mode must be production, demo, or debug")
@@ -2458,7 +2565,13 @@ def render_v2(stage: dict, stage_file: Path, source_root: Path, output: Path, as
         visible_captions = filter_captions(stage.get("captions", []), mode)
         make_subtitles(visible_captions, subtitles, mode)
         burn_captions = subtitles.stat().st_size > 0
-        filters = _video_filters(profile, burn_captions, aspect)
+        filters = _video_filters(
+            profile,
+            burn_captions,
+            aspect,
+            captions=visible_captions,
+            language=str(stage.get("language") or ""),
+        )
         inputs, mix = audio_mix(stage, source_root, stream_delays=True)
         movie = work / "output.mp4"
         reused: list[str] = []
@@ -2498,6 +2611,7 @@ def render_v2(stage: dict, stage_file: Path, source_root: Path, output: Path, as
                   "sample_filter": profile["sample_filter"],
                   "cache_hits": len(reused), "cache_misses": len(rerendered),
                   "rerendered_shots": rerendered, "reused_shots": reused}
+        _enforce_held_prop_qc(output, work, source_root)
         if qc:
             qc = Path(qc).resolve()
             qc.parent.mkdir(parents=True, exist_ok=True)
@@ -2589,6 +2703,7 @@ def render(stage_file: Path, output: Path, aspect: str, godot: str, ffmpeg: str,
         shutil.copyfile(movie, output)
         shutil.copyfile(subtitles, output.with_suffix(".zh.srt"))
         shutil.copyfile(contacts, output.with_suffix(".keyframes.jpg"))
+        _enforce_held_prop_qc(output, work, source_root)
         if qc:
             qc = qc.resolve()
             qc.parent.mkdir(parents=True, exist_ok=True)
@@ -2611,6 +2726,8 @@ def main():
                         help="production, demo, or debug. Default: stage.json output_mode, else production.")
     parser.add_argument("--shot-cache", type=Path, default=None,
                         help="Directory of per-shot MP4s keyed by content hash. Unchanged shots are reused.")
+    parser.add_argument("--shot-evidence", type=Path, default=None,
+                        help="After a successful MP4, write per-shot JPEG frames and expectations.json here.")
     parser.add_argument("--render-mode", choices=tuple(sorted(RENDER_MODES)), default="pixel",
                         help="pixel keeps 320x180 plus nearest upscale. realism and native_720p composite at delivery size.")
     parser.add_argument("--draw-scale", type=int, default=None,
@@ -2642,6 +2759,16 @@ def main():
         args.stage, args.output, args.aspect, args.godot or find_godot(), args.ffmpeg or find_ffmpeg(), args.qc,
         output_mode=args.mode, shot_cache_dir=args.shot_cache, render_mode=args.render_mode, style=style,
     )
+    if args.shot_evidence is not None:
+        stage_doc = json.loads(args.stage.read_text(encoding="utf-8-sig"))
+        from qc.shot_evidence import export_shot_evidence
+        export_shot_evidence(
+            stage_doc,
+            args.output,
+            args.shot_evidence,
+            ffmpeg=args.ffmpeg,
+            job_id=os.environ.get("JOB_ID", "") or str(stage_doc.get("job_id") or ""),
+        )
 
 
 if __name__ == "__main__":

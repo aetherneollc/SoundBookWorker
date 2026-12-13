@@ -77,8 +77,44 @@ _EDGE_TICKS_PER_SECOND = 10_000_000
 _TIMING_TOKEN = re.compile(
     r"[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)?|[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]|[^\s]"
 )
-_JA_FEMALE = {"saki": "ja-JP-NanamiNeural", "soyo": "ja-JP-NanamiNeural"}
-_KO_FEMALE = {"xiaoyu", "yuewen", "lingyu", "longxiaochun", "longanyang", "林岚"}
+# Late-night narrator. Aliases share one persona; the neural voice still depends on language.
+_SULTRY_KEYS = {"meiyin", "siren", "魅音", "性感女声"}
+_SULTRY_NEURAL = {
+    "zh": "zh-CN-XiaoxiaoNeural",
+    "en": "en-US-AvaMultilingualNeural",
+    "ja": "ja-JP-NanamiNeural",
+    "ko": "ko-KR-SunHiNeural",
+}
+# Slower and a little lower than the newsreader defaults, so Xiaoxiao reads as velvet, not briefing.
+_SULTRY_RATE = {"zh": "-6%", "en": "-5%", "ja": "-5%", "ko": "-5%"}
+_SULTRY_PITCH = {"zh": "-4Hz", "en": "-3Hz", "ja": "-3Hz", "ko": "-3Hz"}
+_JA_FEMALE = {
+    "saki": "ja-JP-NanamiNeural",
+    "soyo": "ja-JP-NanamiNeural",
+    "xiaoyu": "ja-JP-NanamiNeural",
+    "yuewen": "ja-JP-NanamiNeural",
+    "lingyu": "ja-JP-NanamiNeural",
+    "ava": "ja-JP-NanamiNeural",
+    "bella": "ja-JP-NanamiNeural",
+    "meiyin": "ja-JP-NanamiNeural",
+    "siren": "ja-JP-NanamiNeural",
+    "魅音": "ja-JP-NanamiNeural",
+    "性感女声": "ja-JP-NanamiNeural",
+}
+# ja-JP-KeitaNeural is the only male Japanese neural voice in edge_tts.list_voices().
+_JA_MALE = {
+    "junhao": "ja-JP-KeitaNeural",
+    "zhiming": "ja-JP-KeitaNeural",
+    "weiguo": "ja-JP-KeitaNeural",
+    "nathan": "ja-JP-KeitaNeural",
+    "adam": "ja-JP-KeitaNeural",
+    "mortis": "ja-JP-KeitaNeural",
+    "umiri": "ja-JP-KeitaNeural",
+}
+_KO_FEMALE = {
+    "xiaoyu", "yuewen", "lingyu", "longxiaochun", "longanyang", "林岚",
+    "meiyin", "siren", "魅音", "性感女声",
+}
 _CROSS_EDGE = {**_ZH_EDGE, **_EN_EDGE, **_JA_FEMALE}
 
 
@@ -207,7 +243,47 @@ def _lookup_voice(table: dict[str, str], voice: str) -> str | None:
     return table.get(hyphenless)
 
 
-def prefers_multilingual_alias(voice: str, _language: str = "") -> bool:
+def _is_sultry(voice: str) -> bool:
+    """True for the Meiyin / Siren late-night narrator and its written aliases."""
+    raw = (voice or "").strip()
+    if raw in {"魅音", "性感女声"}:
+        return True
+    return _voice_key(raw) in _SULTRY_KEYS
+
+
+def sultry_prosody(voice: str, language: str) -> tuple[str, str] | None:
+    """Custom ``(rate, pitch)`` for Meiyin / Siren, or None so other personas stay on the language rate.
+
+    Xiaoyu and Weiguo must keep the plain language rate. Their unit tests call
+    ``Communicate`` without a pitch argument.
+    """
+    if not _is_sultry(voice):
+        return None
+    lang = (language or "zh").split("-")[0].lower()
+    if lang not in _SULTRY_NEURAL:
+        lang = "zh"
+    return _SULTRY_RATE[lang], _SULTRY_PITCH[lang]
+
+
+def _uses_custom_pitch(pitch: str | None) -> bool:
+    """True when pitch would change the voice. ``+0Hz`` is Edge's own default and must be omitted."""
+    token = (pitch or "").strip().lower()
+    return bool(token) and token not in {"+0hz", "0hz", "default"}
+
+
+def _open_edge_communicate(text: str, voice: str, rate: str, pitch: str | None = None, **extra):
+    """Build ``Communicate`` and pass ``pitch`` only for a non-default sultry delivery."""
+    import edge_tts
+
+    kwargs: dict = {"rate": rate}
+    if extra:
+        kwargs.update(extra)
+    if _uses_custom_pitch(pitch):
+        kwargs["pitch"] = pitch
+    return edge_tts.Communicate(text, voice, **kwargs)
+
+
+def prefers_multilingual_alias(voice: str, language: str = "") -> bool:
     """True when this request may resolve to Andrew/Ava Multilingual."""
     requested = (voice or "").strip()
     if requested in _MULTILINGUAL_FALLBACK:
@@ -215,7 +291,11 @@ def prefers_multilingual_alias(voice: str, _language: str = "") -> bool:
     if re.search(r"Neural$", requested):
         return False
     # Nathan/Ava are multilingual aliases in every language slot.
-    return _voice_key(requested) in {"nathan", "ava"}
+    if _voice_key(requested) in {"nathan", "ava"}:
+        return True
+    # English Meiyin / Siren resolves to Ava Multilingual, then Aria or Ava.
+    lang = (language or "").split("-")[0].lower()
+    return lang == "en" and _is_sultry(requested)
 
 
 def degrade_unsupported_voice(voice: str, available: set[str] | None) -> str:
@@ -275,14 +355,21 @@ def _map_edge_voice(voice: str, language: str, speaker: str = "") -> str:
         if mapped is None or _voice_key(requested) in robot_aliases or requested in {"阿拓", "旁白"}:
             return "zh-CN-YunjianNeural"
         return mapped
+    if _is_sultry(requested):
+        return _SULTRY_NEURAL.get(lang, _SULTRY_NEURAL["zh"])
     tables = {"zh": _ZH_EDGE, "en": _EN_EDGE, "ja": _JA_FEMALE}
     mapped = _lookup_voice(tables.get(lang, {}), requested)
     if mapped:
         return mapped
     if lang == "ja":
+        male = _lookup_voice(_JA_MALE, requested)
+        if male:
+            return male
+        # Any other named speaker is male. An empty request stays on Nanami, the ja default.
         return "ja-JP-KeitaNeural" if requested else "ja-JP-NanamiNeural"
     if lang == "ko":
         key = _voice_key(requested)
+        # ko-KR-InJoonNeural is the male voice; SunHi is the female voice. Both are in list_voices().
         if requested in _KO_FEMALE or key in _KO_FEMALE or re.search(r"女|female|林岚", speaker_blob, re.IGNORECASE):
             return "ko-KR-SunHiNeural"
         return "ko-KR-InJoonNeural"
@@ -809,13 +896,17 @@ def _voice_unsupported(exc: BaseException) -> bool:
     return any(marker in text for marker in markers)
 
 
-async def _stream_edge_mp3(text: str, voice: str, rate: str, destination: Path) -> list[dict]:
-    import edge_tts
-
+async def _stream_edge_mp3(
+    text: str,
+    voice: str,
+    rate: str,
+    destination: Path,
+    pitch: str | None = None,
+) -> list[dict]:
     try:
-        communicate = edge_tts.Communicate(text, voice, rate=rate, boundary="WordBoundary")
+        communicate = _open_edge_communicate(text, voice, rate, pitch, boundary="WordBoundary")
     except TypeError:
-        communicate = edge_tts.Communicate(text, voice, rate=rate)
+        communicate = _open_edge_communicate(text, voice, rate, pitch)
         await communicate.save(str(destination))
         return []
     audio = bytearray()
@@ -834,7 +925,14 @@ async def _stream_edge_mp3(text: str, voice: str, rate: str, destination: Path) 
     return boundaries_to_words(events)
 
 
-def write_edge_mp3(text: str, voice: str, rate: str, destination: Path) -> tuple[list[dict], float | None]:
+def write_edge_mp3(
+    text: str,
+    voice: str,
+    rate: str,
+    destination: Path,
+    *,
+    pitch: str | None = None,
+) -> tuple[list[dict], float | None]:
     """Write the mp3 Edge already produced, and return word timings when the stream has them.
 
     A metadata failure falls back to ``Communicate.save`` so the audio path
@@ -844,7 +942,7 @@ def write_edge_mp3(text: str, voice: str, rate: str, destination: Path) -> tuple
     by token weight.
     """
     try:
-        words = asyncio.run(_stream_edge_mp3(text, voice, rate, destination))
+        words = asyncio.run(_stream_edge_mp3(text, voice, rate, destination, pitch))
         if destination.is_file() and destination.stat().st_size >= 128:
             return words, _probe_duration_seconds(destination)
     except Exception as exc:
@@ -852,9 +950,7 @@ def write_edge_mp3(text: str, voice: str, rate: str, destination: Path) -> tuple
             raise
     if destination.exists():
         destination.unlink()
-    import edge_tts
-
-    communicate = edge_tts.Communicate(text, voice, rate=rate)
+    communicate = _open_edge_communicate(text, voice, rate, pitch)
     asyncio.run(communicate.save(str(destination)))
     return [], _probe_duration_seconds(destination)
 
@@ -865,11 +961,15 @@ def synthesize_edge_file(
     rate: str,
     destination: Path,
     speaker: str = "",
+    *,
+    pitch: str | None = None,
 ) -> tuple[list[dict], float | None]:
     """Synthesize one line, retrying the network call up to three times.
 
     Returns ``(word_timings, raw_mp3_seconds)``. The wav is still required to
-    pass the same size check as before; timings may be empty.
+    pass the same size check as before; timings may be empty. ``pitch`` is
+    forwarded only when it is not Edge's default, so Xiaoyu and Weiguo still
+    call ``write_edge_mp3(text, voice, rate, path)`` with four arguments.
     """
     last_error: Exception | None = None
     mp3 = destination.with_suffix(".mp3")
@@ -877,7 +977,11 @@ def synthesize_edge_file(
         try:
             if mp3.exists():
                 mp3.unlink()
-            words, raw_duration = _coerce_edge_result(write_edge_mp3(text, voice, rate, mp3))
+            if _uses_custom_pitch(pitch):
+                produced = write_edge_mp3(text, voice, rate, mp3, pitch=pitch)
+            else:
+                produced = write_edge_mp3(text, voice, rate, mp3)
+            words, raw_duration = _coerce_edge_result(produced)
             if not mp3.is_file() or mp3.stat().st_size < 128:
                 raise RuntimeError("edge-tts returned an empty audio file")
             if raw_duration is None:
@@ -1059,6 +1163,33 @@ def _edge_cache_path(output_dir: Path, language: str, voice: str, text: str) -> 
     return output_dir / f"line-{speech_cache_id(f'edge:{language}', voice, text)}.wav"
 
 
+def _edge_fallbacks(voice: str, pitch: str | None = None) -> list[str]:
+    """Classic neural names to try after a multilingual voice produces no audio.
+
+    Ava Multilingual still falls back to Aria first. A sultry English line may
+    continue to ``en-US-AvaNeural`` when Aria is missing too.
+    """
+    found: list[str] = []
+    primary = _MULTILINGUAL_FALLBACK.get(voice)
+    if primary and primary != voice:
+        found.append(primary)
+    if _uses_custom_pitch(pitch) and voice == "en-US-AvaMultilingualNeural":
+        for extra in ("en-US-AriaNeural", "en-US-AvaNeural"):
+            if extra not in found:
+                found.append(extra)
+    return found
+
+
+def _retarget_cache_voice(cache_voice: str, current: str, nxt: str) -> str:
+    """Keep a sultry rate/pitch suffix when the neural short name changes."""
+    if cache_voice == current:
+        return nxt
+    prefix = f"{current}|"
+    if cache_voice.startswith(prefix):
+        return nxt + cache_voice[len(current):]
+    return nxt
+
+
 def render_edge_line(
     output_dir: Path,
     language: str,
@@ -1066,31 +1197,52 @@ def render_edge_line(
     text: str,
     rate: str,
     speaker: str,
+    *,
+    pitch: str | None = None,
+    cache_voice: str | None = None,
 ) -> tuple[str, Path, list[dict] | None, float | None, str | None]:
     """Synthesize one cached line.
 
     On a cache hit the word list is ``None`` (keep or create the sidecar
     without calling Edge). After a fresh render the list may be empty; the
     source string tells the sidecar writer which clock to trust.
+
+    ``cache_voice`` differs from ``voice`` only for Meiyin / Siren, so their
+    slower delivery is not reused as a Xiaoyu or Ava cache hit.
     """
-    output = _edge_cache_path(output_dir, language, voice, text)
+    original = voice
+    cache_name = cache_voice or voice
+    output = _edge_cache_path(output_dir, language, cache_name, text)
     if _usable(output):
         return voice, output, None, None, None
+    words: list[dict] = []
+    raw_duration: float | None = None
     try:
-        words, raw_duration = synthesize_edge_file(text, voice, rate, output, speaker)
+        words, raw_duration = synthesize_edge_file(text, voice, rate, output, speaker, pitch=pitch)
     except RuntimeError as exc:
-        fallback = _MULTILINGUAL_FALLBACK.get(voice)
-        if not fallback or fallback == voice or not _voice_unsupported(exc):
+        fallbacks = _edge_fallbacks(voice, pitch) if _voice_unsupported(exc) else []
+        if not fallbacks:
             raise
-        print(f"Edge voice {voice} is unavailable ({exc}), using {fallback}", flush=True)
-        voice = fallback
-        output = _edge_cache_path(output_dir, language, voice, text)
-        if _usable(output):
-            return voice, output, None, None, None
-        try:
-            words, raw_duration = synthesize_edge_file(text, voice, rate, output, speaker)
-        except RuntimeError as fallback_error:
-            raise RuntimeError(f"{fallback_error} | original: {exc}") from exc
+        source_cache = cache_voice or original
+        last_error: RuntimeError = exc
+        rendered = False
+        for fallback in fallbacks:
+            print(f"Edge voice {original} is unavailable ({exc}), using {fallback}", flush=True)
+            voice = fallback
+            cache_name = _retarget_cache_voice(source_cache, original, fallback)
+            output = _edge_cache_path(output_dir, language, cache_name, text)
+            if _usable(output):
+                return voice, output, None, None, None
+            try:
+                words, raw_duration = synthesize_edge_file(text, voice, rate, output, speaker, pitch=pitch)
+                rendered = True
+                break
+            except RuntimeError as fallback_error:
+                last_error = fallback_error
+                if not _voice_unsupported(fallback_error):
+                    raise RuntimeError(f"{fallback_error} | original: {exc}") from exc
+        if not rendered:
+            raise RuntimeError(f"{last_error} | original: {exc}") from exc
     source = "edge-word-boundary" if words else "token-weight"
     return voice, output, words, raw_duration, source
 
@@ -1151,25 +1303,55 @@ def synthesize_edge(manifest_path: Path, doc: dict) -> None:
     def edge_voice(requested: str, speaker: str) -> str:
         return resolve_edge_voice(requested or default_voice, language, speaker, available)
 
-    def bind_intro(voice: str, text: str) -> str:
+    def line_plan(requested: str, speaker: str, text: str) -> tuple[str, str, str | None, str, Path]:
+        """Neural voice, rate, optional pitch, cache identity, and wav path for one line.
+
+        Meiyin / Siren slow the rate and drop the pitch. Every other persona keeps
+        ``rate`` and omits pitch, so the cache path stays ``edge:{language}+neural+text``.
+        """
+        persona = (requested or default_voice).strip() or default_voice
+        neural = edge_voice(persona, speaker)
+        custom = sultry_prosody(persona, language)
+        if custom:
+            line_rate, pitch = custom
+        else:
+            line_rate, pitch = rate, None
+        if _uses_custom_pitch(pitch) or line_rate != rate:
+            cache_voice = f"{neural}|{line_rate}|{pitch or '+0Hz'}"
+        else:
+            cache_voice = neural
+        output = _edge_cache_path(output_dir, language, cache_voice, text)
+        return neural, line_rate, pitch, cache_voice, output
+
+    def bind_intro(voice: str, text: str, line_rate: str, pitch: str | None, cache_voice: str) -> str:
         used, output, fresh_words, raw_duration, source = render_edge_line(
-            output_dir, language, voice, text, rate, "片头",
+            output_dir, language, voice, text, line_rate, "片头",
+            pitch=pitch, cache_voice=cache_voice,
         )
         _store_line_timing(
             doc, file_key="intro_voice_file", pointer_key="intro_word_timings_file",
             words_key="intro_word_timings", audio=output, text=text, voice=used,
-            language=language, rate=rate, fresh_words=fresh_words, fresh_source=source,
+            language=language, rate=line_rate, fresh_words=fresh_words, fresh_source=source,
             raw_duration=raw_duration, mark_speech=False,
         )
         return used
 
-    def bind_track(track: dict, voice: str, text: str, speaker: str) -> tuple[str, Path]:
+    def bind_track(
+        track: dict,
+        voice: str,
+        text: str,
+        speaker: str,
+        line_rate: str,
+        pitch: str | None,
+        cache_voice: str,
+    ) -> tuple[str, Path]:
         used, output, fresh_words, raw_duration, source = render_edge_line(
-            output_dir, language, voice, text, rate, speaker,
+            output_dir, language, voice, text, line_rate, speaker,
+            pitch=pitch, cache_voice=cache_voice,
         )
         _store_line_timing(
             track, file_key="file", pointer_key="word_timings_file", words_key="word_timings",
-            audio=output, text=text, voice=used, language=language, rate=rate,
+            audio=output, text=text, voice=used, language=language, rate=line_rate,
             fresh_words=fresh_words, fresh_source=source, raw_duration=raw_duration,
             mark_speech=True,
         )
@@ -1177,36 +1359,38 @@ def synthesize_edge(manifest_path: Path, doc: dict) -> None:
 
     intro_text = normalize_tts_text(str(doc.get("intro_tts_text") or ""), language)
     intro_speaker = "片头"
-    intro_voice = edge_voice(str(doc.get("intro_tts_voice") or default_voice), intro_speaker)
-    intro_output = _edge_cache_path(output_dir, language, intro_voice, intro_text)
+    intro_voice, intro_rate, intro_pitch, intro_cache, intro_output = line_plan(
+        str(doc.get("intro_tts_voice") or default_voice), intro_speaker, intro_text,
+    )
     tracks = []
     for track in doc.get("audio_tracks", []):
         text = normalize_tts_text(str(track.get("tts_text") or ""), language)
         if not text:
             continue
         speaker = str(track.get("speaker") or "")
-        voice = edge_voice(str(track.get("tts_voice") or default_voice), speaker)
-        output = _edge_cache_path(output_dir, language, voice, text)
-        tracks.append((track, voice, text, speaker, output))
+        voice, line_rate, pitch, cache_voice, output = line_plan(
+            str(track.get("tts_voice") or default_voice), speaker, text,
+        )
+        tracks.append((track, voice, text, speaker, output, line_rate, pitch, cache_voice))
 
     missing_intro = bool(intro_text) and not _usable(intro_output)
     missing_lines = [item for item in tracks if not _usable(item[4])]
     if not missing_intro and not missing_lines:
         if intro_text:
-            bind_intro(intro_voice, intro_text)
-        for track, voice, text, speaker, _output in tracks:
-            bind_track(track, voice, text, speaker)
+            bind_intro(intro_voice, intro_text, intro_rate, intro_pitch, intro_cache)
+        for track, voice, text, speaker, _output, line_rate, pitch, cache_voice in tracks:
+            bind_track(track, voice, text, speaker, line_rate, pitch, cache_voice)
         _write_manifest(manifest_path, doc)
         print(f"Edge cache linked: {len(tracks)} speech tracks", flush=True)
         return
 
     if intro_text:
-        used_intro = bind_intro(intro_voice, intro_text)
+        used_intro = bind_intro(intro_voice, intro_text, intro_rate, intro_pitch, intro_cache)
         print(f"Edge intro: {len(intro_text)} characters, voice {used_intro}", flush=True)
     count = 0
-    for track, voice, text, speaker, _output in tracks:
+    for track, voice, text, speaker, _output, line_rate, pitch, cache_voice in tracks:
         count += 1
-        used, output = bind_track(track, voice, text, speaker)
+        used, output = bind_track(track, voice, text, speaker, line_rate, pitch, cache_voice)
         print(f"Edge speech {count}: {len(text)} characters, voice {used}, {output.stat().st_size} bytes", flush=True)
     if count == 0:
         raise RuntimeError("Edge render has no spoken lines")

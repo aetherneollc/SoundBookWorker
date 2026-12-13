@@ -1,0 +1,16 @@
+{
+ "origin": "generated_internal",
+ "provider": "google_gemini_banana",
+ "model": "gemini-2.5-flash-image",
+ "prompt": "24-year-old lean Chinese convenience store night-shift clerk, neat short black hair, tired alert eyes, dark charcoal zip hoodie under a forest-green convenience store apron, dark blue jeans, white sneakers, side profile facing right",
+ "seed": 7068,
+ "cost_usd": 0.0,
+ "license": "generated_internal",
+ "author": "banana_sprites",
+ "source_url": "godot_pixel/asset_pipeline/banana_sprites.py",
+ "input_hash": "55121dba3ef8729d88bb96929a981dea1b195f4c4085ac3b5261192ca7b7815f",
+ "created_at": "2026-12-13T03:54:37Z",
+ "api_calls": 0,
+ "cached_reads": 2,
+ "style_tier": "traced_v1"
+}

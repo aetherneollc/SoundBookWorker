@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "char_id": "raincoat_biker",
+  "art_family": "pixel_lpc",
   "title": "雨衣机车手",
   "cell": [
     64,

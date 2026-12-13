@@ -61,6 +61,12 @@ WEAPONS = {
     "matchlock_gun": {"kind": "rifle", "weapon": "a long matchlock musket with a wooden stock", "arm": "musket",
                       "fires": "fires one shot with a bright muzzle flash and strong recoil"},
     "ming_saber": {"kind": "blade", "weapon": "a heavy curved steel sabre", "arm": "sabre"},
+    "peachwood_sword": {"kind": "blade",
+                        "weapon": "a reddish-mahogany carved Daoist peachwood ritual sword with cinnabar dipper runes and a red silk tassel",
+                        "arm": "sword"},
+    "yao_claw": {"kind": "blade",
+                 "weapon": "three long widely-separated curved razor-sharp bone-white monster talons with glowing crimson-purple tips growing from the fingers, never a club, stick, or baton",
+                 "arm": "claw"},
 }
 
 
@@ -349,6 +355,88 @@ def register(char_id: str) -> None:
         theme.write_text(json.dumps(listing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def sprite_provider_of(entry: dict, play: dict) -> str:
+    """Which sprite backend builds a new character.
+
+    Omitted on the cast entry, the screenplay, and ``PIXEL_SPRITE_PROVIDER`` means ``fal``,
+    so existing tests that mock ``make_character`` keep working. ``gemini_banana`` (or ``auto``
+    when a Gemini key is configured and the environment is not forcing ``fal``) uses Nano Banana.
+    """
+    chosen = ""
+    for source in (
+        entry.get("sprite_provider"),
+        play.get("sprite_provider"),
+        os.environ.get("PIXEL_SPRITE_PROVIDER"),
+    ):
+        if source is not None and str(source).strip():
+            chosen = str(source).strip().lower()
+            break
+    if not chosen:
+        return "fal"
+    if chosen == "auto":
+        if os.environ.get("PIXEL_SPRITE_PROVIDER", "").strip().lower() == "fal":
+            return "fal"
+        return "gemini_banana" if _gemini_configured() else "fal"
+    return chosen
+
+
+def banana_model_of(entry: dict, play: dict) -> str:
+    """Nano Banana model for a cast entry. Defaults to the flash image model this project calls."""
+    chosen = (
+        entry.get("banana_model")
+        or play.get("banana_model")
+        or os.environ.get("PIXEL_BANANA_MODEL")
+        or "gemini-2.5-flash-image"
+    )
+    return str(chosen).strip() or "gemini-2.5-flash-image"
+
+
+def _gemini_configured() -> bool:
+    """True when a Gemini key can be loaded. The key itself is never printed."""
+    if os.environ.get("GEMINI_API_KEY", "").strip().strip("\"'"):
+        return True
+    sys.path.insert(0, str(PIPELINE))
+    try:
+        from providers.gemini_client import GeminiKeyMissingError, load_gemini_key
+        load_gemini_key()
+        return True
+    except GeminiKeyMissingError:
+        return False
+    except Exception:
+        return False
+
+
+def gemini_key() -> str:
+    """``GEMINI_API_KEY`` from the environment, the panel ``/worker-keys``, or gitignored env files.
+
+    The secret is not written to stdout.
+    """
+    key = os.environ.get("GEMINI_API_KEY", "").strip().strip("\"'")
+    callback, token = os.environ.get("CALLBACK_URL", "").strip(), os.environ.get("CALLBACK_TOKEN", "").strip()
+    if not key and callback and token:
+        request = urllib.request.Request(
+            callback.rsplit("/", 1)[0] + "/worker-keys",
+            headers={"Authorization": f"Bearer {token}", "User-Agent": "soundbook-worker"},
+        )
+        with urllib.request.urlopen(request, timeout=30) as reply:
+            payload = json.loads(reply.read().decode("utf-8"))
+        key = str(payload.get("gemini_key") or payload.get("GEMINI_API_KEY") or "").strip()
+    if not key:
+        sys.path.insert(0, str(PIPELINE))
+        from providers.gemini_client import GeminiKeyMissingError, load_gemini_key
+        try:
+            key = load_gemini_key()
+        except GeminiKeyMissingError:
+            key = ""
+    if not key:
+        raise SystemExit(
+            "a character has to be made and there is no GEMINI_API_KEY: set it on the panel "
+            "(secret GEMINI_API_KEY) or in the environment"
+        )
+    os.environ["GEMINI_API_KEY"] = key
+    return key
+
+
 def fal_key() -> str:
     """FAL_KEY from the environment, or from the panel. Masked in the Actions log before use."""
     key = os.environ.get("FAL_KEY", "").strip()
@@ -367,6 +455,17 @@ def fal_key() -> str:
     return key
 
 
+def _loadout_is_natural(loadout: dict) -> bool:
+    """A claw, or a weapon weapons.json marks natural, is drawn as part of the body."""
+    if loadout.get("natural") is True:
+        return True
+    if str(loadout.get("kind") or "") == "claw" or str(loadout.get("arm") or "") == "claw":
+        return True
+    sys.path.insert(0, str(PIXEL))
+    import screenplay
+    return screenplay.weapon_is_natural(str(loadout.get("prop") or ""))
+
+
 def casting_for(role_id: str, entry: dict, play: dict) -> dict:
     """The casting file for a new character, from the cast entry's description and what the
     screenplay has the role do."""
@@ -380,14 +479,31 @@ def casting_for(role_id: str, entry: dict, play: dict) -> dict:
     unknown = [name for name in weapons if name not in WEAPONS]
     if unknown:
         raise SystemExit(f"cast {role_id!r}: no wording to draw {unknown} with; known weapons: {sorted(WEAPONS)}")
+    loadouts = []
+    natural_weapons: list[str] = []
+    for prop in weapons:
+        loadout = {"prop": prop, **WEAPONS[prop]}
+        if _loadout_is_natural(loadout):
+            loadout["natural"] = True
+            natural_weapons.append(prop)
+        loadouts.append(loadout)
+    for prop in screenplay.natural_weapon_needs(play, role_id):
+        if prop not in natural_weapons:
+            natural_weapons.append(prop)
+    grip_variants = {
+        name: sorted(actions)
+        for name, actions in screenplay.grip_needs(play, role_id).items()
+        if actions
+    }
     theme_file = PIXEL / "themes" / str(play.get("theme")) / "theme.json"
     theme = json.loads(theme_file.read_text(encoding="utf-8")) if theme_file.is_file() else {}
     gender = "f" if str(described.get("gender") or "m").lower().startswith("f") else "m"
     grade = "lead" if described.get("grade") == "lead" else "support"
     name = str(entry.get("name") or described.get("name") or char_id)
-    return {
+    casting = {
         "char_id": char_id,
-        "meta": {"name": name, "title": name, "era": str(described.get("era") or theme.get("era") or "modern"),
+        "meta": {"art_family": str(described.get("art_family") or "pixel_v3"),
+                 "name": name, "title": name, "era": str(described.get("era") or theme.get("era") or "modern"),
                  "world": str(play.get("theme") or described.get("world") or "modern"),
                  "tags": [str(tag) for tag in described.get("tags") or []],
                  "persona": {"age": str(described.get("age") or "adult"), "gender": gender,
@@ -400,10 +516,15 @@ def casting_for(role_id: str, entry: dict, play: dict) -> dict:
         "grade": grade,
         # Someone who is only ever seen armed needs no sheet of them empty-handed.
         "unarmed": bool(described.get("unarmed", grade == "lead" or not weapons)),
-        "loadouts": [{"prop": prop, **WEAPONS[prop]} for prop in weapons],
+        "loadouts": loadouts,
         "video": os.environ.get("PIXEL_VIDEO_TIER", "economy"),
         "needs": sorted(screenplay.needs(play, role_id)),
     }
+    if grip_variants:
+        casting["grip_variants"] = grip_variants
+    if natural_weapons:
+        casting["natural_weapons"] = natural_weapons
+    return casting
 
 
 def _told(casting: dict, result: dict) -> dict:
@@ -424,12 +545,24 @@ def _told(casting: dict, result: dict) -> dict:
 def make(role_id: str, entry: dict, play: dict) -> dict:
     """Make the character a cast entry describes. Returns what the panel should know about it."""
     sys.path.insert(0, str(PIPELINE))
-    import make_character
-
-    fal_key()
     casting = casting_for(role_id, entry, play)
     path = PIPELINE / "casting" / f"{casting['char_id']}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(casting, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    if sprite_provider_of(entry, play) == "gemini_banana":
+        gemini_key()
+        import banana_sprites
+        result = banana_sprites.make_banana_character(
+            casting, model=banana_model_of(entry, play), library=LIBRARY / "characters",
+        )
+        note_needs(casting["char_id"], None)
+        told = _told(casting, result if isinstance(result, dict) else {})
+        told["sprite_provider"] = "gemini_banana"
+        told["api_calls"] = int((result or {}).get("api_calls") or 0)
+        told["estimated_cost_usd"] = (result or {}).get("estimated_cost_usd")
+        return told
+    import make_character
+    fal_key()
     result = make_character.make(path)
     note_needs(casting["char_id"], casting["needs"])
     face_closeup(casting)
@@ -446,6 +579,10 @@ def add_actions(role_id: str, entry: dict, play: dict, store: Store, work: Path)
     import make_character
     import screenplay
 
+    if sprite_provider_of(entry, play) == "gemini_banana":
+        # Banana sheets already contain the full action set; do not film FAL clips for them.
+        note_needs(str(entry["char"]), None)
+        return None
     char_id = str(entry["char"])
     path = PIPELINE / "casting" / f"{char_id}.json"
     source = work / f"{char_id}.source.zip"
@@ -481,6 +618,40 @@ def add_actions(role_id: str, entry: dict, play: dict, store: Store, work: Path)
     return {**_told(casting, result), "added": sorted(todo)}
 
 
+def _ensure_crisp_character_package(char_id: str) -> None:
+    """Guarantee fetched or newly made character packages have binary alpha and art_family metadata."""
+    import numpy as np
+    from PIL import Image
+
+    folder = LIBRARY / "characters" / char_id
+    cjson = folder / "character.json"
+    if not cjson.is_file():
+        return
+    doc = json.loads(cjson.read_text(encoding="utf-8"))
+    if not str(doc.get("art_family") or "").strip():
+        doc["art_family"] = "pixel_v3"
+        cjson.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    pngs = [folder / "sheet.png"]
+    vdir = folder / "variants"
+    if vdir.is_dir():
+        pngs.extend(sorted(vdir.glob("*.png")))
+    for png in pngs:
+        if not png.is_file():
+            continue
+        arr = np.asarray(Image.open(png).convert("RGBA"), dtype=np.uint8)
+        alpha = arr[:, :, 3]
+        if not ((alpha > 0) & (alpha < 255)).any():
+            continue
+        fixed = arr.copy()
+        solid = alpha >= 128
+        fixed[:, :, 3] = np.where(solid, 255, 0)
+        fixed[~solid, :3] = 0
+        padded = np.pad(solid, 1, constant_values=False)
+        rim = (padded[:-2, 1:-1] | padded[2:, 1:-1] | padded[1:-1, :-2] | padded[1:-1, 2:]) & ~solid
+        fixed[rim] = (24, 18, 30, 255)
+        Image.fromarray(fixed, "RGBA").save(png)
+
+
 def car_for(entry: dict) -> None:
     """A role that drives needs the car built with that character at the wheel."""
     vehicle, char_id = entry.get("vehicle"), str(entry.get("char"))
@@ -507,7 +678,12 @@ def ensure(doc: dict, work: Path) -> dict:
     import screenplay
     from production_screenplay import production_play
 
-    play = production_play(doc.get("screenplay") or {}, LIBRARY)
+    screenplay_doc = dict(doc.get("screenplay") or {})
+    if doc.get("sprite_provider") and not screenplay_doc.get("sprite_provider"):
+        screenplay_doc["sprite_provider"] = doc["sprite_provider"]
+    if doc.get("banana_model") and not screenplay_doc.get("banana_model"):
+        screenplay_doc["banana_model"] = doc["banana_model"]
+    play = production_play(screenplay_doc, LIBRARY)
     report: dict = {"fetched": [], "made": [], "cost_usd": 0.0}
     store = Store()
     before = spent()
@@ -527,6 +703,7 @@ def ensure(doc: dict, work: Path) -> dict:
         while True:
             if (again or not sheet.is_file()) and store.usable and store.get(key, package):
                 unpack_library(package)
+                _ensure_crisp_character_package(char_id)
                 register(char_id)
                 if char_id not in report["fetched"]:
                     report["fetched"].append(char_id)
@@ -536,6 +713,7 @@ def ensure(doc: dict, work: Path) -> dict:
                 raise SystemExit(f"cast {role_id!r}: no character {char_id!r} in the library or the store, "
                                  f"and no casting to make one from")
             if have and not (stored and lacks(char_id, wanted)):
+                _ensure_crisp_character_package(char_id)
                 break
             token = claim(store, char_id) if store.usable else ""
             if store.usable and not token:
@@ -550,6 +728,7 @@ def ensure(doc: dict, work: Path) -> dict:
                 else:
                     print(f"pixel cast: making {char_id}", flush=True)
                     made = make(role_id, entry, play)
+                _ensure_crisp_character_package(char_id)
                 car_for(entry)
                 if store.usable:
                     store.put(pack_library(char_id, package), library_key(char_id))

@@ -1,0 +1,325 @@
+{
+  "screenplay_version": 1,
+  "title": "도시괴담·첫째 밤: 얼굴 없는 점원",
+  "subtitle": "비 내리는 새벽 3시 17분 · 모퉁이 편의점",
+  "end_card": {
+    "title": "얼굴 없는 점원",
+    "text": "다음 화에 계속"
+  },
+  "theme": "urban",
+  "language": "ko",
+  "narrator_voice": "Meiyin",
+  "gore": false,
+  "bgm_volume": 0.25,
+  "cast": {
+    "linmo": {
+      "char": "lin_mo",
+      "name": "린모",
+      "gender": "m",
+      "voice": "Junhao",
+      "casting": {
+        "appearance": "22-year-old Chinese young man, night-shift convenience store clerk, dark grey hoodie under a dark green store apron, slightly messy black hair, tired but sharp observant eyes, dark jeans and sneakers",
+        "gender": "m",
+        "grade": "lead",
+        "unarmed": true,
+        "age": "22",
+        "build": "lean",
+        "noun": "man",
+        "era": "modern",
+        "art_family": "pixel_v3"
+      }
+    },
+    "daoist": {
+      "char": "tao_xuanqing",
+      "name": "타오쉬안칭",
+      "gender": "m",
+      "voice": "Zhiming",
+      "weapon": "peachwood_sword",
+      "weapons": ["peachwood_sword"],
+      "casting": {
+        "appearance": "42-year-old wiry Chinese Daoist scholar-exorcist, dark slate-blue modern Daoist robe-coat over dark stand-collar tunic with subtle brass bagua buckle, wire-rimmed glasses, neat short dark hair with a small wooden hairpin at the crown",
+        "gender": "m",
+        "grade": "lead",
+        "unarmed": false,
+        "age": "42",
+        "build": "wiry",
+        "noun": "man",
+        "era": "modern",
+        "art_family": "pixel_v3"
+      }
+    },
+    "clerk_yao": {
+      "char": "faceless_clerk",
+      "name": "얼굴 없는 점원",
+      "gender": "m",
+      "material": "apparition",
+      "weapon": "yao_claw",
+      "weapons": ["yao_claw"],
+      "casting": {
+        "appearance": "tall lanky eerie urban legend monster wearing a crooked green-and-white striped convenience store clerk vest over pale grey shirt and dark slacks, completely smooth blank pale faceless head with zero facial features",
+        "gender": "m",
+        "grade": "support",
+        "unarmed": false,
+        "age": "adult",
+        "build": "lanky",
+        "noun": "man",
+        "era": "modern",
+        "art_family": "pixel_v3"
+      }
+    }
+  },
+  "sequences": [
+    {
+      "type": "scene",
+      "place": "urban_konbini_night",
+      "time": "night",
+      "beats": [
+        {
+          "do": "place",
+          "thing": "phone",
+          "asset": "phone_handset",
+          "holder": "linmo",
+          "state": "lit"
+        },
+        {
+          "do": "present",
+          "who": "linmo",
+          "at": 0.20,
+          "facing": "right"
+        },
+        {
+          "do": "present",
+          "who": "clerk_yao",
+          "at": 0.74,
+          "facing": "right"
+        },
+        {
+          "do": "walk",
+          "who": "linmo",
+          "to": 0.36,
+          "pace": "walk",
+          "mood": "tense",
+          "meanwhile": {"clerk_yao": "look"},
+          "text": "비 오는 새벽 3시 17분. 린모가 켜진 휴대폰을 보며 가게에서 나온다."
+        },
+        {
+          "do": "use",
+          "who": "linmo",
+          "thing": "phone",
+          "state": "lit",
+          "then": "look",
+          "text": "휴대폰이 빛난다. 오늘 야간 근무는 그 혼자다."
+        },
+        {
+          "do": "place",
+          "thing": "lamp",
+          "asset": "flashlight",
+          "holder": "linmo",
+          "state": "off"
+        },
+        {
+          "do": "use",
+          "who": "linmo",
+          "thing": "lamp",
+          "state": "on",
+          "pocket": "phone",
+          "at": 0.50,
+          "pace": "walk",
+          "mood": "tense",
+          "then": "look",
+          "sound": "whoosh.wav",
+          "text": "휴대폰을 넣고 손전등을 켠 채, 그림자를 향해 조심스레 걷는다."
+        },
+        {
+          "do": "turn",
+          "who": "clerk_yao",
+          "mood": "threat",
+          "text": "그자가 돌아선다. 하얀 얼굴에는 이목구비가 없다."
+        },
+        {
+          "do": "walk",
+          "who": "clerk_yao",
+          "to": 0.62,
+          "pace": "walk",
+          "mood": "threat",
+          "text": "얼굴 없는 점원이 등을 구부리고 천천히 다가온다."
+        },
+        {
+          "do": "strike",
+          "who": "clerk_yao",
+          "at": "linmo",
+          "result": "dodge",
+          "text": "붉은 발톱 세 개가 비를 가른다—린모가 뒤로 뛰어 피한다!"
+        },
+        {
+          "do": "walk",
+          "who": "linmo",
+          "to": 0.20,
+          "pace": "run",
+          "mood": "urgent",
+          "meanwhile": {"clerk_yao": "stalk"},
+          "line": "저 발톱은 진짜야…… 착각이 아니야!"
+        },
+        {
+          "do": "place",
+          "thing": "lamp",
+          "asset": "flashlight",
+          "holder": "linmo",
+          "state": "off"
+        },
+        {
+          "do": "enter",
+          "who": "daoist",
+          "from": "left",
+          "to": 0.36,
+          "pace": "run",
+          "mood": "fight",
+          "meanwhile": {"clerk_yao": "stalk", "linmo": "step_back"},
+          "text": "타오쉬안칭이 비를 가르고 뛰어들어 린모 앞에 선다."
+        },
+        {
+          "do": "say",
+          "who": "daoist",
+          "wide": true,
+          "meanwhile": {"linmo": "look", "clerk_yao": "stalk"},
+          "line": "물러서라. 야간 근무의 집념이 만든 빈껍질이다."
+        },
+        {
+          "do": "place",
+          "thing": "talisman",
+          "asset": "talisman_paper",
+          "holder": "daoist",
+          "state": "default"
+        },
+        {
+          "do": "use",
+          "who": "daoist",
+          "thing": "talisman",
+          "state": "burning",
+          "sound": "talisman_ignite.wav",
+          "meanwhile": {"clerk_yao": "stalk"},
+          "line": "주사의 부적아, 타올라 사기를 드러내라!"
+        },
+        {
+          "do": "throw_prop",
+          "who": "daoist",
+          "throw_at": "clerk_yao",
+          "thing": "talisman",
+          "mood": "fight",
+          "meanwhile": {"linmo": "step_back"},
+          "text": "불타는 부적이 가슴에 맞고 금빛으로 터진다!"
+        },
+        {
+          "do": "draw_blade",
+          "who": "daoist",
+          "text": "타오쉬안칭이 칠성 복숭아나무 검을 뽑고 자세를 잡는다."
+        },
+        {
+          "do": "strike",
+          "who": "clerk_yao",
+          "at": "daoist",
+          "result": "parry",
+          "text": "발톱이 먼저 덮치고, 복숭아검이 불꽃을 튀기며 막는다!"
+        },
+        {
+          "do": "strike",
+          "who": "daoist",
+          "at": "clerk_yao",
+          "result": "riposte",
+          "text": "도사가 되받아 벤다. 요괴는 물러섰다가 다시 덤빈다!"
+        },
+        {
+          "do": "duel",
+          "who": "daoist",
+          "with": "clerk_yao",
+          "rounds": 3,
+          "result": "kill",
+          "winner": "daoist",
+          "text": "검과 발톱이 빗속에서 부딪히고, 마지막 일격에 쓰러진다."
+        },
+        {
+          "do": "hold",
+          "wide": true,
+          "mood": "aftermath",
+          "text": "비는 그치지 않는다. 타오쉬안칭이 천천히 검을 내린다."
+        },
+        {
+          "do": "say",
+          "who": "daoist",
+          "line": "원념은 아직 뜨겁다. 근원은 길 건너 건물이다."
+        }
+      ]
+    },
+    {
+      "type": "scene",
+      "place": "corridor_office",
+      "time": "night",
+      "beats": [
+        {
+          "do": "enter",
+          "who": "daoist",
+          "from": "left",
+          "to": 0.44,
+          "pace": "walk",
+          "mood": "tense",
+          "text": "차가운 사무실 복도. 엘리베이터 문은 닫혀 있다."
+        },
+        {
+          "do": "enter",
+          "who": "linmo",
+          "from": "left",
+          "to": 0.30,
+          "pace": "walk",
+          "text": "둘은 복도를 걸어 오른쪽 닫힌 엘리베이터로 향한다."
+        },
+        {
+          "do": "place",
+          "thing": "compass",
+          "asset": "luopan",
+          "holder": "daoist",
+          "state": "default"
+        },
+        {
+          "do": "say",
+          "who": "daoist",
+          "line": "바깥의 점원은 껍질일 뿐이다."
+        },
+        {
+          "do": "say",
+          "who": "linmo",
+          "meanwhile": {"daoist": "look"},
+          "line": "그럼 진짜는 이 위층에 있는 거야?"
+        },
+        {
+          "do": "use",
+          "who": "daoist",
+          "at": 0.56,
+          "pace": "walk",
+          "thing": "compass",
+          "state": "active",
+          "sound": "talisman_ignite.wav",
+          "line": "나반의 바늘이 급히 돌며 문을 가리킨다."
+        },
+        {
+          "do": "walk",
+          "who": "linmo",
+          "to": 0.40,
+          "pace": "walk",
+          "meanwhile": {"daoist": "guard"},
+          "text": "린모가 따라붙고, 둘은 대비 자세를 취한다."
+        },
+        {
+          "do": "say",
+          "who": "daoist",
+          "line": "근원은 위층이다. 내 뒤를 바짝 따라와."
+        },
+        {
+          "do": "draw_blade",
+          "who": "daoist",
+          "meanwhile": {"linmo": "guard"},
+          "text": "닫힌 문 위, 층 표시등이 붉게 깜빡인다."
+        }
+      ]
+    }
+  ]
+}

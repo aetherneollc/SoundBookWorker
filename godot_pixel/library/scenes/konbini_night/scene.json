@@ -22,12 +22,17 @@
   ],
   "occluders": [
     {
+      "id": "pole",
       "file": "occ_pole.png",
       "pos": [
         248,
         150
       ],
-      "base_y": 216
+      "base_y": 216,
+      "size": [
+        18,
+        67
+      ]
     }
   ],
   "lanes": {

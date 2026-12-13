@@ -2,6 +2,18 @@
   "schema_version": 1,
   "scene_id": "iso_wasteland_stronghold",
   "title": "俯瞰 · 废土要塞全景",
+  "shows": [
+    "公路",
+    "废土要塞",
+    "装甲车",
+    "沙地",
+    "碉堡"
+  ],
+  "forbids": [
+    "哨亭窗灯",
+    "油泵灯",
+    "油桶火"
+  ],
   "template": "open_street",
   "palette": "apocalypse",
   "size": [

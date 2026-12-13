@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "char_id": "apoc_survivor",
+  "art_family": "pixel_cinematic",
   "name": "废土幸存者",
   "title": "废土幸存者",
   "cell": [

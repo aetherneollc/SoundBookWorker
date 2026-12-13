@@ -141,18 +141,18 @@
     },
     {
       "scene_id": "apoc_highway_outpost",
-      "title": "末日高架哨站",
+      "title": "末日公路哨站",
       "template": "waterfront_road",
-      "time_of_day": "",
+      "time_of_day": "dusk",
       "tags": [],
       "lanes": {
-        "far": 274,
-        "mid": 286,
+        "far": 276,
+        "mid": 288,
         "near": 298
       },
       "walk_x": [
         24,
-        456
+        616
       ],
       "anchors": {},
       "states": {},
@@ -168,16 +168,16 @@
       "scene_id": "apoc_ruined_street",
       "title": "末日废墟长街",
       "template": "open_street",
-      "time_of_day": "",
+      "time_of_day": "night",
       "tags": [],
       "lanes": {
-        "far": 268,
-        "mid": 282,
-        "near": 296
+        "far": 276,
+        "mid": 288,
+        "near": 298
       },
       "walk_x": [
         24,
-        456
+        616
       ],
       "anchors": {},
       "states": {},
@@ -630,18 +630,18 @@
     },
     {
       "scene_id": "ming_city_wall_rain",
-      "title": "南明雨夜城楼",
+      "title": "南明雨夜城门",
       "template": "open_street",
-      "time_of_day": "",
+      "time_of_day": "night",
       "tags": [],
       "lanes": {
-        "far": 276,
-        "mid": 286,
-        "near": 298
+        "far": 272,
+        "mid": 284,
+        "near": 296
       },
       "walk_x": [
         24,
-        456
+        616
       ],
       "anchors": {},
       "states": {},
@@ -657,16 +657,41 @@
       "scene_id": "ming_river_dock",
       "title": "南明寒江古渡",
       "template": "waterfront_road",
-      "time_of_day": "",
+      "time_of_day": "night",
       "tags": [],
       "lanes": {
-        "far": 276,
-        "mid": 286,
-        "near": 298
+        "far": 272,
+        "mid": 284,
+        "near": 296
       },
       "walk_x": [
         24,
-        456
+        616
+      ],
+      "anchors": {},
+      "states": {},
+      "era": "ming_1644",
+      "world": "ming",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "scene"
+      ],
+      "deprecated": false
+    },
+    {
+      "scene_id": "ming_river_dock_departure",
+      "title": "江雾渡口·离岸",
+      "template": "waterfront_road",
+      "time_of_day": "night",
+      "tags": [],
+      "lanes": {
+        "far": 272,
+        "mid": 284,
+        "near": 296
+      },
+      "walk_x": [
+        24,
+        616
       ],
       "anchors": {},
       "states": {},
@@ -682,16 +707,16 @@
       "scene_id": "ming_street_night",
       "title": "明末江南雨巷",
       "template": "street_storefront",
-      "time_of_day": "",
+      "time_of_day": "night",
       "tags": [],
       "lanes": {
-        "far": 268,
-        "mid": 282,
+        "far": 274,
+        "mid": 286,
         "near": 296
       },
       "walk_x": [
         24,
-        456
+        616
       ],
       "anchors": {},
       "states": {},
@@ -1132,6 +1157,33 @@
       "deprecated": false
     },
     {
+      "char_id": "apoc_raider_v3",
+      "name": "废土掠夺者",
+      "tags": [
+        "末日",
+        "掠夺者",
+        "反派"
+      ],
+      "actions": [
+        "idle",
+        "draw_weapon",
+        "aim_rifle",
+        "shoot_rifle",
+        "walk",
+        "hit",
+        "stagger",
+        "die",
+        "crouch_cover"
+      ],
+      "era": "post_apoc",
+      "world": "apocalypse",
+      "style_tier": "traced_v1",
+      "allowed_roles": [
+        "cast"
+      ],
+      "deprecated": false
+    },
+    {
       "char_id": "apoc_survivor",
       "name": "废土幸存者",
       "tags": [
@@ -1178,6 +1230,128 @@
       "era": "post_apoc",
       "world": "apocalypse",
       "style_tier": "production_v2",
+      "allowed_roles": [
+        "cast"
+      ],
+      "deprecated": false
+    },
+    {
+      "char_id": "apoc_survivor_v3",
+      "name": "废土幸存者",
+      "tags": [
+        "末日",
+        "幸存者"
+      ],
+      "actions": [
+        "idle",
+        "look_around",
+        "walk",
+        "run",
+        "talk",
+        "pickup_low",
+        "use",
+        "die",
+        "draw_weapon",
+        "aim_rifle",
+        "shoot_rifle",
+        "crouch_cover",
+        "hit",
+        "stagger"
+      ],
+      "era": "post_apoc",
+      "world": "apocalypse",
+      "style_tier": "traced_v1",
+      "allowed_roles": [
+        "cast"
+      ],
+      "deprecated": false
+    },
+    {
+      "char_id": "elias_dao",
+      "name": "伊莱亚斯·陶",
+      "tags": [
+        "都市怪谈",
+        "伊莱亚斯·陶"
+      ],
+      "actions": [
+        "idle",
+        "look_around",
+        "walk",
+        "talk",
+        "pickup_low",
+        "use",
+        "draw_weapon",
+        "aim",
+        "slash",
+        "parry",
+        "dodge_back",
+        "hit",
+        "stagger",
+        "die"
+      ],
+      "era": "modern",
+      "world": "urban",
+      "style_tier": "traced_v1",
+      "allowed_roles": [
+        "cast"
+      ],
+      "deprecated": false
+    },
+    {
+      "char_id": "faceless_clerk",
+      "name": "无脸店员",
+      "tags": [
+        "都市怪谈",
+        "无脸店员"
+      ],
+      "actions": [
+        "idle",
+        "look_around",
+        "walk",
+        "talk",
+        "pickup_low",
+        "use",
+        "reach",
+        "react",
+        "sit",
+        "draw_weapon",
+        "aim",
+        "slash",
+        "parry",
+        "dodge_back",
+        "hit",
+        "stagger",
+        "die"
+      ],
+      "era": "modern",
+      "world": "urban",
+      "style_tier": "traced_v1",
+      "allowed_roles": [
+        "cast"
+      ],
+      "deprecated": false
+    },
+    {
+      "char_id": "lin_mo",
+      "name": "林默",
+      "tags": [
+        "都市怪谈",
+        "林默"
+      ],
+      "actions": [
+        "idle",
+        "look_around",
+        "walk",
+        "talk",
+        "pickup_low",
+        "use",
+        "hit",
+        "stagger",
+        "die"
+      ],
+      "era": "modern",
+      "world": "urban",
+      "style_tier": "traced_v1",
       "allowed_roles": [
         "cast"
       ],
@@ -1231,6 +1405,48 @@
       "era": "modern",
       "world": "modern",
       "style_tier": "production_v2",
+      "allowed_roles": [
+        "cast"
+      ],
+      "deprecated": false
+    },
+    {
+      "char_id": "ming_courier_r2",
+      "name": "传令兵阿禾",
+      "tags": [
+        "成人",
+        "无武器",
+        "南明"
+      ],
+      "actions": [
+        "idle",
+        "talk",
+        "walk"
+      ],
+      "era": "ming_1644",
+      "world": "ming",
+      "style_tier": "traced_v1",
+      "allowed_roles": [
+        "cast"
+      ],
+      "deprecated": false
+    },
+    {
+      "char_id": "ming_ferryman_r2",
+      "name": "船夫老周",
+      "tags": [
+        "成人",
+        "无武器",
+        "南明"
+      ],
+      "actions": [
+        "idle",
+        "talk",
+        "walk"
+      ],
+      "era": "ming_1644",
+      "world": "ming",
+      "style_tier": "traced_v1",
       "allowed_roles": [
         "cast"
       ],
@@ -1313,6 +1529,41 @@
       "era": "ming_1644",
       "world": "ming",
       "style_tier": "production_v2",
+      "allowed_roles": [
+        "cast"
+      ],
+      "deprecated": false
+    },
+    {
+      "char_id": "ming_soldier_v3",
+      "name": "明军士兵",
+      "tags": [
+        "明末",
+        "士兵",
+        "主角"
+      ],
+      "actions": [
+        "idle",
+        "look_around",
+        "walk",
+        "run",
+        "talk",
+        "pickup_low",
+        "use",
+        "kneel_down",
+        "crouch_cover",
+        "draw_weapon",
+        "aim",
+        "slash",
+        "parry",
+        "dodge_back",
+        "hit",
+        "stagger",
+        "die"
+      ],
+      "era": "ming_1644",
+      "world": "ming",
+      "style_tier": "traced_v1",
       "allowed_roles": [
         "cast"
       ],
@@ -1424,6 +1675,35 @@
       "deprecated": false
     },
     {
+      "char_id": "qing_bannerman_v3",
+      "name": "清军旗甲",
+      "tags": [
+        "明末",
+        "清军",
+        "反派"
+      ],
+      "actions": [
+        "idle",
+        "draw_weapon",
+        "aim",
+        "slash",
+        "parry",
+        "walk",
+        "hit",
+        "stagger",
+        "die",
+        "aim_rifle",
+        "shoot_rifle"
+      ],
+      "era": "ming_1644",
+      "world": "ming",
+      "style_tier": "traced_v1",
+      "allowed_roles": [
+        "cast"
+      ],
+      "deprecated": false
+    },
+    {
       "char_id": "raincoat_biker",
       "name": "",
       "tags": [],
@@ -1447,6 +1727,41 @@
       "era": "post_apoc",
       "world": "apocalypse",
       "style_tier": "production_v2",
+      "allowed_roles": [
+        "cast"
+      ],
+      "deprecated": false
+    },
+    {
+      "char_id": "tao_xuanqing",
+      "name": "陶玄清",
+      "tags": [
+        "都市怪谈",
+        "陶玄清",
+        "道长"
+      ],
+      "actions": [
+        "idle",
+        "look_around",
+        "walk",
+        "talk",
+        "pickup_low",
+        "use",
+        "reach",
+        "react",
+        "sit",
+        "draw_weapon",
+        "aim",
+        "slash",
+        "parry",
+        "dodge_back",
+        "hit",
+        "stagger",
+        "die"
+      ],
+      "era": "modern",
+      "world": "urban",
+      "style_tier": "traced_v1",
       "allowed_roles": [
         "cast"
       ],
@@ -1866,6 +2181,28 @@
       "deprecated": false
     },
     {
+      "prop_id": "luopan",
+      "title": "风水罗盘",
+      "tags": [
+        "法器",
+        "道士",
+        "寻踪"
+      ],
+      "states": [
+        "default",
+        "active"
+      ],
+      "holdable": true,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop",
+        "held"
+      ],
+      "deprecated": false
+    },
+    {
       "prop_id": "matchlock_gun",
       "title": "",
       "tags": [],
@@ -1879,6 +2216,29 @@
       "allowed_roles": [
         "weapon",
         "held"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "ming_ferry_departing",
+      "title": "南明木帆船",
+      "tags": [
+        "ming",
+        "ferry",
+        "river",
+        "departing"
+      ],
+      "states": [
+        "default",
+        "far",
+        "departing"
+      ],
+      "holdable": false,
+      "era": "ming_1644",
+      "world": "ming",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop"
       ],
       "deprecated": false
     },
@@ -1902,6 +2262,29 @@
       "allowed_roles": [
         "light_source",
         "destructible",
+        "prop"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "ming_gate_bar",
+      "title": "城门门闩",
+      "tags": [
+        "明代",
+        "门闩",
+        "城门",
+        "城防"
+      ],
+      "states": [
+        "default",
+        "fallen",
+        "taken"
+      ],
+      "holdable": false,
+      "era": "ming_1644",
+      "world": "ming",
+      "style_tier": "production_v2",
+      "allowed_roles": [
         "prop"
       ],
       "deprecated": false
@@ -1994,6 +2377,28 @@
       "deprecated": false
     },
     {
+      "prop_id": "peachwood_sword",
+      "title": "桃木剑",
+      "tags": [
+        "法器",
+        "道士",
+        "武器"
+      ],
+      "states": [
+        "default",
+        "swing"
+      ],
+      "holdable": true,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "weapon",
+        "held"
+      ],
+      "deprecated": false
+    },
+    {
       "prop_id": "phone_handset",
       "title": "智能手机",
       "tags": [
@@ -2036,14 +2441,14 @@
     },
     {
       "prop_id": "sport_moto",
-      "title": "",
+      "title": "运动摩托",
       "tags": [],
       "states": [
         "default"
       ],
       "holdable": false,
       "era": "modern",
-      "world": "modern",
+      "world": "apocalypse",
       "style_tier": "production_v2",
       "allowed_roles": [
         "vehicle",
@@ -2067,6 +2472,48 @@
       "style_tier": "production_v2",
       "allowed_roles": [
         "prop"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "talisman_burst",
+      "title": "符咒金光",
+      "tags": [
+        "特效",
+        "除魔",
+        "符箓"
+      ],
+      "states": [
+        "default"
+      ],
+      "holdable": false,
+      "era": "universal",
+      "world": "universal",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "effect"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "talisman_paper",
+      "title": "黄符",
+      "tags": [
+        "法器",
+        "道士",
+        "符箓"
+      ],
+      "states": [
+        "default",
+        "burning"
+      ],
+      "holdable": true,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop",
+        "held"
       ],
       "deprecated": false
     },
@@ -2149,6 +2596,124 @@
         "held"
       ],
       "deprecated": false
+    },
+    {
+      "prop_id": "wasteland_filter_case",
+      "title": "净水滤芯工具箱",
+      "tags": [],
+      "states": [
+        "default"
+      ],
+      "holdable": true,
+      "era": "post_apoc",
+      "world": "apocalypse",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop",
+        "held"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "wasteland_suv_side",
+      "title": "废土越野车侧视（可开门上下车）",
+      "tags": [
+        "suv",
+        "side",
+        "post_apoc",
+        "door_sequence"
+      ],
+      "states": [
+        "default",
+        "door_open",
+        "occupied",
+        "headlights_on",
+        "enter_seq",
+        "exit_seq",
+        "driving",
+        "driving_fast",
+        "driving_lights",
+        "driving_lights_fast"
+      ],
+      "holdable": false,
+      "era": "post_apoc",
+      "world": "apocalypse",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "vehicle",
+        "prop"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "wasteland_suv_side__apoc_survivor_v3",
+      "title": "废土越野车侧视（可开门上下车）",
+      "tags": [
+        "suv",
+        "side",
+        "post_apoc",
+        "door_sequence"
+      ],
+      "states": [
+        "default",
+        "door_open",
+        "occupied",
+        "headlights_on",
+        "enter_seq",
+        "exit_seq",
+        "driving",
+        "driving_fast",
+        "driving_lights",
+        "driving_lights_fast"
+      ],
+      "holdable": false,
+      "era": "post_apoc",
+      "world": "apocalypse",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "vehicle",
+        "prop"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "wasteland_water_pump",
+      "title": "西巷净水泵",
+      "tags": [],
+      "states": [
+        "default",
+        "running"
+      ],
+      "holdable": false,
+      "era": "post_apoc",
+      "world": "apocalypse",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "prop"
+      ],
+      "deprecated": false
+    },
+    {
+      "prop_id": "yao_claw",
+      "title": "妖爪",
+      "tags": [
+        "妖物",
+        "怪谈",
+        "武器"
+      ],
+      "states": [
+        "default",
+        "swing"
+      ],
+      "holdable": true,
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "weapon",
+        "held"
+      ],
+      "deprecated": false
     }
   ],
   "vehicles": [
@@ -2188,6 +2753,17 @@
     {
       "vehicle_id": "sport_moto",
       "mode": "moto_fpv",
+      "era": "modern",
+      "world": "modern",
+      "style_tier": "production_v2",
+      "allowed_roles": [
+        "vehicle"
+      ],
+      "deprecated": false
+    },
+    {
+      "vehicle_id": "wasteland_suv",
+      "mode": "car_fpv",
       "era": "modern",
       "world": "modern",
       "style_tier": "production_v2",

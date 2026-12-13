@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "char_id": "apoc_raider",
+  "art_family": "pixel_cinematic",
   "name": "废土掠夺者",
   "title": "废土掠夺者",
   "cell": [

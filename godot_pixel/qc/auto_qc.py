@@ -17,6 +17,7 @@ if str(ROOT / "asset_pipeline") not in sys.path:
     sys.path.insert(0, str(ROOT / "asset_pipeline"))
 
 from qc_pixels import qc_character, qc_prop, qc_scene  # noqa: E402
+from qc.stage_visibility import check_stage_visibility  # noqa: E402
 from qc.verify_combat_mechanics import verify_combat_stage  # noqa: E402
 from qc.vision_qc import evaluate_image  # noqa: E402
 
@@ -554,6 +555,79 @@ def _split_editorial(items: list[dict]) -> tuple[list[dict], list[dict]]:
     return blockers, warnings
 
 
+def _visibility_issue(item: dict, severity: str) -> dict:
+    shot_id = str(item.get("shot_id") or "")
+    scene_index = item.get("scene_index")
+    beat_index = item.get("beat_index")
+    return {
+        "shot": shot_id,
+        "shot_id": shot_id,
+        "start_frame": item.get("start_frame"),
+        "end_frame": item.get("end_frame"),
+        "scene_index": scene_index if type(scene_index) is int else 0,
+        "beat_index": beat_index if type(beat_index) is int else 0,
+        "code": str(item.get("code") or "stage_visibility"),
+        "severity": severity,
+        "detail": str(item.get("detail") or ""),
+    }
+
+
+def _indices_for_shot_id(stage: dict | None, shot_id: str) -> tuple[int, int]:
+    shots = [shot for shot in (stage or {}).get("shots") or [] if isinstance(shot, dict)]
+    for index, shot in enumerate(shots):
+        if shot_id and str(shot.get("id") or "") == shot_id:
+            scene_index = shot.get("scene_index")
+            beat_index = shot.get("beat_index")
+            return (
+                scene_index if type(scene_index) is int else index,
+                beat_index if type(beat_index) is int else index,
+            )
+    return 0, 0
+
+
+def _structured_issue(item: dict, stage: dict | None) -> dict:
+    shot_id = str(item.get("shot_id") or item.get("shot") or "")
+    scene_index = item.get("scene_index")
+    beat_index = item.get("beat_index")
+    if type(scene_index) is not int or type(beat_index) is not int:
+        derived_scene, derived_beat = _indices_for_shot_id(stage, shot_id)
+        if type(scene_index) is not int:
+            scene_index = derived_scene
+        if type(beat_index) is not int:
+            beat_index = derived_beat
+    return {
+        "shot_id": shot_id,
+        "scene_index": scene_index,
+        "beat_index": beat_index,
+        "code": str(item.get("code") or ""),
+        "detail": str(item.get("detail") or ""),
+    }
+
+
+def _structured_issues(blockers: list[dict], issues: list[str], stage: dict | None) -> list[dict]:
+    rows = []
+    details = []
+    for item in blockers:
+        if not isinstance(item, dict):
+            continue
+        row = _structured_issue(item, stage)
+        rows.append(row)
+        if row["detail"]:
+            details.append(row["detail"])
+    for text in issues:
+        message = str(text)
+        if any(detail and detail in message for detail in details):
+            continue
+        rows.append({
+            "shot_id": "",
+            "scene_index": 0,
+            "beat_index": 0,
+            "code": "offline_qc",
+            "detail": message,
+        })
+    return rows
+
+
 def _failed_shot_ids(blockers: list[dict], stage: dict | None) -> list[str]:
     shots = [shot for shot in (stage or {}).get("shots") or [] if isinstance(shot, dict)]
     known = [str(shot.get("id")) for shot in shots if shot.get("id")]
@@ -580,8 +654,9 @@ def strict_offline_qc(stage_dir, qc_json_path, video_path=None, ffmpeg=None) -> 
     No network and no vision model. A missing qc.json, or a qc.json without decode_ok,
     does not fail by itself. decode_ok false does.
 
-    Editorial blockers and rendered-video blockers also fail the report. Warnings,
-    including legacy pacing notes, stay in ``warnings`` and do not clear ``ok``.
+    Editorial blockers, stage-visibility blockers and rendered-video blockers also
+    fail the report. Warnings, including legacy pacing notes, stay in ``warnings``
+    and do not clear ``ok``.
     """
     stage_dir = Path(stage_dir)
     qc_path = Path(qc_json_path)
@@ -589,6 +664,7 @@ def strict_offline_qc(stage_dir, qc_json_path, video_path=None, ffmpeg=None) -> 
     notes: list[str] = []
     blockers: list[dict] = []
     warnings: list[dict] = []
+    report = None
     if qc_path.is_file():
         try:
             report = json.loads(qc_path.read_text(encoding="utf-8"))
@@ -626,6 +702,25 @@ def strict_offline_qc(stage_dir, qc_json_path, video_path=None, ffmpeg=None) -> 
             found_blockers, found_warnings = _split_editorial(list(editorial.get("issues") or []))
             blockers.extend(found_blockers)
             warnings.extend(found_warnings)
+        try:
+            visibility = check_stage_visibility(
+                stage,
+                library_root=_library_root(stage_dir, stage),
+                output_mode=stage.get("output_mode"),
+                qc_report=report if isinstance(report, dict) else None,
+            )
+        except Exception as exc:
+            issues.append(f"stage visibility check failed: {exc}")
+        else:
+            for item in visibility.get("blockers") or []:
+                if not isinstance(item, dict):
+                    continue
+                row = _visibility_issue(item, "blocker")
+                blockers.append(row)
+                issues.append(f"{row['code']}: {row['detail']}")
+            for item in visibility.get("warnings") or []:
+                if isinstance(item, dict):
+                    warnings.append(_visibility_issue(item, "warning"))
     _check_cockpit_roofs(stage_dir, issues, notes)
     if video_path is None:
         candidate = stage_dir / "output.mp4"
@@ -655,6 +750,7 @@ def strict_offline_qc(stage_dir, qc_json_path, video_path=None, ffmpeg=None) -> 
         "notes": notes,
         "blockers": blockers,
         "warnings": warnings,
+        "structured_issues": _structured_issues(blockers, issues, stage),
         "failed_shot_ids": _failed_shot_ids(blockers, stage),
         "video_qc": video_qc,
     }

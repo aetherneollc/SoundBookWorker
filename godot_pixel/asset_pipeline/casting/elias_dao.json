@@ -1,0 +1,40 @@
+{
+  "char_id": "elias_dao",
+  "meta": {
+    "art_family": "pixel_v3",
+    "name": "伊莱亚斯·陶",
+    "title": "伊莱亚斯·陶",
+    "era": "modern",
+    "world": "urban",
+    "tags": [
+      "都市怪谈",
+      "伊莱亚斯·陶"
+    ],
+    "persona": {
+      "age": "42",
+      "gender": "m",
+      "build": "wiry"
+    }
+  },
+  "appearance": "42-year-old wiry Chinese middle-aged university lecturer and Daoist advisor, faded olive-brown corduroy jacket over dark Mandarin-collar shirt, small brass bagua token at belt, wire-rimmed glasses, neat short dark hair, calm analytical gaze, dark trousers and worn shoes",
+  "gender": "m",
+  "noun": "man",
+  "seed": 7472,
+  "grade": "lead",
+  "unarmed": true,
+  "loadouts": [
+    {
+      "prop": "peachwood_sword",
+      "kind": "blade",
+      "weapon": "a carved mahogany peachwood ritual sword with a red silk tassel at the pommel",
+      "arm": "sword"
+    }
+  ],
+  "video": "economy",
+  "needs": [
+    "dodge_back",
+    "pickup_low",
+    "talk",
+    "use"
+  ]
+}

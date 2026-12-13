@@ -4,5 +4,5 @@
   "license": "generated_internal",
   "source_url": "godot_pixel/asset_pipeline/references/episode_repair/wasteland_carry.png",
   "source_sha256": "f05050d7756965aed60128df4a4ef1ef2bc5b87b30954cff468e2fd765ed8bfa",
-  "transform": "generated mutually occluding arms/case and original character head and locomotion; matching ground shell authored from the carrying reference"
+  "transform": "despilled box-downscaled pixel carrying torso + crisp pixel case snapped to character palette with 1px dark outline; authentic traced two-handed jeans/thighs/locomotion preserved"
 }

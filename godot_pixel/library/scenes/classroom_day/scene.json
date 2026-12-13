@@ -22,12 +22,17 @@
   ],
   "occluders": [
     {
+      "id": "desk",
       "file": "occ_desk.png",
       "pos": [
         118,
         176
       ],
-      "base_y": 234
+      "base_y": 234,
+      "size": [
+        78,
+        59
+      ]
     }
   ],
   "lanes": {

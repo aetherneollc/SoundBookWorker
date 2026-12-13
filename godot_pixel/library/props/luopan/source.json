@@ -1,0 +1,13 @@
+{
+  "origin": "procedural_pixel",
+  "provider": "build_urban_occult_props",
+  "model": "authored_pixel",
+  "prompt": "compact 14 by 10 hand-sized brass and mahogany luopan with a small heaven pool and red needle; four-frame spin with gold-cyan glints",
+  "seed": 1644,
+  "cost_usd": 0.0,
+  "license": "CC0-1.0",
+  "author": "soundbook_pipeline",
+  "source_url": "godot_pixel/asset_pipeline/build_urban_occult_props.py",
+  "input_hash": "9553bd0dd1ad9ffcbb450305a27c8ff5c9441280f37a78a268b79ac6c99b514b",
+  "created_at": "2026-12-12T00:00:00Z"
+}

@@ -734,7 +734,12 @@ def compile_story(story_spec: dict, target_dir: Path, mode: str | None = None) -
     synth_fpv_scenes: dict[str, dict] = {}
 
     char_cache: dict[str, dict] = {}
-    for cid in theme["characters"]:
+    all_char_ids = set(theme["characters"])
+    for beat in beats:
+        for actor in beat.get("actors") or []:
+            if isinstance(actor, dict) and isinstance(actor.get("char_id"), str):
+                all_char_ids.add(actor["char_id"])
+    for cid in sorted(all_char_ids):
         cjson = json.loads((LIBRARY / "characters" / cid / "character.json").read_text(encoding="utf-8"))
         char_cache[cid] = cjson
 

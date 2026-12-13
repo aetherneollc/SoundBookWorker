@@ -2,6 +2,12 @@
   "schema_version": 1,
   "scene_id": "desert_grand_highway",
   "title": "荒漠大峡谷公路",
+  "shows": [
+    "公路",
+    "红岩",
+    "峡谷",
+    "云"
+  ],
   "template": "waterfront_road",
   "palette": "apocalypse",
   "size": [

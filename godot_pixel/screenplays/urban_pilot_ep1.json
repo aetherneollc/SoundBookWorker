@@ -1,0 +1,325 @@
+{
+  "screenplay_version": 1,
+  "title": "都市怪谈·第一夜：无脸店员",
+  "subtitle": "雨夜三点十七 · 街角便利店",
+  "end_card": {
+    "title": "无脸店员",
+    "text": "未完待续"
+  },
+  "theme": "urban",
+  "language": "zh",
+  "narrator_voice": "Meiyin",
+  "gore": false,
+  "bgm_volume": 0.25,
+  "cast": {
+    "linmo": {
+      "char": "lin_mo",
+      "name": "林默",
+      "gender": "m",
+      "voice": "Junhao",
+      "casting": {
+        "appearance": "22-year-old Chinese young man, night-shift convenience store clerk, dark grey hoodie under a dark green store apron, slightly messy black hair, tired but sharp observant eyes, dark jeans and sneakers",
+        "gender": "m",
+        "grade": "lead",
+        "unarmed": true,
+        "age": "22",
+        "build": "lean",
+        "noun": "man",
+        "era": "modern",
+        "art_family": "pixel_v3"
+      }
+    },
+    "daoist": {
+      "char": "tao_xuanqing",
+      "name": "陶玄清",
+      "gender": "m",
+      "voice": "Zhiming",
+      "weapon": "peachwood_sword",
+      "weapons": ["peachwood_sword"],
+      "casting": {
+        "appearance": "42-year-old wiry Chinese Daoist scholar-exorcist, dark slate-blue modern Daoist robe-coat over dark stand-collar tunic with subtle brass bagua buckle, wire-rimmed glasses, neat short dark hair with a small wooden hairpin at the crown",
+        "gender": "m",
+        "grade": "lead",
+        "unarmed": false,
+        "age": "42",
+        "build": "wiry",
+        "noun": "man",
+        "era": "modern",
+        "art_family": "pixel_v3"
+      }
+    },
+    "clerk_yao": {
+      "char": "faceless_clerk",
+      "name": "无脸店员",
+      "gender": "m",
+      "material": "apparition",
+      "weapon": "yao_claw",
+      "weapons": ["yao_claw"],
+      "casting": {
+        "appearance": "tall lanky eerie urban legend monster wearing a crooked green-and-white striped convenience store clerk vest over pale grey shirt and dark slacks, completely smooth blank pale faceless head with zero facial features",
+        "gender": "m",
+        "grade": "support",
+        "unarmed": false,
+        "age": "adult",
+        "build": "lanky",
+        "noun": "man",
+        "era": "modern",
+        "art_family": "pixel_v3"
+      }
+    }
+  },
+  "sequences": [
+    {
+      "type": "scene",
+      "place": "urban_konbini_night",
+      "time": "night",
+      "beats": [
+        {
+          "do": "place",
+          "thing": "phone",
+          "asset": "phone_handset",
+          "holder": "linmo",
+          "state": "lit"
+        },
+        {
+          "do": "present",
+          "who": "linmo",
+          "at": 0.20,
+          "facing": "right"
+        },
+        {
+          "do": "present",
+          "who": "clerk_yao",
+          "at": 0.74,
+          "facing": "right"
+        },
+        {
+          "do": "walk",
+          "who": "linmo",
+          "to": 0.36,
+          "pace": "walk",
+          "mood": "tense",
+          "meanwhile": {"clerk_yao": "look"},
+          "text": "雨夜三点十七，霓虹灯忽明忽暗。林默看着手里亮着的手机走出来。"
+        },
+        {
+          "do": "use",
+          "who": "linmo",
+          "thing": "phone",
+          "state": "lit",
+          "then": "look",
+          "text": "手机屏亮着——今夜排班，只有他一个人。"
+        },
+        {
+          "do": "place",
+          "thing": "lamp",
+          "asset": "flashlight",
+          "holder": "linmo",
+          "state": "off"
+        },
+        {
+          "do": "use",
+          "who": "linmo",
+          "thing": "lamp",
+          "state": "on",
+          "pocket": "phone",
+          "at": 0.50,
+          "pace": "walk",
+          "mood": "tense",
+          "then": "look",
+          "sound": "whoosh.wav",
+          "text": "他收起手机，拧亮手电，朝那道人影谨慎走去。"
+        },
+        {
+          "do": "turn",
+          "who": "clerk_yao",
+          "mood": "threat",
+          "text": "那人转过身来，惨白的脸上没有五官。"
+        },
+        {
+          "do": "walk",
+          "who": "clerk_yao",
+          "to": 0.62,
+          "pace": "walk",
+          "mood": "threat",
+          "text": "无脸店员弓着身子，慢慢逼近。"
+        },
+        {
+          "do": "strike",
+          "who": "clerk_yao",
+          "at": "linmo",
+          "result": "dodge",
+          "text": "三根赤尖弯爪撕开雨幕——林默急退闪开！"
+        },
+        {
+          "do": "walk",
+          "who": "linmo",
+          "to": 0.20,
+          "pace": "run",
+          "mood": "urgent",
+          "meanwhile": {"clerk_yao": "stalk"},
+          "line": "那妖爪是真的……我没看花眼！"
+        },
+        {
+          "do": "place",
+          "thing": "lamp",
+          "asset": "flashlight",
+          "holder": "linmo",
+          "state": "off"
+        },
+        {
+          "do": "enter",
+          "who": "daoist",
+          "from": "left",
+          "to": 0.36,
+          "pace": "run",
+          "mood": "fight",
+          "meanwhile": {"clerk_yao": "stalk", "linmo": "step_back"},
+          "text": "陶玄清踏雨奔来，挡在林默身前。"
+        },
+        {
+          "do": "say",
+          "who": "daoist",
+          "wide": true,
+          "meanwhile": {"linmo": "look", "clerk_yao": "stalk"},
+          "line": "退后。这是借夜班执念成形的空壳。"
+        },
+        {
+          "do": "place",
+          "thing": "talisman",
+          "asset": "talisman_paper",
+          "holder": "daoist",
+          "state": "default"
+        },
+        {
+          "do": "use",
+          "who": "daoist",
+          "thing": "talisman",
+          "state": "burning",
+          "sound": "talisman_ignite.wav",
+          "meanwhile": {"clerk_yao": "stalk"},
+          "line": "朱砂黄符，燃火破障！"
+        },
+        {
+          "do": "throw_prop",
+          "who": "daoist",
+          "throw_at": "clerk_yao",
+          "thing": "talisman",
+          "mood": "fight",
+          "meanwhile": {"linmo": "step_back"},
+          "text": "燃火黄符正中胸口，金光炸开！"
+        },
+        {
+          "do": "draw_blade",
+          "who": "daoist",
+          "text": "陶玄清掣出七星桃木剑。"
+        },
+        {
+          "do": "strike",
+          "who": "clerk_yao",
+          "at": "daoist",
+          "result": "parry",
+          "text": "利爪先扑上，桃木剑格出一串火花！"
+        },
+        {
+          "do": "strike",
+          "who": "daoist",
+          "at": "clerk_yao",
+          "result": "riposte",
+          "text": "道长反手一剑，邪祟急退又扑了上来！"
+        },
+        {
+          "do": "duel",
+          "who": "daoist",
+          "with": "clerk_yao",
+          "rounds": 3,
+          "result": "kill",
+          "winner": "daoist",
+          "text": "剑光来回碰撞，最后一剑贯胸，邪祟倒在雨里。"
+        },
+        {
+          "do": "hold",
+          "wide": true,
+          "mood": "aftermath",
+          "text": "夜雨不止，陶玄清缓步收剑。"
+        },
+        {
+          "do": "say",
+          "who": "daoist",
+          "line": "怨气未散，源头就在街对面那栋写字楼。"
+        }
+      ]
+    },
+    {
+      "type": "scene",
+      "place": "corridor_office",
+      "time": "night",
+      "beats": [
+        {
+          "do": "enter",
+          "who": "daoist",
+          "from": "left",
+          "to": 0.44,
+          "pace": "walk",
+          "mood": "tense",
+          "text": "冷白的办公楼走廊，电梯门紧闭。"
+        },
+        {
+          "do": "enter",
+          "who": "linmo",
+          "from": "left",
+          "to": 0.30,
+          "pace": "walk",
+          "text": "两人沿走廊走向右边紧闭的电梯。"
+        },
+        {
+          "do": "place",
+          "thing": "compass",
+          "asset": "luopan",
+          "holder": "daoist",
+          "state": "default"
+        },
+        {
+          "do": "say",
+          "who": "daoist",
+          "line": "外面那无脸店员，不过是一具分身残壳。"
+        },
+        {
+          "do": "say",
+          "who": "linmo",
+          "meanwhile": {"daoist": "look"},
+          "line": "那真正的源头……就在这栋楼上面？"
+        },
+        {
+          "do": "use",
+          "who": "daoist",
+          "at": 0.56,
+          "pace": "walk",
+          "thing": "compass",
+          "state": "active",
+          "sound": "talisman_ignite.wav",
+          "line": "看掌中罗盘——红针急转，直指电梯门。"
+        },
+        {
+          "do": "walk",
+          "who": "linmo",
+          "to": 0.40,
+          "pace": "walk",
+          "meanwhile": {"daoist": "guard"},
+          "text": "林默跟上，两人一起戒备起来。"
+        },
+        {
+          "do": "say",
+          "who": "daoist",
+          "line": "源巢就在楼上。跟紧我。"
+        },
+        {
+          "do": "draw_blade",
+          "who": "daoist",
+          "meanwhile": {"linmo": "guard"},
+          "text": "紧闭的电梯门上方，楼层红灯骤然闪烁。"
+        }
+      ]
+    }
+  ]
+}

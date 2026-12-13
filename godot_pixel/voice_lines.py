@@ -6,6 +6,8 @@ anything is staged. Synthesis is the worker's own renderer/synthesize.py (local 
 Edge), run on a throwaway manifest; finished lines are cached by engine, voice and text.
 
     engine "moss"  local MOSS-TTS-Nano. Needs MOSS_REPO, or a moss-tts-nano folder next to the repos.
+                   If those weights are missing, Edge is used when it can be imported.
+                   SOUNDBOOK_OFFLINE_VOICE=1 or PIXEL_VOICE_FALLBACK=none keeps the silent timing path.
     engine "edge"  Microsoft Edge neural voices over the network.
     engine "none"  no audio: lengths are estimated from the text, for layout runs and tests.
 """
@@ -24,7 +26,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 WORKER = ROOT.parent
 CACHE = ROOT / ".cache" / "voice"
-DEFAULT_VOICE = {"zh": "Weiguo", "en": "Nathan", "ja": "Saki", "ko": "Junhao"}
+# Meiyin / Siren is the late-night female narrator. Character lines still pass their own voice.
+DEFAULT_VOICE = {"zh": "Meiyin", "en": "Siren", "ja": "Meiyin", "ko": "Meiyin"}
 
 
 def estimate_seconds(text: str, language: str = "zh") -> float:
@@ -72,16 +75,46 @@ def _key(engine: str, language: str, voice: str, text: str) -> str:
     return hashlib.sha256(json.dumps(["v2", engine, language, voice, text], ensure_ascii=False).encode("utf-8")).hexdigest()[:24]
 
 
+def _offline_voice() -> bool:
+    flag = os.environ.get("SOUNDBOOK_OFFLINE_VOICE", "").strip().lower()
+    return flag in {"1", "true", "yes", "on"}
+
+
+def _edge_tts_importable() -> bool:
+    try:
+        import edge_tts  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def resolve_speak_engine(engine: str) -> str:
+    """Return the engine ``speak`` will actually run.
+
+    A manifest with no ``tts_engine`` is already ``"none"`` before this runs
+    (``stage_from_manifest`` in screenplay.py, which ``test_screenplay.py`` asserts).
+    Asking for ``moss`` when the weights are not installed used to drop every line
+    to silence. Edge is used instead when ``edge_tts`` imports, unless
+    ``SOUNDBOOK_OFFLINE_VOICE`` is set or ``PIXEL_VOICE_FALLBACK`` is ``none``.
+    """
+    if engine != "moss" or _moss_repo() is not None:
+        return engine
+    fallback = os.environ.get("PIXEL_VOICE_FALLBACK", "edge").strip().lower() or "edge"
+    if _offline_voice() or fallback == "none" or not _edge_tts_importable():
+        print("voice: MOSS-TTS-Nano was not found (set MOSS_REPO); lines are timed without audio", file=sys.stderr)
+        return "none"
+    print("voice: MOSS-TTS-Nano was not found (set MOSS_REPO); using Edge neural voices", file=sys.stderr)
+    return "edge"
+
+
 def speak(lines: list[dict], *, language: str = "zh", engine: str = "moss") -> str:
     """Give every line (a dict with "text" and optionally "voice") its "seconds", and a "file" when
     a voice was synthesized. Returns the engine actually used: an engine that cannot run here
     falls back to "none" with a note on stderr, so a layout run never dies for want of a voice."""
-    default = DEFAULT_VOICE.get(language, "Weiguo")
+    default = DEFAULT_VOICE.get(language, "Meiyin")
     for line in lines:
         line.setdefault("voice", default)
-    if engine == "moss" and _moss_repo() is None:
-        print("voice: MOSS-TTS-Nano was not found (set MOSS_REPO); lines are timed without audio", file=sys.stderr)
-        engine = "none"
+    engine = resolve_speak_engine(engine)
     if engine == "none":
         for line in lines:
             line["seconds"] = estimate_seconds(line["text"], language)

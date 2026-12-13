@@ -2,6 +2,12 @@
   "schema_version": 1,
   "scene_id": "mountain_pass_vista",
   "title": "暮色盘山公路",
+  "shows": [
+    "公路",
+    "雪山",
+    "峡谷",
+    "护栏"
+  ],
   "template": "waterfront_road",
   "palette": "night",
   "size": [

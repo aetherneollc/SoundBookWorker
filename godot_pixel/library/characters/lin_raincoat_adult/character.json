@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "char_id": "lin_raincoat_adult",
+  "art_family": "pixel_custom",
   "name": "Lin (adult proportion)",
   "tags": [
     "女",

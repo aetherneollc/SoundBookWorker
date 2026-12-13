@@ -27,11 +27,13 @@
     "musket":  {"type": "gun", "range": [80, 230, 560], "burst": 1, "gap": 0, "reload": 480, "kick": 4, "knock": 14, "throw": 24, "sound": "gunshot_heavy.wav", "smoke": true},
     "bow":     {"type": "gun", "range": [60, 180, 380], "burst": 1, "gap": 0, "reload": 30, "kick": 0, "knock": 6,  "throw": 12, "sound": "whoosh.wav", "silent": true},
     "sniper":  {"type": "gun", "range": [150, 250, 900], "burst": 1, "gap": 0, "reload": 48, "kick": 6, "knock": 18, "throw": 34, "sound": "sniper_shot.wav", "scope": true},
-    "fist":    {"type": "blade", "reach": 24, "standoff": 26, "knock": 8,  "throw": 18, "blunt": true},
-    "knife":   {"type": "blade", "reach": 28, "standoff": 30, "knock": 8,  "throw": 16},
-    "club":    {"type": "blade", "reach": 34, "standoff": 34, "knock": 16, "throw": 30, "blunt": true},
-    "sword":   {"type": "blade", "reach": 35, "standoff": 30, "knock": 14, "throw": 26},
-    "polearm": {"type": "blade", "reach": 58, "standoff": 40, "knock": 16, "throw": 30}
+    "fist":    {"type": "blade", "material": "blunt", "reach": 24, "standoff": 26, "knock": 8,  "throw": 18, "blunt": true},
+    "knife":   {"type": "blade", "material": "steel", "reach": 28, "standoff": 30, "knock": 8,  "throw": 16},
+    "claw":    {"type": "blade", "material": "claw", "reach": 30, "standoff": 28, "knock": 12, "throw": 22, "natural": true},
+    "club":    {"type": "blade", "material": "blunt", "reach": 34, "standoff": 34, "knock": 16, "throw": 30, "blunt": true},
+    "sword":   {"type": "blade", "material": "steel", "reach": 35, "standoff": 30, "knock": 14, "throw": 26},
+    "peachwood": {"type": "blade", "material": "peachwood", "reach": 35, "standoff": 30, "knock": 14, "throw": 26},
+    "polearm": {"type": "blade", "material": "steel", "reach": 58, "standoff": 40, "knock": 16, "throw": 30}
   },
   "match": [
     ["sniper", "sniper"],
@@ -44,9 +46,37 @@
     ["rifle|gun", "rifle"],
     ["spear|halberd|pike|lance|glaive|staff|trident", "polearm"],
     ["knife|dagger|shiv", "knife"],
+    ["claw", "claw"],
     ["club|bat|hammer|mace|axe|pipe|wrench", "club"],
     ["fist|unarmed|gauntlet", "fist"],
     ["saber|sabre|sword|blade|katana|machete|dao|cutlass|rapier", "sword"]
   ],
+  "weapons": {
+    "peachwood_sword": {"material": "peachwood"}
+  },
+  "sfx": {
+    "swing": {
+      "peachwood": "peachwood_whoosh.wav",
+      "claw": "claw_slash.wav",
+      "steel": "sword_slash.wav",
+      "blunt": "whoosh.wav"
+    },
+    "clash": {
+      "peachwood+claw": "wood_claw_clash.wav",
+      "claw+peachwood": "wood_claw_clash.wav",
+      "peachwood+steel": "wood_steel_clash.wav",
+      "steel+peachwood": "wood_steel_clash.wav",
+      "claw+steel": "claw_steel_clash.wav",
+      "steel+claw": "claw_steel_clash.wav",
+      "peachwood+peachwood": "wood_claw_clash.wav",
+      "default": "blade_clash.wav"
+    },
+    "hit": {
+      "peachwood": {"apparition": "talisman_sear_hit.wav", "armor": "wood_armor_hit.wav", "flesh": "wood_flesh_hit.wav"},
+      "claw": {"flesh": "claw_rend_hit.wav", "armor": "claw_armor_scrape.wav", "apparition": "claw_rend_hit.wav"},
+      "steel": {"flesh": "blade_flesh.wav", "armor": "blade_armor_hit.wav", "apparition": "talisman_sear_hit.wav"},
+      "blunt": {"armor": "wood_armor_hit.wav", "flesh": "hit_heavy.wav", "apparition": "hit_impact.wav"}
+    }
+  },
   "fallback": "sword"
 }

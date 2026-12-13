@@ -52,11 +52,19 @@ def boat_sprite(source: Image.Image) -> Image.Image:
     for points, width in MASTS_AND_RIGGING:
         draw.line(points, fill=255, width=width)
     reflection = Image.new("L", source.size, 0)
-    ImageDraw.Draw(reflection).polygon(REFLECTION, fill=92)
-    alpha = Image.fromarray(np.maximum(np.asarray(mask), np.asarray(reflection)))
+    ImageDraw.Draw(reflection).polygon(REFLECTION, fill=255)
+    refl_arr = np.asarray(reflection) > 0
+    yy, xx = np.indices(refl_arr.shape)
+    # Classic pixel-art horizontal water-ripple scanline dither (binary 0/255 alpha, zero blur).
+    dithered_refl = (refl_arr & (((yy % 2) == 0) | (((xx + yy) % 4) == 0))).astype(np.uint8) * 255
+    alpha = Image.fromarray(np.maximum(np.asarray(mask), dithered_refl))
     bounds = alpha.getbbox()
     assert bounds is not None
-    return source.crop(bounds).convert("RGBA") if bounds == (0,0,*source.size) else _crop_with_alpha(source, alpha, bounds)
+    src_rgba = np.asarray(source.convert("RGBA")).copy()
+    water_only = (dithered_refl > 0) & (np.asarray(mask) == 0)
+    src_rgba[water_only, :3] = np.clip(src_rgba[water_only, :3].astype(np.int16) * 68 // 100, 0, 255).astype(np.uint8)
+    tinted = Image.fromarray(src_rgba, "RGBA")
+    return tinted.crop(bounds) if bounds == (0,0,*source.size) else _crop_with_alpha(tinted, alpha, bounds)
 
 
 def _crop_with_alpha(source: Image.Image, alpha: Image.Image, bounds: tuple[int,int,int,int]) -> Image.Image:

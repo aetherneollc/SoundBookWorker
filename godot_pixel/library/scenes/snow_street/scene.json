@@ -22,12 +22,17 @@
   ],
   "occluders": [
     {
+      "id": "lamp",
       "file": "occ_lamp.png",
       "pos": [
         78,
         128
       ],
-      "base_y": 216
+      "base_y": 216,
+      "size": [
+        22,
+        89
+      ]
     }
   ],
   "lanes": {

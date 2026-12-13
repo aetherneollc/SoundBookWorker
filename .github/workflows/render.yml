@@ -463,14 +463,69 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           GALLIUM_DRIVER: llvmpipe
+          JOB_ID: ${{ inputs.job_id }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
         run: |
           orientation="$(python -c 'import json;print(json.load(open("manifest.json", encoding="utf-8"))["orientation"])')"
           godot="$(bash scripts/find_godot_linux.sh)"
           # Portrait v2 renders at 1080x1920; the virtual display must contain that window.
           screen='1920x1080x24'
           if [ "$orientation" = 'portrait' ]; then screen='1920x2160x24'; fi
+          # A repair manifest names the previous job. Its shot cache is optional:
+          # a missing prefix is a full render, not a failure.
+          python - <<'PY'
+          import os, re
+          from pathlib import Path
+          import boto3, json
+          doc = json.loads(Path("manifest.json").read_text(encoding="utf-8"))
+          prev = doc.get("previous_job_id")
+          if not isinstance(prev, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,120}", prev):
+              raise SystemExit(0)
+          prefix = f"renders/{prev}/shot_cache/"
+          cache = Path("shot_cache")
+          try:
+              s3 = boto3.client(
+                  "s3",
+                  endpoint_url=os.environ["R2_ENDPOINT"],
+                  aws_access_key_id=os.environ["AWS_ACCESS_KEY_ID"],
+                  aws_secret_access_key=os.environ["AWS_SECRET_ACCESS_KEY"],
+                  region_name="auto",
+              )
+              bucket = os.environ["R2_BUCKET"]
+              token = None
+              count = 0
+              while True:
+                  kwargs = {"Bucket": bucket, "Prefix": prefix}
+                  if token:
+                      kwargs["ContinuationToken"] = token
+                  page = s3.list_objects_v2(**kwargs)
+                  for obj in page.get("Contents") or []:
+                      key = obj["Key"]
+                      rel = key[len(prefix):]
+                      parts = rel.split("/")
+                      if not rel or rel.endswith("/") or any(part in ("", ".", "..") for part in parts):
+                          continue
+                      dest = cache.joinpath(*parts)
+                      dest.parent.mkdir(parents=True, exist_ok=True)
+                      s3.download_file(bucket, key, str(dest))
+                      count += 1
+                  if not page.get("IsTruncated"):
+                      break
+                  token = page.get("NextContinuationToken")
+              print(f"previous shot cache: {count} file(s) from {prefix}")
+          except Exception as exc:
+              print(f"previous shot cache unavailable ({prev}): {exc}")
+          PY
+          cache_args=()
+          if [ -d shot_cache ] && [ -n "$(find shot_cache -type f -print -quit)" ]; then
+            cache_args=(--shot-cache shot_cache)
+          fi
           xvfb-run -a -s "-screen 0 $screen" python godot_pixel/render_pixel_story.py \
-            pixel_stage.json output.mp4 --aspect "$orientation" --godot "$godot" --qc qc.json 2> >(tee pixel_error.log >&2)
+            pixel_stage.json output.mp4 --aspect "$orientation" --godot "$godot" --qc qc.json \
+            --shot-evidence shots "${cache_args[@]}" 2> >(tee pixel_error.log >&2)
       - name: Offline QC Godot Pixel
         if: ${{ steps.renderer.outputs.mode == 'godot_pixel' }}
         run: |
@@ -482,6 +537,8 @@ jobs:
           from qc.auto_qc import strict_offline_qc
           report = strict_offline_qc(Path(".").resolve(), Path("qc.json"))
           print(json.dumps(report, ensure_ascii=False, indent=2))
+          issues = report.get("structured_issues") or report.get("blockers") or []
+          Path("qc_issues.json").write_text(json.dumps(issues, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
           if not report.get("ok"):
               raise SystemExit("strict offline QC failed: " + "; ".join(report.get("issues") or []))
           PY
@@ -509,6 +566,7 @@ jobs:
         run: |
           python - <<'PY'
           import os,boto3
+          from pathlib import Path
           s3=boto3.client('s3',endpoint_url=os.environ['R2_ENDPOINT'],aws_access_key_id=os.environ['AWS_ACCESS_KEY_ID'],aws_secret_access_key=os.environ['AWS_SECRET_ACCESS_KEY'],region_name='auto')
           if os.environ['RENDER_MODE'] == 'godot_pixel':
               prefix = os.environ['OUTPUT_KEY'].rsplit('/', 1)[0]
@@ -518,6 +576,16 @@ jobs:
                   ('output.keyframes.jpg','keyframes.jpg','image/jpeg'),
               ]:
                   s3.upload_file(local,os.environ['R2_BUCKET'],f'{prefix}/{name}',ExtraArgs={'ContentType':content_type})
+              shots = Path('shots')
+              if shots.is_dir():
+                  files = []
+                  expectations = shots / 'expectations.json'
+                  if expectations.is_file():
+                      files.append(expectations)
+                  files.extend(sorted(shots.glob('*.jpg')))
+                  for file in files:
+                      content_type = 'application/json' if file.suffix == '.json' else 'image/jpeg'
+                      s3.upload_file(str(file), os.environ['R2_BUCKET'], f'{prefix}/shots/{file.name}', ExtraArgs={'ContentType': content_type})
           s3.upload_file('output.mp4',os.environ['R2_BUCKET'],os.environ['OUTPUT_KEY'],ExtraArgs={'ContentType':'video/mp4'})
           PY
       - name: Mark succeeded

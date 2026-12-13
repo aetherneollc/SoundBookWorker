@@ -1,0 +1,141 @@
+{
+ "char_id": "elias_dao",
+ "meta": {
+  "art_family": "pixel_v3",
+  "name": "伊莱亚斯·陶",
+  "title": "伊莱亚斯·陶",
+  "era": "modern",
+  "world": "urban",
+  "tags": [
+   "都市怪谈",
+   "伊莱亚斯·陶"
+  ],
+  "persona": {
+   "age": "42",
+   "gender": "m",
+   "build": "wiry"
+  }
+ },
+ "colours": 32,
+ "reference": {
+  "look": "2D side-scrolling game character art, clean cel-shaded illustration with bold dark outlines and flat colours, crisp shapes, natural human anatomy and age-appropriate head and limb proportions, no chibi stylization, no gradients, no blur.",
+  "character": "42-year-old wiry Chinese middle-aged university lecturer and Daoist advisor, faded olive-brown corduroy jacket over dark Mandarin-collar shirt, small brass bagua token at belt, wire-rimmed glasses, neat short dark hair, calm analytical gaze, dark trousers and worn shoes",
+  "reference": {
+   "prompt": "2D side-scrolling game character art, clean cel-shaded illustration with bold dark outlines and flat colours, crisp shapes, natural human anatomy and age-appropriate head and limb proportions, no chibi stylization, no gradients, no blur. 42-year-old wiry Chinese middle-aged university lecturer and Daoist advisor, faded olive-brown corduroy jacket over dark Mandarin-collar shirt, small brass bagua token at belt, wire-rimmed glasses, neat short dark hair, calm analytical gaze, dark trousers and worn shoes Full body from head to feet, exact side profile view facing right, standing upright and relaxed with his arms at his sides, centred, the whole figure about three quarters of the image height. Plain flat solid magenta background, no floor, no shadow, no text, nothing else in the picture.",
+   "seed": 7472,
+   "model": "gemini-2.5-flash-image"
+  },
+  "video_model": "fal-ai/minimax/hailuo-02-fast/image-to-video, 6 s per action",
+  "weapons": {
+   "peachwood_sword": {
+    "prompt": "Keep this exact character, the same art style, the same side profile view facing right and the same plain magenta background. He now holds a carved mahogany peachwood ritual sword with a red silk tassel at the pommel in his right hand, drawn, the blade pointing forward and down to the right, away from his body. Nothing else changes.",
+    "seed": 7572,
+    "model": "fal-ai/flux-2/klein/4b/edit"
+   }
+  }
+ },
+ "sheets": {
+  "base": {
+   "idle": {
+    "clip": "look.mp4",
+    "static": true,
+    "pick": "rest",
+    "fps": 6,
+    "loop": true,
+    "pingpong": true
+   },
+   "look_around": {
+    "clip": "look.mp4",
+    "static": true,
+    "max_s": 3.0,
+    "most": 30
+   },
+   "walk": {
+    "clip": "stride.mp4",
+    "gait": "walk"
+   },
+   "talk": {
+    "clip": "talk.mp4",
+    "static": true,
+    "pick": "burst",
+    "max_s": 2.4,
+    "loop": true
+   },
+   "pickup_low": {
+    "clip": "pickup.mp4",
+    "static": true,
+    "pick": "dip",
+    "max_s": 1.6
+   },
+   "use": {
+    "clip": "pickup.mp4",
+    "static": true,
+    "pick": "after_dip",
+    "optional": true
+   }
+  },
+  "peachwood_sword": {
+   "idle": {
+    "clip": "peachwood_sword.guard.mp4",
+    "static": true,
+    "pick": "rest",
+    "fps": 6,
+    "loop": true,
+    "pingpong": true
+   },
+   "draw_weapon": {
+    "clip": "peachwood_sword.guard.mp4",
+    "static": true,
+    "pick": "burst",
+    "max_s": 0.6
+   },
+   "aim": {
+    "clip": "peachwood_sword.guard.mp4",
+    "static": true,
+    "pick": "settled",
+    "count": 10,
+    "fps": 8,
+    "loop": true,
+    "pingpong": true
+   },
+   "slash": {
+    "clip": "peachwood_sword.slash.mp4",
+    "static": true,
+    "pick": "burst",
+    "max_s": 0.9,
+    "contact": "front"
+   },
+   "parry": {
+    "clip": "peachwood_sword.parry.mp4",
+    "static": true,
+    "pick": "burst",
+    "max_s": 0.7,
+    "contact": "away"
+   },
+   "dodge_back": {
+    "clip": "peachwood_sword.dodge.mp4",
+    "static": true,
+    "pick": "burst",
+    "max_s": 0.8
+   },
+   "hit": {
+    "clip": "peachwood_sword.hit.mp4",
+    "static": true,
+    "pick": "flinch",
+    "max_s": 0.45
+   },
+   "stagger": {
+    "clip": "peachwood_sword.hit.mp4",
+    "static": true,
+    "pick": "recover",
+    "max_s": 0.9
+   },
+   "die": {
+    "clip": "peachwood_sword.fall.mp4",
+    "static": true,
+    "pick": "collapse",
+    "max_s": 1.6
+   }
+  }
+ }
+}

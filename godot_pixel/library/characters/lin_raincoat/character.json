@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "char_id": "lin_raincoat",
+  "art_family": "pixel_custom",
   "name": "林满",
   "tags": [
     "女",

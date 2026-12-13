@@ -37,6 +37,7 @@ sys.path.insert(0, str(PIPELINE))
 sys.path.insert(0, str(ROOT))
 
 import gen_traced_character as tracer  # noqa: E402
+import sprite_finish  # noqa: E402
 from providers import fal_client, fal_video, gemini_client  # noqa: E402
 
 CASTING = PIPELINE / "casting"
@@ -163,6 +164,34 @@ BLADE_CLIPS = {
                       "and {he} collapses where {he} stands onto {his} back, then lies still.", "place": 0.64},
 }
 KIT_CLIPS = {"rifle": RIFLE_CLIPS, "blade": BLADE_CLIPS}
+# Held-cube clips. `{marker_color}` is chosen so it is not already a colour of the costume.
+# The tracer measures that cube and erases it; the coordinate is never a fixed hand offset.
+GRIP_CLIPS = {
+    "grip_chest": {
+        "hold": {"still": "{Who} stands in place, breathes, and talks, gripping a small solid {marker_color} "
+                          "cube in a tightly clenched right fist at mid-chest height, close to the body. The elbow "
+                          "is bent naturally and stays close to the ribcage, the forearm angles gently upward, and "
+                          "the fingers curl tightly around the center of the cube. The arm does not stick straight "
+                          "out. The palm is never open and never flat like a waiter tray. The cube stays at chest "
+                          "height. {His} feet do not move."},
+        "walk": {"motion": "walks forward to the right at a steady pace, gripping a small solid {marker_color} "
+                           "cube in a tightly clenched right fist at mid-chest height close to the body, elbow bent "
+                           "against the ribcage, forearm angled gently upward, fingers curled around the center of "
+                           "the cube, never an open flat palm and never a stiff straight horizontal arm"},
+    },
+    "grip_forward": {
+        "hold": {"still": "{Who} stands in place gripping a small solid {marker_color} cube in a tightly clenched "
+                          "right fist. The elbow is bent naturally at about 95 to 115 degrees near the waist and "
+                          "lower chest, the forearm angles forward and slightly up, and the fingers curl tightly "
+                          "around the center of the cube. The arm is never a stiff horizontal zombie-straight line "
+                          "and the palm is never an open flat tray. Then {he} uses the cube. {His} feet stay "
+                          "planted.", "place": 0.42},
+        "walk": {"motion": "walks forward to the right at a steady pace, gripping a small solid {marker_color} "
+                           "cube in a tightly clenched right fist, elbow bent about 95 to 115 degrees near the waist, "
+                           "forearm angled forward and slightly up, fingers curled around the center of the cube, "
+                           "never a stiff straight horizontal arm and never an open flat palm", "place": 0.42},
+    },
+}
 
 # The engine actions each clip is cut into. "pick" and "gait" are found by gen_traced_character.
 _HIT = {"hit": {"static": True, "pick": "flinch", "max_s": 0.45},
@@ -211,16 +240,51 @@ KIT_ACTIONS = {
         "fall": _FALL,
     },
 }
+GRIP_ACTIONS = {
+    "grip_chest": {
+        "hold": {
+            "idle": _REST,
+            "talk": {"static": True, "pick": "burst", "max_s": 2.4, "loop": True},
+            "look_around": {"static": True, "max_s": 3.0, "most": 30},
+        },
+        "walk": {"walk": {"gait": "walk"}},
+    },
+    "grip_forward": {
+        "hold": {
+            "idle": _REST,
+            "use": {"static": True, "pick": "burst", "max_s": 1.6, "loop": True},
+            "talk": {"static": True, "pick": "burst", "max_s": 2.4, "loop": True},
+            "look_around": {"static": True, "max_s": 3.0, "most": 30},
+        },
+        "walk": {"walk": {"gait": "walk"}},
+    },
+}
 
 
 # ---------------------------------------------------------------- words
+
+_MAGENTA_CLASH_WORDS = (
+    "magenta", "purple", "violet", "pink", "fuchsia", "plum", "maroon", "burgundy", "lavender",
+    "紫", "粉", "品红", "玫红", "绛", "枣红",
+)
+
+
+def _auto_backdrop(casting: dict) -> str:
+    explicit = str(casting.get("backdrop") or "").strip()
+    if explicit:
+        return explicit
+    appearance = str(casting.get("appearance") or "").lower()
+    if any(token in appearance for token in _MAGENTA_CLASH_WORDS):
+        return "bright lime green"
+    return "magenta"
+
 
 def wording(casting: dict, loadout: dict | None = None) -> dict:
     female = str(casting.get("gender", "m")).lower().startswith("f")
     he, him, his = ("she", "her", "her") if female else ("he", "him", "his")
     noun = casting.get("noun") or ("woman" if female else "man")
     words = {"he": he, "him": him, "his": his, "He": he.capitalize(), "His": his.capitalize(),
-             "who": f"the {noun}", "Who": f"The {noun}", "backdrop": casting.get("backdrop", "magenta")}
+             "who": f"the {noun}", "Who": f"The {noun}", "backdrop": _auto_backdrop(casting)}
     if loadout:
         words.update(weapon=loadout["weapon"], arm=loadout.get("arm") or loadout["kind"],
                      fires=loadout.get("fires", "fires three single shots with recoil and small muzzle flashes"))
@@ -281,6 +345,7 @@ def wanted_clips(casting: dict) -> list[dict]:
             jobs.append({"file": f"{loadout['prop']}.{name}.mp4", "sheet": loadout["prop"],
                          "reference": f"reference.{loadout['prop']}.png", "text": KIT_CLIPS[kind][name],
                          "words": wording(casting, loadout), "actions": KIT_ACTIONS[kind][name]})
+    jobs.extend(_grip_jobs(casting))
     for job in jobs:
         job["essential"] = (job["sheet"], job["file"][:-4].rsplit(".", 1)[-1]) in essential
         job["prompt"] = clip_prompt(job["text"], job["words"])
@@ -292,6 +357,36 @@ def wanted_clips(casting: dict) -> list[dict]:
     return jobs
 
 
+def _grip_jobs(casting: dict) -> list[dict]:
+    """Chest and forward cube clips for the actions named in ``casting['grip_variants']``."""
+    requested = casting.get("grip_variants")
+    if not isinstance(requested, dict) or not requested:
+        return []
+    marker_name, marker_rgb = sprite_finish.choose_marker_color(casting.get("appearance") or "")
+    words = wording(casting)
+    words["marker_color"] = marker_name
+    rgb = [int(channel) for channel in marker_rgb]
+    jobs = []
+    for sheet, names in requested.items():
+        if sheet not in GRIP_CLIPS:
+            continue
+        needed = {str(name) for name in names}
+        for clip_name, text in GRIP_CLIPS[sheet].items():
+            covered = [action for action in GRIP_ACTIONS[sheet][clip_name] if action in needed]
+            if not covered:
+                continue
+            jobs.append({
+                "file": f"{sheet}.{clip_name}.mp4",
+                "sheet": sheet,
+                "reference": "reference.png",
+                "text": text,
+                "words": dict(words),
+                "actions": {action: GRIP_ACTIONS[sheet][clip_name][action] for action in covered},
+                "marker_rgb": list(rgb),
+            })
+    return jobs
+
+
 def sheet_spec(casting: dict, jobs: list[dict], good: set[str], pictures: frozenset[str] | set[str] = frozenset()) -> dict:
     """The tracer's sheets: for each look of the character, action -> how to cut it from which clip,
     or, for a job in `pictures`, the one picture its pose was drawn as."""
@@ -299,6 +394,7 @@ def sheet_spec(casting: dict, jobs: list[dict], good: set[str], pictures: frozen
     for loadout in casting.get("loadouts", []):
         sheets[loadout["prop"]] = {}
     for job in jobs:
+        sheets.setdefault(job["sheet"], {})
         if job["file"] not in good:
             continue
         for action, cut in job["actions"].items():
@@ -307,6 +403,8 @@ def sheet_spec(casting: dict, jobs: list[dict], good: set[str], pictures: frozen
                          "muzzle": bool(cut.get("muzzle"))}
             else:
                 entry = {"clip": job["file"], **cut}
+            if job.get("marker_rgb") is not None:
+                entry["marker_rgb"] = [int(channel) for channel in job["marker_rgb"]]
             sheets[job["sheet"]].setdefault(action, entry)
     if not casting.get("unarmed", True) and casting.get("loadouts"):
         # Never seen without the first weapon: that look is the plain sheet, and the weapon's own

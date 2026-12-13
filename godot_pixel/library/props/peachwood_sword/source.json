@@ -1,0 +1,13 @@
+{
+  "origin": "procedural_pixel",
+  "provider": "build_urban_occult_props",
+  "model": "authored_pixel",
+  "prompt": "straight peachwood jian with carved cinnabar runes and dipper dots, brass talisman guard, cord-wrapped grip, red silk tassel, and a two-frame golden-cinnabar qi slash",
+  "seed": 1644,
+  "cost_usd": 0.0,
+  "license": "CC0-1.0",
+  "author": "soundbook_pipeline",
+  "source_url": "godot_pixel/asset_pipeline/build_urban_occult_props.py",
+  "input_hash": "81299be3e15828b7af82c643fad7ea7d56ba9ea1e9f0d15cbb89b8bcc5008e3a",
+  "created_at": "2026-12-12T00:00:00Z"
+}

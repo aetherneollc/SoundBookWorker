@@ -4,5 +4,5 @@
   "license": "generated_internal",
   "source_url": "godot_pixel/asset_pipeline/references/episode_repair/ming_support.png",
   "source_sha256": "4a84ea9188b6c5a24da09b6c01480a7863a3470fb4464473039022cd66dbe4a4",
-  "transform": "six authored standing/contact poses; chroma key, consistent standing height, fixed foot baseline and compressed passing positions"
+  "transform": "six authored standing/contact poses; despilled chroma key, closed dark-fabric interior pinholes, box-downscaled binary alpha, despeckled 16-colour cel palette and 1px pixel outline"
 }

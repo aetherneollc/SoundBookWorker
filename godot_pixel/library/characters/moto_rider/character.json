@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "char_id": "moto_rider",
+  "art_family": "pixel_cinematic",
   "name": "机车骑手",
   "title": "机车骑手",
   "cell": [

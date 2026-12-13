@@ -2,6 +2,21 @@
   "schema_version": 1,
   "scene_id": "iso_ming_walled_city",
   "title": "俯瞰 · 南明筑城全景",
+  "shows": [
+    "城墙",
+    "城门",
+    "角楼",
+    "城楼",
+    "灰瓦院落",
+    "护城河",
+    "土路"
+  ],
+  "forbids": [
+    "城门正门灯",
+    "西侧墙根红灯",
+    "渡口灯笼",
+    "铺面灯笼"
+  ],
   "template": "waterfront_road",
   "palette": "ming",
   "size": [

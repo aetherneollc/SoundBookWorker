@@ -29,17 +29,60 @@ def _mode(stage, output_mode):
     return staged or "production"
 
 
+_shot_ordinals: dict[int, int] = {}
+
+
+def _remember_shots(shots) -> None:
+    global _shot_ordinals
+    _shot_ordinals = {}
+    for index, shot in enumerate(shots or []):
+        if isinstance(shot, dict):
+            _shot_ordinals[id(shot)] = index
+
+
+def _as_index(value, fallback: int) -> int:
+    if type(value) is int:
+        return value
+    return fallback
+
+
+def _indices_for(shot) -> tuple[int, int]:
+    ordinal = _shot_ordinals.get(id(shot), 0) if isinstance(shot, dict) else 0
+    scene_index = shot.get("scene_index") if isinstance(shot, dict) else None
+    beat_index = shot.get("beat_index") if isinstance(shot, dict) else None
+    return _as_index(scene_index, ordinal), _as_index(beat_index, ordinal)
+
+
+def _production_blocker(stage, mode) -> str:
+    """Block continuity only when the stage document itself declares production.
+
+    ``audit(..., output_mode="production")`` on a fixture that never stamps
+    ``output_mode`` stays a warning. That is the contract locked by
+    ``test_actor_vanished_is_a_warning_unless_an_exit_is_marked``. A stage
+    that says ``output_mode: production`` is the render contract and blocks.
+    """
+    declared = stage.get("output_mode") if isinstance(stage, dict) else None
+    if mode == "production" and declared == "production":
+        return "blocker"
+    return "warning"
+
+
 def _issue(shot, code, severity, detail, **extra):
+    scene_index, beat_index = _indices_for(shot if isinstance(shot, dict) else {})
     row = {
-        "shot": shot.get("id"),
-        "shot_id": shot.get("id"),
-        "start_frame": shot.get("start_frame"),
-        "end_frame": shot.get("end_frame"),
+        "shot": shot.get("id") if isinstance(shot, dict) else None,
+        "shot_id": shot.get("id") if isinstance(shot, dict) else None,
+        "start_frame": shot.get("start_frame") if isinstance(shot, dict) else None,
+        "end_frame": shot.get("end_frame") if isinstance(shot, dict) else None,
         "code": code,
         "severity": severity,
         "detail": detail,
     }
     row.update(extra)
+    if type(row.get("scene_index")) is not int:
+        row["scene_index"] = scene_index
+    if type(row.get("beat_index")) is not int:
+        row["beat_index"] = beat_index
     return row
 
 
@@ -202,7 +245,9 @@ def _same_place(left, right):
 def audit(stage, *, narrative=False, output_mode=None, library_root=None):
     fps = stage["fps"]
     shots = stage["shots"]
+    _remember_shots(shots)
     mode = _mode(stage, output_mode)
+    grade = _production_blocker(stage, mode)
     issues = []
     last = None
     camera_keys = set()
@@ -236,7 +281,7 @@ def audit(stage, *, narrative=False, output_mode=None, library_root=None):
         # fire when they catch a shot the legacy code does not already name.
         same_camera = key == last
         if same_camera:
-            issues.append(_issue(shot, "same_camera_consecutive", "warning", "Landscape camera matches the previous shot"))
+            issues.append(_issue(shot, "same_camera_consecutive", grade, "Landscape camera matches the previous shot"))
         empty_beat = duration > 4 and not actors and not props and not events
         if empty_beat:
             issues.append(_issue(shot, "empty_beat", "warning", "Shot longer than 4s has no actors, props, or events"))
@@ -249,7 +294,7 @@ def audit(stage, *, narrative=False, output_mode=None, library_root=None):
         composition = _composition_key(shot)
         if previous_composition is not None and composition == previous_composition and not same_camera:
             issues.append(_issue(
-                shot, "repeated_shot_composition", "warning",
+                shot, "repeated_shot_composition", grade,
                 "Consecutive shots share scene, landscape camera, and primary action",
             ))
         previous_composition = composition
@@ -302,7 +347,7 @@ def audit(stage, *, narrative=False, output_mode=None, library_root=None):
                         cue=cue,
                     ))
         last = key
-    _audit_continuity(shots, issues, mode)
+    _audit_continuity(shots, issues, mode, stage)
     _audit_captions(stage, shots, issues, mode)
     for message in _era_violations(stage, library_root, mode):
         token = message.split(" ", 1)[0] if message else ""
@@ -321,8 +366,9 @@ def audit(stage, *, narrative=False, output_mode=None, library_root=None):
     }
 
 
-def _audit_continuity(shots, issues, mode):
+def _audit_continuity(shots, issues, mode, stage):
     chapter_closed = False
+    grade = _production_blocker(stage, mode)
     for index, shot in enumerate(shots):
         if chapter_closed and not shot.get("is_credits") and mode == "production":
             issues.append(_issue(
@@ -332,7 +378,7 @@ def _audit_continuity(shots, issues, mode):
         if shot.get("chapter_end"):
             chapter_closed = True
         if index + 2 < len(shots):
-            _audit_actor_vanish(shots[index], shots[index + 1], shots[index + 2], issues, mode)
+            _audit_actor_vanish(shots[index], shots[index + 1], shots[index + 2], issues, grade)
         if index > 0:
             previous = shots[index - 1]
             previous_view = _view_name(previous)
@@ -344,13 +390,12 @@ def _audit_continuity(shots, issues, mode):
                 ))
 
 
-def _audit_actor_vanish(before, middle, after, issues, _mode):
+def _audit_actor_vanish(before, middle, after, issues, severity):
     left = _actors_by_id(before)
     gone = _actors_by_id(middle)
     right = _actors_by_id(after)
-    # Missing an actor between two shots that put them in the same place is a
-    # continuity warning. It does not block production by itself.
-    severity = "warning"
+    # Declared production blocks a disappearance with no exit. A fixture that
+    # only passes output_mode="production" still receives a warning.
     for actor_id in left.keys() & right.keys():
         if actor_id in gone:
             continue

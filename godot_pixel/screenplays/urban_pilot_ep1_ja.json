@@ -1,0 +1,325 @@
+{
+  "screenplay_version": 1,
+  "title": "都市伝説・第一夜：顔のない店員",
+  "subtitle": "雨の午前三時十七分・街角のコンビニ",
+  "end_card": {
+    "title": "顔のない店員",
+    "text": "つづく"
+  },
+  "theme": "urban",
+  "language": "ja",
+  "narrator_voice": "Meiyin",
+  "gore": false,
+  "bgm_volume": 0.25,
+  "cast": {
+    "linmo": {
+      "char": "lin_mo",
+      "name": "林黙",
+      "gender": "m",
+      "voice": "Junhao",
+      "casting": {
+        "appearance": "22-year-old Chinese young man, night-shift convenience store clerk, dark grey hoodie under a dark green store apron, slightly messy black hair, tired but sharp observant eyes, dark jeans and sneakers",
+        "gender": "m",
+        "grade": "lead",
+        "unarmed": true,
+        "age": "22",
+        "build": "lean",
+        "noun": "man",
+        "era": "modern",
+        "art_family": "pixel_v3"
+      }
+    },
+    "daoist": {
+      "char": "tao_xuanqing",
+      "name": "陶玄清",
+      "gender": "m",
+      "voice": "Zhiming",
+      "weapon": "peachwood_sword",
+      "weapons": ["peachwood_sword"],
+      "casting": {
+        "appearance": "42-year-old wiry Chinese Daoist scholar-exorcist, dark slate-blue modern Daoist robe-coat over dark stand-collar tunic with subtle brass bagua buckle, wire-rimmed glasses, neat short dark hair with a small wooden hairpin at the crown",
+        "gender": "m",
+        "grade": "lead",
+        "unarmed": false,
+        "age": "42",
+        "build": "wiry",
+        "noun": "man",
+        "era": "modern",
+        "art_family": "pixel_v3"
+      }
+    },
+    "clerk_yao": {
+      "char": "faceless_clerk",
+      "name": "顔のない店員",
+      "gender": "m",
+      "material": "apparition",
+      "weapon": "yao_claw",
+      "weapons": ["yao_claw"],
+      "casting": {
+        "appearance": "tall lanky eerie urban legend monster wearing a crooked green-and-white striped convenience store clerk vest over pale grey shirt and dark slacks, completely smooth blank pale faceless head with zero facial features",
+        "gender": "m",
+        "grade": "support",
+        "unarmed": false,
+        "age": "adult",
+        "build": "lanky",
+        "noun": "man",
+        "era": "modern",
+        "art_family": "pixel_v3"
+      }
+    }
+  },
+  "sequences": [
+    {
+      "type": "scene",
+      "place": "urban_konbini_night",
+      "time": "night",
+      "beats": [
+        {
+          "do": "place",
+          "thing": "phone",
+          "asset": "phone_handset",
+          "holder": "linmo",
+          "state": "lit"
+        },
+        {
+          "do": "present",
+          "who": "linmo",
+          "at": 0.20,
+          "facing": "right"
+        },
+        {
+          "do": "present",
+          "who": "clerk_yao",
+          "at": 0.74,
+          "facing": "right"
+        },
+        {
+          "do": "walk",
+          "who": "linmo",
+          "to": 0.36,
+          "pace": "walk",
+          "mood": "tense",
+          "meanwhile": {"clerk_yao": "look"},
+          "text": "雨の午前三時十七分。林黙は光るスマホを見ながら店を出る。"
+        },
+        {
+          "do": "use",
+          "who": "linmo",
+          "thing": "phone",
+          "state": "lit",
+          "then": "look",
+          "text": "スマホが光る。今夜のシフトは自分ひとりだ。"
+        },
+        {
+          "do": "place",
+          "thing": "lamp",
+          "asset": "flashlight",
+          "holder": "linmo",
+          "state": "off"
+        },
+        {
+          "do": "use",
+          "who": "linmo",
+          "thing": "lamp",
+          "state": "on",
+          "pocket": "phone",
+          "at": 0.50,
+          "pace": "walk",
+          "mood": "tense",
+          "then": "look",
+          "sound": "whoosh.wav",
+          "text": "スマホをしまい、ライトを点けて、人影へ慎重に歩み寄る。"
+        },
+        {
+          "do": "turn",
+          "who": "clerk_yao",
+          "mood": "threat",
+          "text": "男が振り向く。白い顔には目も鼻も口もない。"
+        },
+        {
+          "do": "walk",
+          "who": "clerk_yao",
+          "to": 0.62,
+          "pace": "walk",
+          "mood": "threat",
+          "text": "顔のない店員は背を丸め、ゆっくり迫ってくる。"
+        },
+        {
+          "do": "strike",
+          "who": "clerk_yao",
+          "at": "linmo",
+          "result": "dodge",
+          "text": "紅い三本の鉤爪が雨を裂く——林黙は飛び退いた！"
+        },
+        {
+          "do": "walk",
+          "who": "linmo",
+          "to": 0.20,
+          "pace": "run",
+          "mood": "urgent",
+          "meanwhile": {"clerk_yao": "stalk"},
+          "line": "あの鉤爪は本物だ……見間違いじゃない！"
+        },
+        {
+          "do": "place",
+          "thing": "lamp",
+          "asset": "flashlight",
+          "holder": "linmo",
+          "state": "off"
+        },
+        {
+          "do": "enter",
+          "who": "daoist",
+          "from": "left",
+          "to": 0.36,
+          "pace": "run",
+          "mood": "fight",
+          "meanwhile": {"clerk_yao": "stalk", "linmo": "step_back"},
+          "text": "陶玄清が雨を蹴って走り込み、林黙の前に立つ。"
+        },
+        {
+          "do": "say",
+          "who": "daoist",
+          "wide": true,
+          "meanwhile": {"linmo": "look", "clerk_yao": "stalk"},
+          "line": "下がれ。夜勤の執念が宿った抜け殻だ。"
+        },
+        {
+          "do": "place",
+          "thing": "talisman",
+          "asset": "talisman_paper",
+          "holder": "daoist",
+          "state": "default"
+        },
+        {
+          "do": "use",
+          "who": "daoist",
+          "thing": "talisman",
+          "state": "burning",
+          "sound": "talisman_ignite.wav",
+          "meanwhile": {"clerk_yao": "stalk"},
+          "line": "朱砂の霊符よ、燃えて邪気を暴け！"
+        },
+        {
+          "do": "throw_prop",
+          "who": "daoist",
+          "throw_at": "clerk_yao",
+          "thing": "talisman",
+          "mood": "fight",
+          "meanwhile": {"linmo": "step_back"},
+          "text": "燃える黄符が胸に当たり、金の光が弾ける！"
+        },
+        {
+          "do": "draw_blade",
+          "who": "daoist",
+          "text": "陶玄清が七星の桃木剣を抜き、身構える。"
+        },
+        {
+          "do": "strike",
+          "who": "clerk_yao",
+          "at": "daoist",
+          "result": "parry",
+          "text": "先に爪が飛び、桃木剣が火花を散らして受ける！"
+        },
+        {
+          "do": "strike",
+          "who": "daoist",
+          "at": "clerk_yao",
+          "result": "riposte",
+          "text": "道士が斬り返す。怪異は飛び退き、また襲いかかる！"
+        },
+        {
+          "do": "duel",
+          "who": "daoist",
+          "with": "clerk_yao",
+          "rounds": 3,
+          "result": "kill",
+          "winner": "daoist",
+          "text": "剣と爪が雨の中でぶつかり、最後の一突きで倒れる。"
+        },
+        {
+          "do": "hold",
+          "wide": true,
+          "mood": "aftermath",
+          "text": "雨は止まない。陶玄清は静かに剣を下ろす。"
+        },
+        {
+          "do": "say",
+          "who": "daoist",
+          "line": "怨念はまだ熱い。発生源は向かいのビルだ。"
+        }
+      ]
+    },
+    {
+      "type": "scene",
+      "place": "corridor_office",
+      "time": "night",
+      "beats": [
+        {
+          "do": "enter",
+          "who": "daoist",
+          "from": "left",
+          "to": 0.44,
+          "pace": "walk",
+          "mood": "tense",
+          "text": "冷たいオフィスの廊下。エレベーターの扉は閉じている。"
+        },
+        {
+          "do": "enter",
+          "who": "linmo",
+          "from": "left",
+          "to": 0.30,
+          "pace": "walk",
+          "text": "二人は廊下を進み、右の閉まった扉へ向かう。"
+        },
+        {
+          "do": "place",
+          "thing": "compass",
+          "asset": "luopan",
+          "holder": "daoist",
+          "state": "default"
+        },
+        {
+          "do": "say",
+          "who": "daoist",
+          "line": "外の店員は、ただの欠片だ。"
+        },
+        {
+          "do": "say",
+          "who": "linmo",
+          "meanwhile": {"daoist": "look"},
+          "line": "じゃあ本物は、この上に？"
+        },
+        {
+          "do": "use",
+          "who": "daoist",
+          "at": 0.56,
+          "pace": "walk",
+          "thing": "compass",
+          "state": "active",
+          "sound": "talisman_ignite.wav",
+          "line": "羅盤の針が急に回り、扉を指している。"
+        },
+        {
+          "do": "walk",
+          "who": "linmo",
+          "to": 0.40,
+          "pace": "walk",
+          "meanwhile": {"daoist": "guard"},
+          "text": "林黙が追いつき、二人は身構える。"
+        },
+        {
+          "do": "say",
+          "who": "daoist",
+          "line": "巣は上の階にある。私の後ろを離れるな。"
+        },
+        {
+          "do": "draw_blade",
+          "who": "daoist",
+          "meanwhile": {"linmo": "guard"},
+          "text": "閉じた扉の上で、表示灯が赤く瞬いた。"
+        }
+      ]
+    }
+  ]
+}

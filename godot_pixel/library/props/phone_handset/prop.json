@@ -7,15 +7,21 @@
     "悬疑"
   ],
   "cell": [
-    12,
-    18
+    8,
+    12
   ],
   "foot": [
-    6,
-    17
+    4,
+    11
   ],
+  "grip_class": "chest",
+  "grip": [
+    4,
+    7
+  ],
+  "hold_max_px": 10,
   "holdable": true,
-  "shadow_w": 10,
+  "shadow_w": 6,
   "states": {
     "default": {
       "row": 0,

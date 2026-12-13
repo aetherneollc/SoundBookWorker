@@ -22,12 +22,17 @@
   ],
   "occluders": [
     {
+      "id": "tree",
       "file": "occ_tree.png",
       "pos": [
         6,
         150
       ],
-      "base_y": 214
+      "base_y": 214,
+      "size": [
+        34,
+        65
+      ]
     }
   ],
   "lanes": {

@@ -22,12 +22,17 @@
   ],
   "occluders": [
     {
+      "id": "plant",
       "file": "occ_plant.png",
       "pos": [
         108,
         196
       ],
-      "base_y": 238
+      "base_y": 238,
+      "size": [
+        22,
+        43
+      ]
     }
   ],
   "lanes": {

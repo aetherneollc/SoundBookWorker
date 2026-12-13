@@ -22,12 +22,17 @@
   ],
   "occluders": [
     {
+      "id": "partition",
       "file": "occ_partition.png",
       "pos": [
         232,
         158
       ],
-      "base_y": 230
+      "base_y": 230,
+      "size": [
+        22,
+        73
+      ]
     }
   ],
   "lanes": {

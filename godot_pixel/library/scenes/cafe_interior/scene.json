@@ -22,12 +22,17 @@
   ],
   "occluders": [
     {
+      "id": "table",
       "file": "occ_table.png",
       "pos": [
         118,
         178
       ],
-      "base_y": 236
+      "base_y": 236,
+      "size": [
+        84,
+        59
+      ]
     }
   ],
   "lanes": {

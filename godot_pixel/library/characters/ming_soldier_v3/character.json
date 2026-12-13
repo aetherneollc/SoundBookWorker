@@ -1,6 +1,7 @@
 {
  "schema_version": 1,
  "char_id": "ming_soldier_v3",
+ "art_family": "pixel_v3",
  "name": "明军士兵",
  "title": "明军士兵",
  "era": "ming_1644",

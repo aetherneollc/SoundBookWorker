@@ -1,0 +1,37 @@
+{
+  "char_id": "faceless_clerk",
+  "meta": {
+    "art_family": "pixel_v3",
+    "name": "无脸店员",
+    "title": "无脸店员",
+    "era": "modern",
+    "world": "urban",
+    "tags": [
+      "都市怪谈",
+      "无脸店员"
+    ],
+    "persona": {
+      "age": "adult",
+      "gender": "m",
+      "build": "lanky"
+    }
+  },
+  "appearance": "tall lanky eerie humanoid urban legend figure wearing a crooked green-and-white convenience store clerk vest over a pale striped shirt and dark slacks, completely smooth pale blank faceless head with no eyes nose or mouth, uncanny stiff posture",
+  "gender": "m",
+  "noun": "man",
+  "seed": 7071,
+  "grade": "support",
+  "unarmed": true,
+  "loadouts": [
+    {
+      "prop": "yao_claw",
+      "kind": "blade",
+      "weapon": "a short dark claw-blade, elongated dark supernatural monster claws extending from the hands",
+      "arm": "claw"
+    }
+  ],
+  "video": "economy",
+  "needs": [
+    "dodge_back"
+  ]
+}

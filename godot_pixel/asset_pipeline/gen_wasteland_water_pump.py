@@ -51,12 +51,31 @@ def cell(running_frame: int | None) -> Image.Image:
     status = "#b3ca7b" if running_frame is not None else "#b26845"
     oval((29, 45, 32, 48), status)
     if running_frame is not None:
-        line(((50, 36), (51, 42), (50, 49)), "#649a98b8", 2)
-        line(((51, 37), (52, 43), (51, 48)), "#adc6b9c8", 1)
+        line(((50, 36), (51, 42), (50, 49)), "#649a98", 2)
+        line(((51, 37), (52, 43), (51, 48)), "#adc6b9", 1)
         drop_y = 44 + running_frame % 4 * 2
-        oval((48, drop_y, 50, drop_y + 2), "#a5c4bed0")
-        oval((47 - running_frame % 2, 53, 54 + running_frame % 2, 55), "#769b8faa")
-    return image.resize(CELL, Image.Resampling.LANCZOS)
+        oval((48, drop_y, 50, drop_y + 2), "#a5c4be")
+        oval((47 - running_frame % 2, 53, 54 + running_frame % 2, 55), "#769b8f")
+    import numpy as np
+    src = np.asarray(image, dtype=np.float32)
+    alpha = src[:, :, 3:4] / 255.0
+    premul = np.concatenate([src[:, :, :3] * alpha, src[:, :, 3:4]], axis=2)
+    small = np.asarray(
+        Image.fromarray(np.clip(np.rint(premul), 0, 255).astype(np.uint8), "RGBA").resize(
+            CELL, Image.Resampling.BOX
+        ),
+        dtype=np.float32,
+    )
+    a = small[:, :, 3:4] / 255.0
+    rgb = np.where(a > 1e-3, small[:, :, :3] / np.maximum(a, 1e-3), 0.0)
+    solid = small[:, :, 3] >= 112.0
+    out = np.zeros((CELL[1], CELL[0], 4), dtype=np.uint8)
+    out[solid, :3] = np.clip(np.rint(rgb[solid]), 0, 255).astype(np.uint8)
+    out[solid, 3] = 255
+    padded = np.pad(solid, 1, constant_values=False)
+    rim = (padded[:-2, 1:-1] | padded[2:, 1:-1] | padded[1:-1, :-2] | padded[1:-1, 2:]) & ~solid
+    out[rim] = (0x21, 0x1D, 0x18, 255)
+    return Image.fromarray(out, "RGBA")
 
 
 def main() -> None:

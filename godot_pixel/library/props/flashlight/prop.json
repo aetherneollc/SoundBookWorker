@@ -14,6 +14,12 @@
     8,
     11
   ],
+  "grip_class": "forward",
+  "grip": [
+    7,
+    6
+  ],
+  "hold_max_px": 14,
   "holdable": true,
   "shadow_w": 16,
   "states": {

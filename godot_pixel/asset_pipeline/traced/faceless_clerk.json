@@ -1,0 +1,122 @@
+{
+ "char_id": "faceless_clerk",
+ "meta": {
+  "art_family": "pixel_v3",
+  "name": "无脸店员",
+  "title": "无脸店员",
+  "era": "modern",
+  "world": "urban",
+  "tags": [
+   "都市怪谈",
+   "无脸店员"
+  ],
+  "persona": {
+   "age": "adult",
+   "gender": "m",
+   "build": "lanky"
+  }
+ },
+ "colours": 32,
+ "reference": {
+  "look": "2D side-scrolling game character art, clean cel-shaded illustration with bold dark outlines and flat colours, crisp shapes, natural human anatomy and age-appropriate head and limb proportions, no chibi stylization, no gradients, no blur.",
+  "character": "tall lanky eerie humanoid urban legend figure wearing a crooked green-and-white convenience store clerk vest over a pale striped shirt and dark slacks, completely smooth pale blank faceless head with no eyes nose or mouth, uncanny stiff posture",
+  "reference": {
+   "prompt": "2D side-scrolling game character art, clean cel-shaded illustration with bold dark outlines and flat colours, crisp shapes, natural human anatomy and age-appropriate head and limb proportions, no chibi stylization, no gradients, no blur. tall lanky eerie humanoid urban legend figure wearing a crooked green-and-white convenience store clerk vest over a pale striped shirt and dark slacks, completely smooth pale blank faceless head with no eyes nose or mouth, uncanny stiff posture Full body from head to feet, exact side profile view facing right, standing upright and relaxed with his arms at his sides, centred, the whole figure about three quarters of the image height. Plain flat solid magenta background, no floor, no shadow, no text, nothing else in the picture.",
+   "seed": 7071,
+   "model": "gemini-2.5-flash-image"
+  },
+  "video_model": "fal-ai/minimax/hailuo-02-fast/image-to-video, 6 s per action",
+  "weapons": {
+   "yao_claw": {
+    "prompt": "Keep this exact character, the same art style, the same side profile view facing right and the same plain magenta background. He now holds a short dark claw-blade, elongated dark supernatural monster claws extending from the hands in his right hand, drawn, the blade pointing forward and down to the right, away from his body. Nothing else changes.",
+    "seed": 7171,
+    "model": "fal-ai/flux-2/klein/4b/edit"
+   }
+  }
+ },
+ "sheets": {
+  "base": {
+   "idle": {
+    "clip": "look.mp4",
+    "static": true,
+    "pick": "rest",
+    "fps": 6,
+    "loop": true,
+    "pingpong": true
+   },
+   "look_around": {
+    "clip": "look.mp4",
+    "static": true,
+    "max_s": 3.0,
+    "most": 30
+   },
+   "walk": {
+    "clip": "stride.mp4",
+    "gait": "walk"
+   }
+  },
+  "yao_claw": {
+   "idle": {
+    "clip": "yao_claw.guard.mp4",
+    "static": true,
+    "pick": "rest",
+    "fps": 6,
+    "loop": true,
+    "pingpong": true
+   },
+   "draw_weapon": {
+    "clip": "yao_claw.guard.mp4",
+    "static": true,
+    "pick": "burst",
+    "max_s": 0.6
+   },
+   "aim": {
+    "clip": "yao_claw.guard.mp4",
+    "static": true,
+    "pick": "settled",
+    "count": 10,
+    "fps": 8,
+    "loop": true,
+    "pingpong": true
+   },
+   "slash": {
+    "clip": "yao_claw.slash.mp4",
+    "static": true,
+    "pick": "burst",
+    "max_s": 0.9,
+    "contact": "front"
+   },
+   "parry": {
+    "clip": "yao_claw.parry.mp4",
+    "static": true,
+    "pick": "burst",
+    "max_s": 0.7,
+    "contact": "away"
+   },
+   "dodge_back": {
+    "clip": "yao_claw.dodge.mp4",
+    "static": true,
+    "pick": "burst",
+    "max_s": 0.8
+   },
+   "hit": {
+    "clip": "yao_claw.hit.mp4",
+    "static": true,
+    "pick": "flinch",
+    "max_s": 0.45
+   },
+   "stagger": {
+    "clip": "yao_claw.hit.mp4",
+    "static": true,
+    "pick": "recover",
+    "max_s": 0.9
+   },
+   "die": {
+    "clip": "yao_claw.fall.mp4",
+    "static": true,
+    "pick": "collapse",
+    "max_s": 1.6
+   }
+  }
+ }
+}

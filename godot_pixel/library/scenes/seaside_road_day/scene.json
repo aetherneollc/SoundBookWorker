@@ -22,12 +22,17 @@
   ],
   "occluders": [
     {
+      "id": "rail",
       "file": "occ_rail.png",
       "pos": [
         188,
         164
       ],
-      "base_y": 216
+      "base_y": 216,
+      "size": [
+        78,
+        53
+      ]
     }
   ],
   "lanes": {

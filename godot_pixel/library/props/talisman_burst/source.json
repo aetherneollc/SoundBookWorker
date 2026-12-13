@@ -1,0 +1,13 @@
+{
+  "origin": "procedural_pixel",
+  "provider": "build_urban_occult_props",
+  "model": "authored_pixel",
+  "prompt": "twelve-frame talisman burst: cinnabar flash core, expanding golden and cinnabar octagonal bagua shockwave, dispersing rune embers, fading spiritual motes",
+  "seed": 1644,
+  "cost_usd": 0.0,
+  "license": "CC0-1.0",
+  "author": "soundbook_pipeline",
+  "source_url": "godot_pixel/asset_pipeline/build_urban_occult_props.py",
+  "input_hash": "d0d2f79ba9fa3675a91e8ef72e5bea09bb64bdeb6854a462b12e9c0589295df5",
+  "created_at": "2026-12-12T00:00:00Z"
+}

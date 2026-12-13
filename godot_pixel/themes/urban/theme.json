@@ -1,0 +1,49 @@
+{
+  "theme_id": "urban",
+  "title": "都市怪谈",
+  "palette": "night",
+  "era": "modern",
+  "world": "urban",
+  "allowed_eras": [
+    "modern",
+    "universal"
+  ],
+  "scenes": [
+    "urban_konbini_night",
+    "konbini_night",
+    "konbini_dusk",
+    "corridor_office",
+    "office_night",
+    "apartment_room_night",
+    "street_shops_day"
+  ],
+  "characters": [
+    "lin_mo",
+    "tao_xuanqing",
+    "faceless_clerk"
+  ],
+  "props": [
+    "peachwood_sword",
+    "yao_claw",
+    "talisman_paper",
+    "luopan",
+    "talisman_burst",
+    "flashlight",
+    "phone_handset",
+    "umbrella"
+  ],
+  "sfx": {
+    "bgm": "bgm_cyber_night.wav",
+    "ambience": "rain_loop.wav",
+    "slash": "sword_slash.wav",
+    "clash": "blade_clash.wav",
+    "shot": "whoosh.wav",
+    "hit": "hit_impact.wav",
+    "explosion": "tension_hit.wav"
+  },
+  "prompt_style": "pixel art, limited palette, atmospheric rainy neon Chinese urban night, eerie supernatural urban legend mood, 16:9",
+  "credits": [
+    "Godot Pixel Story Engine (CC0-1.0)",
+    "Modular Urban & Arcade Pixel Assets (CC0-1.0)"
+  ]
+}

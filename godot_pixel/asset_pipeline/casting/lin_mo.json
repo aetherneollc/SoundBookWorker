@@ -1,0 +1,35 @@
+{
+  "char_id": "lin_mo",
+  "meta": {
+    "art_family": "pixel_v3",
+    "name": "林默",
+    "title": "林默",
+    "era": "modern",
+    "world": "urban",
+    "tags": [
+      "都市怪谈",
+      "林默"
+    ],
+    "persona": {
+      "age": "22",
+      "gender": "m",
+      "build": "lean"
+    }
+  },
+  "appearance": "22-year-old Chinese young man, night-shift convenience store clerk, dark grey hoodie under a dark green store apron, slightly messy black hair, tired but sharp observant eyes, medium-blue jeans and bright white sneakers, both shoes fully visible and clearly separate",
+  "gender": "m",
+  "noun": "man",
+  "seed": 7026,
+  "keep_pictures": true,
+  "grade": "lead",
+  "unarmed": true,
+  "loadouts": [],
+  "video": "economy",
+  "needs": [
+    "dodge_back",
+    "pickup_low",
+    "run",
+    "talk",
+    "use"
+  ]
+}

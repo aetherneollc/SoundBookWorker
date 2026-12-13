@@ -59,7 +59,7 @@ BLADE_REACH = 35            # feet to feet as a blade lands, for a sheet that do
 DEPTH = 6                   # px the tip of a blade goes into the man it lands on
 DASH = 6.0                  # px a frame someone covers lunging into reach or springing out of it
 FOLLOW = 8                  # frames a cut is followed through when the next move comes straight after it
-PARRY_SLIDE = 7             # px a blow that is blocked still drives the other man back
+PARRY_SLIDE = 16            # px a blow that is blocked still drives the other man back
 BLOCK_GAP = 14              # px further off a cut is thrown that is going to be blocked: the blades meet between the two
 WIDE_MOST = 250             # the furthest apart two people are staged: both stay inside a wide shot
 PORTRAIT_W = 180            # scene pixels the upright frame shows
@@ -79,7 +79,7 @@ IMPACT = {
 }
 # A run of quick cuts (Director._string): of each cut only this many frames before and after the
 # frame it lands on are played, and with each the attacker comes on a step and the other gives one.
-QUICK_IN, QUICK_OUT, STRING_STEP = 4, 3, 6
+QUICK_IN, QUICK_OUT, STRING_STEP = 4, 3, 16
 FINISH_SPAN = 70            # frames the blow that settles a duel takes, about: it is begun this long before the words end
 COVER_BEHIND_CAR = 106      # from the middle of the car to the spot behind its tail
 COVER_TUCK = 16             # taking cover, he stands this far in from that spot, half behind the car
@@ -102,7 +102,28 @@ VOICES = {
 ENGINE_LOOPS = ("suv_v8_loop", "moto_sport_loop", "moto_cruiser_loop", "jdm_turbo_loop")
 ENGINE_UNDER_SCORE = 0.45   # how much of an engine loop's level is left when the film has a score
 SOFT_ACTIONS = {"talk", "look_around", "alert_idle", "use", "pickup_low", "kneel_down"}
+# Everyday things a person can pocket. Drawing a blade must not drop them on the street.
+UTILITY_PROPS = {"phone_handset", "flashlight", "luopan", "talisman_paper"}
+LINE_LIMIT = {"en": 96, "zh": 64, "ja": 64, "ko": 64}
+EN_WORDS_PER_SEC = 2.8
+_APPARITION = re.compile(r"妖|鬼|无脸|邪祟|怨灵|faceless|yao|ghost|demon|apparition|monster", re.I)
+_ARMOR = re.compile(r"旗甲|盔甲|士兵|bannerman|armor|robot|仿生", re.I)
 SHOT_MAX = 192              # the compiler's limit for the calm shot types
+ACTOR_BBOX_W = 32           # horizontal body bounding box width in scene pixels
+MAX_OCCLUSION_RATIO = 0.30  # maximum foreground occluder coverage ratio allowed over an actor
+DEFAULT_RENDER_CONSTRAINTS = {
+    "integer_scale": True,
+    "zoom_filter": "nearest",
+    "allow_zoom_without_closeup": False,
+}
+VISTA_MICRO_LANDMARKS = (
+    "门灯", "红灯", "绿灯", "路灯", "门闩", "断门闩", "门座", "净水泵", "水泵",
+    "滤芯箱", "滤芯", "油桶", "汽油桶", "铁梁", "加油泵", "岗亭", "灯笼",
+    "门把手", "仪表盘", "方向盘", "开关", "阀门", "保险箱",
+    "water pump", "filter case", "door lamp", "red light", "gate bar",
+    "fuel pump", "explosive barrel",
+)
+STATIC_SHOT_ACTIONS = {"idle", "talk", "look_around", "alert_idle", "aim", "aim_rifle", "crouch_cover", "die"}
 
 
 class ScreenplayError(ValueError):
@@ -111,6 +132,165 @@ class ScreenplayError(ValueError):
 
 def _read(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def validate_vista_narration(
+    scene_meta: dict,
+    lines: list[str],
+    other_landmarks: set[str] | None = None,
+) -> str | None:
+    """Check vista narration against a map's `shows` whitelist (and optional `forbids`).
+
+    Returns an error description if the narration mentions a scene-specific landmark/prop not
+    present on the overhead map, or None when valid (or when no `shows`/`forbids` is declared).
+    """
+    shows_raw = scene_meta.get("shows")
+    forbids_raw = scene_meta.get("forbids")
+    has_shows = isinstance(shows_raw, list) and any(str(item).strip() for item in shows_raw)
+    has_forbids = isinstance(forbids_raw, list) and any(str(item).strip() for item in forbids_raw)
+    if not has_shows and not has_forbids:
+        return None
+    shown_terms = [str(item).strip().lower() for item in (shows_raw or []) if str(item).strip()]
+    candidates: set[str] = {str(item).strip() for item in (forbids_raw or []) if str(item).strip()}
+    if has_shows:
+        candidates.update(VISTA_MICRO_LANDMARKS)
+        if other_landmarks:
+            candidates.update(str(item).strip() for item in other_landmarks if str(item).strip())
+    filtered: list[str] = []
+    for kw in candidates:
+        kw_l = kw.lower()
+        if has_shows and any(kw_l == s or kw_l in s for s in shown_terms):
+            continue
+        filtered.append(kw)
+    filtered.sort(key=len, reverse=True)
+    scene_id = str(scene_meta.get("scene_id") or "<vista>")
+    for raw_line in lines or []:
+        text = str(raw_line or "")
+        if not text:
+            continue
+        for kw in filtered:
+            if kw.isascii():
+                matched = bool(re.search(rf"\b{re.escape(kw)}\b", text, re.I))
+            else:
+                matched = kw in text
+            if matched:
+                return (
+                    f"vista map {scene_id!r} does not show landmark/feature {kw!r} "
+                    f"(allowed shows: {shows_raw or []})"
+                )
+    return None
+
+
+def _extract_prop_state_size(
+    prop_dir: Path,
+    meta: dict,
+    state_names: tuple[str, ...],
+    *,
+    top_level_keys: tuple[str, ...] = (),
+    fallback_cell: bool = False,
+) -> tuple[int, int] | None:
+    """Read (width, height) for a prop state from prop.json or its image file, if declared."""
+    for key in top_level_keys:
+        val = meta.get(key)
+        if isinstance(val, (list, tuple)) and len(val) >= 2 and int(val[0]) > 0 and int(val[1]) > 0:
+            return int(val[0]), int(val[1])
+    states = meta.get("states") or {}
+    for name in state_names:
+        spec = states.get(name)
+        if not isinstance(spec, dict):
+            continue
+        for dim_key in ("size", "cell", "bbox"):
+            val = spec.get(dim_key)
+            if isinstance(val, (list, tuple)) and len(val) >= 2 and int(val[0]) > 0 and int(val[1]) > 0:
+                return int(val[0]), int(val[1])
+        img_name = spec.get("file")
+        if isinstance(img_name, str) and img_name.strip():
+            img_path = prop_dir / img_name
+            if img_path.is_file():
+                from PIL import Image
+                with Image.open(img_path) as img:
+                    frames = max(1, int(spec.get("frames", 1)))
+                    w = max(1, round(img.width / frames))
+                    h = max(1, img.height)
+                    return w, h
+        if "row" in spec:
+            cell = meta.get("cell")
+            sheet_path = prop_dir / "sheet.png"
+            if (
+                sheet_path.is_file()
+                and isinstance(cell, (list, tuple))
+                and len(cell) >= 2
+                and int(cell[0]) > 0
+                and int(cell[1]) > 0
+            ):
+                from PIL import Image
+                cw, ch = int(cell[0]), int(cell[1])
+                row = int(spec["row"])
+                with Image.open(sheet_path) as sheet:
+                    rgba = sheet.convert("RGBA")
+                    if (row + 1) * ch <= rgba.height and cw <= rgba.width:
+                        bbox = rgba.crop((0, row * ch, cw, (row + 1) * ch)).getbbox()
+                        if bbox is not None:
+                            return bbox[2] - bbox[0], bbox[3] - bbox[1]
+    if fallback_cell:
+        cell = meta.get("cell")
+        if isinstance(cell, (list, tuple)) and len(cell) >= 2 and int(cell[0]) > 0 and int(cell[1]) > 0:
+            return int(cell[0]), int(cell[1])
+    return None
+
+
+def validate_holdable_prop_size(
+    prop_id: str,
+    library: Path = LIBRARY,
+    max_diff_ratio: float = 0.10,
+) -> None:
+    """For holdable props declaring both ground and held/carried image sizes, enforce <=10% diff."""
+    prop_dir = Path(library) / "props" / prop_id
+    meta_path = prop_dir / "prop.json"
+    if not meta_path.is_file():
+        return
+    meta = _read(meta_path)
+    if not meta.get("holdable"):
+        return
+    held_size = _extract_prop_state_size(
+        prop_dir, meta, ("held", "carried"),
+        top_level_keys=("held_size", "carried_size"),
+        fallback_cell=False,
+    )
+    if held_size is None:
+        return
+    ground_size = _extract_prop_state_size(
+        prop_dir, meta, ("ground", "default"),
+        top_level_keys=("ground_size",),
+        fallback_cell=True,
+    )
+    if ground_size is None:
+        return
+    gw, gh = ground_size
+    hw, hh = held_size
+    if gw <= 0 or gh <= 0 or hw <= 0 or hh <= 0:
+        return
+    if abs(hw - gw) / float(gw) > max_diff_ratio or abs(hh - gh) / float(gh) > max_diff_ratio:
+        raise ScreenplayError(
+            f"holdable prop {prop_id!r}: ground size {gw}x{gh} vs held size {hw}x{hh} "
+            f"differs by more than {int(round(max_diff_ratio * 100))}%"
+        )
+
+
+def validate_cast_art_families(cast: dict[str, "Role"]) -> None:
+    """Ensure roles declaring `art_family` in character.json do not mix distinct art families."""
+    families: dict[str, list[str]] = {}
+    for role_id, role in cast.items():
+        family = str(role.doc.get("art_family") or "").strip()
+        if not family:
+            continue
+        families.setdefault(family, []).append(f"{role_id}({role.char_id})")
+    if len(families) > 1:
+        names = list(families.keys())
+        detail = ", ".join(f"{fam}: {', '.join(members)}" for fam, members in families.items())
+        raise ScreenplayError(
+            f"cast mixes incompatible art_family ({names[0]!r} vs {names[1]!r}): {detail}"
+        )
 
 
 WEAPONS = _read(ROOT / "weapons.json")
@@ -127,8 +307,378 @@ def arms_of(weapon: str | None) -> dict:
         own = (_read(path).get("weapon") or {}) if path.is_file() else {}
         kind = own.get("kind") or next((name for pattern, name in WEAPONS["match"] if re.search(pattern, weapon)),
                                        WEAPONS["fallback"])
-        _ARMS[weapon] = {**WEAPONS["kinds"][kind], **own, "kind": kind}
+        merged = {**WEAPONS["kinds"][kind], **own, "kind": kind}
+        # A named weapon may set material (peachwood_sword) without changing kind. Kind stays
+        # what `match` says, so peachwood_sword remains a sword and still carries peachwood.
+        override = (WEAPONS.get("weapons") or {}).get(weapon) or {}
+        if isinstance(override, dict):
+            for key, value in override.items():
+                if key != "kind":
+                    merged[key] = value
+        _ARMS[weapon] = merged
     return _ARMS[weapon]
+
+
+def _sfx_exists_or_fallback(preferred: str, fallback: str) -> str:
+    """Use the weapon-specific clip when it is already in the library, otherwise the clip fights
+    already ship with. Staging must not name a wav that compile cannot copy."""
+    preferred = str(preferred or "").strip()
+    fallback = str(fallback or "").strip()
+    if preferred and (LIBRARY / "sfx" / preferred).is_file():
+        return preferred
+    if fallback and (LIBRARY / "sfx" / fallback).is_file():
+        return fallback
+    return fallback or preferred
+
+
+def _sfx_table() -> dict:
+    table = WEAPONS.get("sfx")
+    return table if isinstance(table, dict) else {}
+
+
+def material_of_weapon(weapon: str | None) -> str:
+    """peachwood, claw, steel, or blunt. Nothing in hand is a blunt body blow."""
+    if not weapon:
+        return "blunt"
+    arms = arms_of(weapon)
+    named = str(arms.get("material") or "").strip().lower()
+    if named:
+        return named
+    if arms.get("blunt"):
+        return "blunt"
+    kind = str(arms.get("kind") or "")
+    if kind in {"claw"}:
+        return "claw"
+    if kind in {"fist", "club"}:
+        return "blunt"
+    if kind == "peachwood":
+        return "peachwood"
+    return "steel"
+
+
+def swing_sfx(weapon: str | None = None, material: str | None = None) -> str:
+    mat = str(material or material_of_weapon(weapon))
+    table = _sfx_table().get("swing") or {}
+    preferred = table.get(mat) if isinstance(table, dict) else None
+    fallback = "whoosh.wav" if mat in {"claw", "blunt"} else "sword_slash.wav"
+    return _sfx_exists_or_fallback(str(preferred or fallback), fallback)
+
+
+def clash_sfx(weapon_a: str | None = None, weapon_b: str | None = None, *,
+             material_a: str | None = None, material_b: str | None = None) -> str:
+    left = str(material_a or material_of_weapon(weapon_a))
+    right = str(material_b or material_of_weapon(weapon_b))
+    table = _sfx_table().get("clash") or {}
+    preferred = None
+    if isinstance(table, dict):
+        preferred = table.get(f"{left}+{right}") or table.get(f"{right}+{left}") or table.get("default")
+    return _sfx_exists_or_fallback(str(preferred or "blade_clash.wav"), "blade_clash.wav")
+
+
+def hit_sfx(weapon: str | None, body: str, *, heavy: bool = False, material: str | None = None) -> str:
+    mat = str(material or material_of_weapon(weapon))
+    body = body if body in {"apparition", "armor", "flesh"} else "flesh"
+    table = _sfx_table().get("hit") or {}
+    preferred = None
+    if isinstance(table, dict):
+        row = table.get(mat) or {}
+        if isinstance(row, dict):
+            preferred = row.get(body) or row.get("flesh")
+    if heavy and mat == "blunt":
+        fallback = "hit_heavy.wav"
+    elif mat in {"steel", "peachwood", "claw"}:
+        fallback = "blade_flesh.wav"
+    else:
+        fallback = "hit_heavy.wav" if heavy else "hit_impact.wav"
+    return _sfx_exists_or_fallback(str(preferred or fallback), fallback)
+
+
+def _is_utility_prop(thing: dict) -> bool:
+    return str(thing.get("asset") or "") in UTILITY_PROPS
+
+
+# Everyday props the hand can show before a prop.json names its own grip_class.
+# chest: held in against the body. forward: pointed out in front of the body.
+GRIP_CLASS_FALLBACK = {
+    "phone_handset": "chest",
+    "talisman_paper": "chest",
+    "luopan": "chest",
+    "flashlight": "forward",
+}
+# Soft poses that may be swapped for a grip pose the sheet actually measured.
+# Walk, run, and combat stay as staged: remapping those would slide the feet or miss a blow.
+GRIP_REMAP_FROM = {"look_around", "talk", "react", "alert_idle"}
+GRIP_REMAP_ORDER = ("idle", "use", "alert_idle", "talk")
+_GRIP_INDEX: dict[int, dict | None] = {}
+
+
+def grip_class_of(prop_id: str) -> str | None:
+    """`chest` or `forward` from prop.json, else the everyday fallback when that file has none."""
+    prop_id = str(prop_id or "").strip()
+    if not prop_id:
+        return None
+    path = LIBRARY / "props" / prop_id / "prop.json"
+    if path.is_file():
+        declared = _read(path).get("grip_class")
+        if declared in {"chest", "forward"}:
+            return str(declared)
+    fallback = GRIP_CLASS_FALLBACK.get(prop_id)
+    return fallback if fallback in {"chest", "forward"} else None
+
+
+def grip_variant_name(grip_class: str) -> str:
+    return f"grip_{grip_class}"
+
+
+def weapon_is_natural(prop_id: str) -> bool:
+    """A weapon baked into the body: weapons.json kind `natural`, or a claw.
+
+    Unknown ids are not weapons. This does not call arms_of(), whose fallback would
+    record a phone as a sword."""
+    prop_id = str(prop_id or "").strip()
+    if not prop_id:
+        return False
+    named = (WEAPONS.get("weapons") or {}).get(prop_id) or {}
+    if isinstance(named, dict) and named.get("natural") is True:
+        return True
+    kind = None
+    for pattern, name in WEAPONS.get("match") or []:
+        if re.search(pattern, prop_id):
+            kind = name
+            break
+    if not kind:
+        return False
+    kind_doc = (WEAPONS.get("kinds") or {}).get(kind) or {}
+    if isinstance(kind_doc, dict) and kind_doc.get("natural") is True:
+        return True
+    if isinstance(named, dict) and named.get("kind") == "claw":
+        return True
+    return kind == "claw"
+
+
+def _has_grip_variant(doc: dict, grip_class: str | None) -> bool:
+    if grip_class not in {"chest", "forward"}:
+        return False
+    name = grip_variant_name(grip_class)
+    if name in (doc.get("variants") or []):
+        return True
+    if name in (doc.get("variant_actions") or {}):
+        return True
+    return name in (doc.get("grip_anchors") or {})
+
+
+def _points_measured(points) -> bool:
+    if not isinstance(points, list) or not points:
+        return False
+    for point in points:
+        if not isinstance(point, (list, tuple)) or len(point) < 2:
+            return False
+        if point[0] is None or point[1] is None:
+            return False
+    return True
+
+
+def _anchors_measured(doc: dict, variant: str, action: str) -> bool:
+    """True when this action has at least one direction of non-null measured grip points."""
+    block = ((doc.get("grip_anchors") or {}).get(variant) or {}).get(action)
+    if isinstance(block, list):
+        return _points_measured(block)
+    if not isinstance(block, dict) or not block:
+        return False
+    return any(points is not None and _points_measured(points) for points in block.values())
+
+
+def _dedicated_variant_covers(doc: dict, prop_id: str, action: str) -> bool:
+    variants = doc.get("variants") or []
+    listed = (doc.get("variant_actions") or {}).get(prop_id)
+    if prop_id not in variants and prop_id not in (doc.get("variant_actions") or {}):
+        return False
+    if listed is None:
+        return True
+    return action in listed
+
+
+def _grip_covers(doc: dict, grip_class: str | None, action: str) -> bool:
+    if not _has_grip_variant(doc, grip_class):
+        return False
+    name = grip_variant_name(str(grip_class))
+    listed = (doc.get("variant_actions") or {}).get(name)
+    if isinstance(listed, list) and action not in listed:
+        return False
+    return _anchors_measured(doc, name, action)
+
+
+def _actor_can_show_prop(doc: dict, prop_id: str, action: str, grip: str | None) -> bool:
+    """Dedicated prop art, a natural weapon, or a measured grip pose for this action."""
+    if _dedicated_variant_covers(doc, prop_id, action):
+        return True
+    natural = doc.get("natural_weapons") or []
+    if prop_id in natural or weapon_is_natural(prop_id):
+        return True
+    return _grip_covers(doc, grip, action)
+
+
+def _remap_held_action(doc: dict, action: str, grip: str | None) -> str | None:
+    """Swap a soft pose for a grip pose this sheet measured. Locomotion and combat are left alone."""
+    if action not in GRIP_REMAP_FROM or not _has_grip_variant(doc, grip):
+        return None
+    sheet = doc.get("actions") or {}
+    for candidate in GRIP_REMAP_ORDER:
+        if candidate == action or candidate not in sheet:
+            continue
+        if _grip_covers(doc, grip, candidate):
+            return candidate
+    return None
+
+
+def _catalog_prop_id(stage: dict, prop: dict) -> str:
+    """Shot props name a slot. The asset id lives on the prop, or in the stage catalog."""
+    named = str(prop.get("prop_id") or "").strip()
+    if named:
+        return named
+    meta = (stage.get("props") or {}).get(str(prop.get("id") or "")) or {}
+    if isinstance(meta, dict):
+        return str(meta.get("prop_id") or "").strip()
+    return ""
+
+
+def _visible_held_prop(prop: dict) -> bool:
+    if not prop.get("holder"):
+        return False
+    if prop.get("pocket") or prop.get("hidden") or prop.get("hide") or prop.get("mounted") or prop.get("mount"):
+        return False
+    if prop.get("visible") is False:
+        return False
+    return True
+
+
+def _prop_leaves_hand(compiled: dict, prop_key: str) -> bool:
+    for event in compiled.get("events") or []:
+        if str(event.get("prop") or "") != prop_key:
+            continue
+        if event.get("op") in {"prop_place", "prop_move", "prop_give"}:
+            return True
+    return False
+
+
+def _verify_held_prop_poses(stage: dict, shots: list) -> list[dict]:
+    """Gate 2: a held prop is shown only on a pose that can hold it.
+
+    A soft pose (a look, a line, a react) is remapped onto a measured grip pose when the
+    actor has one. A legacy sheet with no grip variant for that class pockets the prop
+    for the shot, so it cannot float in front of a hand that was never drawn closed on it.
+    A prop that leaves the hand in this shot (a throw) is not pocketed.
+    """
+    warnings: list[dict] = []
+    for compiled, shot in zip(stage.get("shots") or [], shots):
+        if not isinstance(compiled, dict) or shot is None:
+            continue
+        roles = {role_id: timeline.role for role_id, timeline in shot.actors.items()}
+        actors = {str(actor.get("id") or ""): actor for actor in compiled.get("actors") or []}
+        for prop in compiled.get("props") or []:
+            if not isinstance(prop, dict) or not _visible_held_prop(prop):
+                continue
+            holder = str(prop.get("holder") or "")
+            role = roles.get(holder)
+            actor = actors.get(holder)
+            if role is None or not isinstance(actor, dict):
+                continue
+            prop_id = _catalog_prop_id(stage, prop)
+            grip = grip_class_of(prop_id)
+            doc = role.doc
+            failing: list[str] = []
+            for track in actor.get("tracks") or []:
+                action = str(track.get("action") or "")
+                if not action or _actor_can_show_prop(doc, prop_id, action, grip):
+                    continue
+                mapped = _remap_held_action(doc, action, grip)
+                if mapped:
+                    track["action"] = mapped
+                    continue
+                failing.append(action)
+            if not failing or not grip or _has_grip_variant(doc, grip):
+                continue
+            if _prop_leaves_hand(compiled, str(prop.get("id") or "")):
+                continue
+            prop["pocket"] = True
+            warnings.append({
+                "code": "prop_auto_pocketed",
+                "shot": str(compiled.get("id") or ""),
+                "role": holder,
+                "char_id": role.char_id,
+                "prop": prop_id,
+                "grip_class": grip,
+                "action": failing[0],
+                "detail": (
+                    f"{role.char_id} has no {grip_variant_name(grip)} variant, so {prop_id} "
+                    f"cannot be shown during {failing[0]} and was pocketed"
+                ),
+            })
+    return warnings
+
+
+def line_script(text: str, language: str = "zh") -> str:
+    """en when the line is Latin words; otherwise zh, ja, or ko from the letters actually written."""
+    letters = [ch for ch in text if ch.isalpha()]
+    if letters:
+        latin = sum(1 for ch in letters if "a" <= ch.lower() <= "z")
+        if language == "en" or latin / len(letters) >= 0.7:
+            return "en"
+        hangul = sum(1 for ch in text if "\uac00" <= ch <= "\ud7a3")
+        kana = sum(1 for ch in text if "\u3040" <= ch <= "\u30ff")
+        cjk = sum(1 for ch in text if "\u4e00" <= ch <= "\u9fff")
+        if hangul and hangul >= kana and hangul >= cjk:
+            return "ko"
+        if kana and kana >= hangul and kana >= max(1, cjk // 2):
+            return "ja"
+    if language in {"en", "zh", "ja", "ko"}:
+        return language
+    return "zh"
+
+
+def line_limit(text: str, language: str = "zh") -> int:
+    return LINE_LIMIT.get(line_script(text, language), LINE_LIMIT["zh"])
+
+
+def speech_seconds(text: str, language: str = "zh") -> float:
+    """How long a line takes to say when no recording is attached yet.
+
+    English is paced by words (about 2.8 a second). Chinese, Japanese and Korean are paced
+    by spoken characters, the rate the voice estimator already uses for those scripts.
+    """
+    script = line_script(text, language)
+    if script == "en":
+        words = re.findall(r"[A-Za-z0-9]+(?:'[A-Za-z0-9]+)?", text)
+        pauses = sum(text.count(mark) for mark in ",.!?;:")
+        spoken = len(words) / EN_WORDS_PER_SEC if words else 0.8
+        return max(0.8, spoken + pauses * 0.12)
+    spoken = [ch for ch in text if ch.isalnum()]
+    pauses = sum(text.count(mark) for mark in "，。！？、；：…,.!?;:")
+    per = 0.16 if script in {"ja", "ko"} else 0.17
+    return max(0.9, len(spoken) * per + pauses * 0.15)
+
+
+def body_material_of(entry: dict, doc: dict, char_id: str, name: str) -> str:
+    """apparition, armor, or flesh. The cast may say it; otherwise the name and tags do."""
+    named = str(entry.get("material") or "").strip().lower()
+    if named in {"apparition", "armor", "flesh"}:
+        return named
+    tags = []
+    for source in (entry, doc):
+        raw = source.get("tags") if isinstance(source, dict) else None
+        if isinstance(raw, (list, tuple)):
+            tags.extend(str(item) for item in raw)
+    blob = " ".join([
+        char_id, name, str(entry.get("appearance") or ""),
+        str(doc.get("name") or ""), str(doc.get("title") or ""),
+        str((doc.get("persona") or {}).get("appearance") or ""),
+        " ".join(tags),
+    ])
+    if _APPARITION.search(blob):
+        return "apparition"
+    if _ARMOR.search(blob):
+        return "armor"
+    return "flesh"
 
 
 # ---------------------------------------------------------------- the cast
@@ -150,6 +700,7 @@ class Role:
         self.voice = entry.get("voice")
         self.vehicle = entry.get("vehicle")
         self.name = entry.get("name", role_id)
+        self.material = body_material_of(entry, self.doc, self.char_id, str(self.name))
         # What kind of gun his gun is fought as, when the cast says ("gun": "sniper"): the sheet
         # draws one long gun, the kind decides how far it carries and how its shot is shown.
         # The cast may name the kind ("assault") or the prop that carries it ("assault_rifle").
@@ -470,6 +1021,23 @@ class Place:
         self.back = int(doc.get("ground_y", self.far))
         self.walk = tuple(doc.get("walk_x") or (24, self.width - 24))
         self.landmarks = {mark["id"]: int(mark["x"]) for mark in doc.get("landmarks") or []}
+        self.occluders: list[dict] = []
+        for raw in doc.get("occluders") or []:
+            if not isinstance(raw, dict):
+                continue
+            pos = raw.get("pos") or [0, 0]
+            size = raw.get("size") or [0, 0]
+            if len(pos) >= 2 and len(size) >= 2 and int(size[0]) > 0 and int(size[1]) > 0:
+                self.occluders.append({
+                    "id": str(raw.get("id") or ""),
+                    "x0": int(pos[0]),
+                    "y0": int(pos[1]),
+                    "x1": int(pos[0]) + int(size[0]),
+                    "y1": int(pos[1]) + int(size[1]),
+                    "w": int(size[0]),
+                    "h": int(size[1]),
+                    "base_y": int(raw.get("base_y", int(pos[1]) + int(size[1]))),
+                })
         self.time = str(doc.get("time_of_day") or ("night" if "night" in scene_id else "day"))
         self.spots: dict[str, dict] = {}       # role id -> x, facing, holding, pose
         self.car: dict | None = None           # owner, asset, x
@@ -484,10 +1052,123 @@ class Place:
     def clamp(self, x: float) -> int:
         return int(max(self.walk[0], min(self.walk[1], round(x))))
 
+    def occlusion_ratio(self, x: float, y: int | None = None, actor_w: int = ACTOR_BBOX_W) -> float:
+        """Fraction of an actor's horizontal bbox covered by foreground occluders (base_y >= actor_y)."""
+        if not self.occluders or actor_w <= 0:
+            return 0.0
+        actor_y = self.ground if y is None else int(y)
+        ax0, ax1 = x - actor_w / 2.0, x + actor_w / 2.0
+        spans: list[tuple[float, float]] = []
+        for occ in self.occluders:
+            if int(occ["base_y"]) < actor_y:
+                continue
+            lo = max(ax0, float(occ["x0"]))
+            hi = min(ax1, float(occ["x1"]))
+            if hi > lo:
+                spans.append((lo, hi))
+        if not spans:
+            return 0.0
+        spans.sort()
+        covered = 0.0
+        cur_lo, cur_hi = spans[0]
+        for lo, hi in spans[1:]:
+            if lo <= cur_hi:
+                cur_hi = max(cur_hi, hi)
+            else:
+                covered += cur_hi - cur_lo
+                cur_lo, cur_hi = lo, hi
+        covered += cur_hi - cur_lo
+        return min(1.0, covered / float(actor_w))
+
+    def avoid_occluders(
+        self,
+        x: float,
+        y: int | None = None,
+        *,
+        actor_w: int = ACTOR_BBOX_W,
+        max_ratio: float = MAX_OCCLUSION_RATIO,
+        avoid_xs: list[float] | None = None,
+        min_gap: int = 0,
+    ) -> int:
+        """Return nearest walkable x where foreground occlusion <= max_ratio, or raise ScreenplayError."""
+        base = self.clamp(x)
+        if not self.occluders:
+            return base
+        if self.occlusion_ratio(base, y, actor_w) <= max_ratio:
+            return base
+        lo_x, hi_x = int(self.walk[0]), int(self.walk[1])
+        avoid = list(avoid_xs or [])
+        best_spaced: int | None = None
+        best_any: int | None = None
+        span = max(base - lo_x, hi_x - base)
+        for delta in range(1, span + 1):
+            for cand in (base - delta, base + delta):
+                if cand < lo_x or cand > hi_x:
+                    continue
+                if self.occlusion_ratio(cand, y, actor_w) > max_ratio:
+                    continue
+                if best_any is None:
+                    best_any = cand
+                if not avoid or min_gap <= 0 or all(abs(cand - ox) >= min_gap for ox in avoid):
+                    best_spaced = cand
+                    break
+            if best_spaced is not None:
+                return best_spaced
+        if best_any is not None and not avoid:
+            return best_any
+        raise ScreenplayError(
+            f"scene {self.scene_id!r}: no unoccluded standing position near x={base} "
+            f"(foreground occluders block >{int(round(max_ratio * 100))}% of walkable area)"
+        )
+
+    def safe_duel_positions(
+        self,
+        x1: float,
+        x2: float,
+        y: int | None = None,
+        *,
+        actor_w: int = ACTOR_BBOX_W,
+        max_ratio: float = MAX_OCCLUSION_RATIO,
+    ) -> tuple[int, int]:
+        """Shift a combat pair away from foreground occluders while preserving separation and visibility."""
+        p1, p2 = self.clamp(x1), self.clamp(x2)
+        if not self.occluders:
+            return p1, p2
+        if (
+            self.occlusion_ratio(p1, y, actor_w) <= max_ratio
+            and self.occlusion_ratio(p2, y, actor_w) <= max_ratio
+        ):
+            return p1, p2
+        lo_x, hi_x = int(self.walk[0]), int(self.walk[1])
+        max_shift = max(self.width, hi_x - lo_x)
+        for delta in range(2, max_shift + 1, 2):
+            for sign in (-1, 1):
+                c1, c2 = p1 + sign * delta, p2 + sign * delta
+                if c1 < lo_x or c1 > hi_x or c2 < lo_x or c2 > hi_x:
+                    continue
+                if (
+                    self.occlusion_ratio(c1, y, actor_w) <= max_ratio
+                    and self.occlusion_ratio(c2, y, actor_w) <= max_ratio
+                ):
+                    return c1, c2
+        safe1 = self.avoid_occluders(p1, y, actor_w=actor_w, max_ratio=max_ratio)
+        safe2 = self.avoid_occluders(
+            p2, y, actor_w=actor_w, max_ratio=max_ratio, avoid_xs=[safe1], min_gap=PERSONAL
+        )
+        return safe1, safe2
+
     def camera_x(self, *points: float, view: int = VIEW_W) -> int:
-        """Left edge of a view that centres the points."""
-        middle = (min(points) + max(points)) / 2.0
-        return int(max(0, min(self.width - view, round(middle - view / 2))))
+        """Left edge of a view that centres the points while keeping actor bboxes inside frame."""
+        lo, hi = min(points), max(points)
+        middle = (lo + hi) / 2.0
+        cam = int(max(0, min(self.width - view, round(middle - view / 2))))
+        half = ACTOR_BBOX_W // 2
+        if hi - lo <= view - ACTOR_BBOX_W:
+            if lo - half < cam:
+                cam = int(max(0, math.floor(lo - half)))
+            if hi + half > cam + view:
+                cam = int(min(self.width - view, math.ceil(hi + half - view)))
+        return int(max(0, min(self.width - view, cam)))
 
 
 class Shot:
@@ -511,6 +1192,9 @@ class Shot:
         self.crossings: list[list[str]] = []     # pairs who pass each other on purpose
         self.open_x: dict[str, int] = {}          # where everyone stood when the shot opened
         self.portrait_x: int | None = None       # where the upright frame looks, when not at the middle of the wide one
+        self.scene_index: int = 0
+        self.beat_index: int = 0
+        self.beat_do: str = ""
 
     def effect(self, at: int, kind: str, frames: int | None, **more) -> None:
         """`frames` None: the effect stays until the shot ends (blood on the ground)."""
@@ -537,6 +1221,7 @@ class Director:
     def __init__(self, play: dict) -> None:
         self.play = play
         self.cast = {role_id: Role(role_id, entry) for role_id, entry in (play.get("cast") or {}).items()}
+        validate_cast_art_families(self.cast)
         # Everyone who speaks gets a voice of their own, apart from the narrator's, unless the cast names one.
         voices = VOICES.get(str(play.get("language", "zh")), VOICES["zh"])
         taken = {"m": 0, "f": 0}
@@ -561,6 +1246,9 @@ class Director:
         self._shot_frames = 0
         self._scene_shots: list[int] = []      # how many shots each scene really has
         self._shot_floors: list[int] = []      # how many frames each shot is given
+        self._cur_scene_index: int = 0
+        self._cur_beat_index: int = 0
+        self._cur_beat_do: str = ""
 
     def _frames_of(self, sequence: dict, index: int = 0) -> int:
         """How many frames a shot of this scene is given, so that the scene lasts its share.
@@ -595,23 +1283,59 @@ class Director:
         module fills in with a length (and a file). Staging reads them back beat by beat."""
         every = []
         narrator = self.play.get("narrator_voice") or VOICES.get(str(self.play.get("language", "zh")), VOICES["zh"])["narrator"]
-        for sequence in self.play["sequences"]:
-            for beat in ([sequence] if sequence.get("type") == "vista" else sequence.get("beats", [])):
+        for seq_idx, sequence in enumerate(self.play["sequences"]):
+            seq_beats = [sequence] if sequence.get("type") == "vista" else sequence.get("beats", [])
+            for beat_idx, beat in enumerate(seq_beats):
                 found = []
+                beat_do = str(beat.get("act") or beat.get("do") or sequence.get("type", "scene"))
                 texts = beat.get("text")
                 for text in ([texts] if isinstance(texts, str) else list(texts or [])):
-                    found.append({"text": text, "kind": "narration", "voice": narrator})
+                    found.append({
+                        "text": text, "kind": "narration", "voice": narrator,
+                        "scene_index": seq_idx, "beat_index": beat_idx, "beat_do": beat_do,
+                        "speaker_id": None,
+                    })
                 if beat.get("line"):
-                    speaker = self.cast.get(str(beat.get("who")))
-                    found.append({"text": beat["line"], "kind": "dialogue",
-                                  "speaker": speaker.name if speaker else "",
-                                  "voice": (speaker.voice if speaker else None) or narrator})
+                    who = str(beat.get("who") or "")
+                    speaker = self.cast.get(who)
+                    found.append({
+                        "text": beat["line"], "kind": "dialogue",
+                        "speaker": speaker.name if speaker else "",
+                        "speaker_id": who if speaker else None,
+                        "voice": (speaker.voice if speaker else None) or narrator,
+                        "scene_index": seq_idx, "beat_index": beat_idx, "beat_do": beat_do,
+                    })
                 for line in found:
                     if not line["voice"]:
                         del line["voice"]
+                    self._check_line(str(line.get("text") or ""))
                 self.spoken[id(beat)] = found
                 every += found
         return every
+
+    def _check_line(self, text: str) -> None:
+        """A subtitle has to fit the frame. English may run to 96 characters; zh, ja and ko stay
+        within a single CJK line that existing films already use (longer than 34, short of a paragraph)."""
+        if not text.strip():
+            return
+        language = str(self.play.get("language", "zh"))
+        script = line_script(text, language)
+        limit = line_limit(text, language)
+        if len(text.strip()) > limit:
+            raise ScreenplayError(
+                f"line is {len(text.strip())} characters; {script} lines may be at most {limit}"
+            )
+
+    def _pace_lines(self) -> None:
+        """English lines with no recording yet are timed by words, about 2.8 a second."""
+        language = str(self.play.get("language", "zh"))
+        for lines in self.spoken.values():
+            for line in lines:
+                if line.get("file"):
+                    continue
+                text = str(line.get("text") or "")
+                if line_script(text, language) == "en":
+                    line["seconds"] = speech_seconds(text, "en")
 
     def _lines_of(self, beat: dict) -> list[dict]:
         return self.spoken.get(id(beat), [])
@@ -639,6 +1363,9 @@ class Director:
     def _open(self, kind: str, mood: str) -> Shot:
         """A new shot in the current place with everyone present where the last shot left them."""
         shot = Shot(kind, mood, self.place)
+        shot.scene_index = self._cur_scene_index
+        shot.beat_index = self._cur_beat_index
+        shot.beat_do = self._cur_beat_do
         for role_id, spot in self.place.spots.items():
             timeline = Timeline(self.cast[role_id], spot["x"], self.place.ground + int(spot.get("dy", 0)),
                                 spot["facing"], spot["holding"])
@@ -836,11 +1563,16 @@ class Director:
         for slot, thing in place.things.items():
             if slot in listed:
                 continue                 # staged by the beat itself (its state changes in this shot)
+            if thing.get("consumed"):
+                continue                 # thrown and spent: the previous shot's prop_place explains it
             holder = thing.get("holder")
             if holder:
                 if holder in shot.actors:
-                    shot.props.append({"id": slot, "prop_id": thing["asset"],
-                                       "state": thing["state"], "holder": holder})
+                    entry = {"id": slot, "prop_id": thing["asset"],
+                             "state": thing["state"], "holder": holder}
+                    if thing.get("pocket"):
+                        entry["pocket"] = True
+                    shot.props.append(entry)
                 continue
             # What the script puts in the street is part of the set: a brazier, a barricade, a
             # barrel that is about to go off. The set is in the picture even where the camera
@@ -853,9 +1585,11 @@ class Director:
                                    "state": "default", "holder": role_id})
 
     def _frame(self, shot: Shot, *xs: float, tight: bool = False) -> None:
-        """Point the camera: wide on the given points, or tight when they fit a half-width view."""
+        """Point the camera: wide on the given points; normal landscape shots stay at zoom=1
+        unless a dedicated closeup plate / hi-res closeup is supplied."""
         place = self.place
-        if tight and max(xs) - min(xs) <= 96:
+        allow_tight = bool(shot.extra.get("closeup_plate") or shot.extra.get("hi_closeup"))
+        if tight and allow_tight and max(xs) - min(xs) <= 96:
             shot.camera = ("tight", place.camera_x(*xs, view=VIEW_W // 2))
         else:
             shot.camera = ("fixed", place.camera_x(*xs))
@@ -912,14 +1646,18 @@ class Director:
             path = LIBRARY / "props" / cargo / "prop.json"
             if slot in place.things or not path.is_file() or not _read(path).get("holdable"):
                 raise ScreenplayError(f"cannot unload {cargo!r} into {slot!r}")
+            validate_holdable_prop_size(cargo)
             place.things[slot] = {"asset": cargo, "state": "default", "holder": role.id}
 
     def leave(self, beat: dict) -> None:
-        """The driver walks to the door, gets in, and the car pulls away to the left."""
+        """The driver walks to the door, opens it on stage, hands off seamlessly to enter_seq,
+        closes the door and pulls away to the left."""
         role, place = self._role(beat), self.place
         if not place.car:
             raise ScreenplayError(f"'leave' in {place.scene_id}: no car is parked here")
         asset, car_x = place.car["asset"], place.car["x"]
+        car_states = self._car_meta(asset).get("states") or {}
+        open_state = "door_open" if "door_open" in car_states else ("open" if "open" in car_states else None)
         door, stand = self._door(asset)
         lines = self._lines_of(beat)
         first, second = (lines[:1], lines[1:]) if len(lines) > 1 else (lines, [])
@@ -927,6 +1665,8 @@ class Director:
         walk = self._open("calm", "vehicle")
         me = walk.actors[role.id]
         start_x = me.x
+        walk.props.append({"id": "car", "prop_id": asset, "state": "default", "at": [car_x, place.ground],
+                           "exact_y": True})
         # He runs for the door when anyone still has a weapon up, or the place has seen a fight.
         rushed = place.fought or any(pose == "ready" for name, pose in walk.poses.items() if name != role.id)
         if me.holding:
@@ -934,22 +1674,31 @@ class Director:
             me.holding = role.always_holds      # slung over the shoulder: the way to the door is unarmed
         walk.poses[role.id] = "stand"
         self._walk(walk, role, car_x + stand, "run" if rushed else "walk")
-        me.turn(-1).hold("idle", 2 if rushed else 4)
+        me.turn(-1)
+        door_at = me.cursor
+        if open_state:
+            walk.events.append({"offset": door_at, "op": "prop_state", "prop": "car", "state": open_state})
+            walk.sound(door_at, "door_thunk.wav", 0.45)
+            me.hold("idle", 4 if rushed else 6)
+        else:
+            me.hold("idle", 2 if rushed else 4)
         if abs(start_x - car_x) > VIEW_W // 2 - 40:
             walk.camera = ("pan", place.camera_x(start_x), place.camera_x(car_x))
         else:
             walk.camera = ("fixed", place.camera_x(car_x))
         self._close(walk, first)
 
+        # Seamless handoff: stage actor leaves the ground on the exact frame enter_seq begins from open_state.
         del place.spots[role.id]
         away = self._open("calm", "vehicle")
         lit = place.dark
         lamps, go = door + 4, door + 12
         away.least = max(go + 54, self._need(second))
-        away.props.append({"id": "car", "prop_id": asset, "state": "default", "at": [car_x, place.ground],
-                           "exact_y": True})
+        away.props.append({"id": "car", "prop_id": asset, "state": open_state or "default",
+                           "at": [car_x, place.ground], "exact_y": True})
         away.events += [
             {"offset": 0, "op": "prop_state", "prop": "car", "state": "enter_seq"},
+            {"offset": door, "op": "prop_state", "prop": "car", "state": "occupied"},
             {"offset": lamps, "op": "prop_state", "prop": "car", "state": "headlights_on" if lit else "occupied"},
             {"offset": go, "op": "prop_state", "prop": "car", "state": "driving_lights" if lit else "driving"},
             {"offset": go, "op": "prop_move", "prop": "car", "to": [car_x - 420, place.ground], "frames": 52,
@@ -977,7 +1726,8 @@ class Director:
             x = place.landmarks[target]
         elif target in self.cast and target in place.spots:
             other = place.spots[target]["x"]
-            return place.clamp(other - (1 if other > here else -1) * max(short, 40))
+            goal = place.clamp(other - (1 if other > here else -1) * max(short, 40))
+            return place.avoid_occluders(goal, y=place.ground, avoid_xs=[other], min_gap=PERSONAL - 4)
         elif target in {"car_door", "car", "cover", "car_tail"} and place.car:
             _, stand = self._door(place.car["asset"])
             x = place.car["x"] + (stand if target in {"car_door", "car"} else COVER_BEHIND_CAR)
@@ -992,9 +1742,11 @@ class Director:
         """Two people are never stood on one spot. Someone sent to where another already stands
         (the same landmark, the same share of the street) stops a pace short of him, on the side
         he comes from (for someone walking into the place, the side of the frame he enters by);
-        the dead are not in anyone's way."""
+        the dead are not in anyone's way. Also avoids foreground occluders (>30% overlap)."""
         place = self.place
         mine = place.spots.get(role.id)
+        living_xs = [spot["x"] for other_id, spot in place.spots.items()
+                     if other_id != role.id and spot.get("pose") != "down"]
         for other_id, spot in place.spots.items():
             if other_id == role.id or spot.get("pose") == "down" or abs(spot["x"] - x) >= PERSONAL - 4:
                 continue
@@ -1004,8 +1756,9 @@ class Director:
                 side = 1 if coming > 0 else -1
             else:
                 side = 1 if spot["x"] < place.width / 2 else -1       # where there is more room
-            return place.clamp(spot["x"] + side * PERSONAL)
-        return x
+            x = place.clamp(spot["x"] + side * PERSONAL)
+            break
+        return place.avoid_occluders(x, y=place.ground, avoid_xs=living_xs, min_gap=PERSONAL - 4)
 
     def _walk(self, shot: Shot, role: Role, goal: float, pace: str = "walk", y: int | None = None) -> None:
         """Walk someone to `goal`, on his own lane or ending on the lane `y`, without walking
@@ -1063,6 +1816,8 @@ class Director:
                 activity, role.weapon_of("gun") or role.weapon_of("blade"))
             if not weapon:
                 raise ScreenplayError(f"{role.id!r} has no such weapon to draw")
+            if activity != "draw_gun":
+                self._pocket_utilities(shot, role)
             if me.holding != weapon:
                 me.holding = weapon
                 me.play("draw_weapon", 8)
@@ -1073,7 +1828,10 @@ class Director:
             me.hold("idle", 10)
             me.holding, pose = role.always_holds, "stand"
         elif activity in {"aim", "guard", "ready"}:
+            # Pose only. A held guard here would eat the frames a shot or a blow is timed against.
             pose = "ready"
+        elif activity in {"stalk", "prowl", "creep", "step_back", "retreat"}:
+            pose = self._menace(shot, role, activity, least)
         elif activity in {"cover", "duck"}:
             pose = "cover"
         elif activity in {"stand", "rise", "lower"}:
@@ -1088,7 +1846,48 @@ class Director:
             raise ScreenplayError(f"unknown activity {activity!r}")
         shot.poses[role.id] = pose
 
+    def _nearest_actor(self, shot: Shot, role_id: str) -> Timeline | None:
+        """The closest living person, the one a stalk or a flinch is aimed at."""
+        me = shot.actors[role_id]
+        others = [other for name, other in shot.actors.items()
+                  if name != role_id and shot.poses.get(name) != "down" and not other.gore]
+        if not others:
+            return None
+        return min(others, key=lambda other: abs(other.x - me.x))
+
+    def _menace(self, shot: Shot, role: Role, activity: str, least: int = 0) -> str:
+        """A slow step toward someone (`stalk` / `prowl` / `creep`) or a step away
+        (`step_back` / `retreat`). A stalk settles into a guard; a retreat keeps facing them."""
+        me = shot.actors[role.id]
+        pose = shot.poses[role.id]
+        back = activity in {"step_back", "retreat"}
+        step = {"creep": 18, "prowl": 22, "stalk": 26, "step_back": 20, "retreat": 20}.get(activity, 22)
+        other = self._nearest_actor(shot, role.id)
+        if other is None:
+            me.hold("idle", max(least, 12))
+            return pose
+        toward = 1 if other.x >= me.x else -1
+        if back:
+            toward = -toward
+        else:
+            step = int(max(0, min(step, abs(other.x - me.x) - PERSONAL)))
+        goal = self.place.clamp(me.x + toward * step)
+        if abs(goal - me.x) >= 8:
+            # A drawn blade or a set of claws often has no walk cycle. Slide in the guard
+            # those sheets do have, so the weapon stays in the hand.
+            if me.holding and not role.shown_armed("walk", me.holding):
+                guard = role.stance(me.holding)
+                me._add(role.act(guard, me.holding), 14, to_x=goal, ghost=2)
+            else:
+                me.go(goal, "walk")
+        me.turn(1 if other.x >= me.x else -1)
+        if not back and me.holding:
+            pose = "ready"
+        me.hold(role.stance(me.holding) if pose == "ready" else "idle", max(8, least))
+        return pose
+
     def _meanwhile(self, shot: Shot, beat: dict) -> None:
+        """What everyone else does during this beat: a look, a guard, a slow stalk, a step back."""
         for name, activity in (beat.get("meanwhile") or {}).items():
             if name not in shot.actors:
                 raise ScreenplayError(f"meanwhile: {name!r} is not in this place")
@@ -1183,6 +1982,10 @@ class Director:
             self._do(shot, role, str(beat["then"]))
         elif beat.get("face"):
             me.turn(1 if beat["face"] == "right" else -1)
+        # A spoken line over a walk is a shout on the move: the mouth works once he has covered
+        # the ground, and the line itself is heard across the whole shot.
+        if beat.get("line") and not me.holding and role.has("talk") and role.shown_armed("talk", me.holding):
+            me.hold("talk", 14)
         self._meanwhile(shot, beat)
         others = [x for name, x in ((n, t.x) for n, t in shot.actors.items()) if name != role.id]
         if abs(goal - start) > 110:
@@ -1217,17 +2020,39 @@ class Director:
                 raise ScreenplayError(f"'{activity}': no thing {slot!r} in {place.scene_id}; put it there with 'place'")
             thing = place.things[slot]
             thing_meta = _read(LIBRARY / "props" / thing["asset"] / "prop.json")
+            if thing_meta.get("holdable"):
+                validate_holdable_prop_size(thing["asset"])
         if carry and (activity not in {"pickup", "take"} or not thing_meta.get("holdable") or thing.get("holder")):
             raise ScreenplayError(f"'{activity}': carry requires picking up a placed, holdable prop")
-        if carry and self.play.get("asset_profile") and me.holding:
+        if carry and me.holding and not role.always_holds:
             me.hold("idle", 10)
             me.holding = None
             shot.poses[role.id] = "stand"
-        where = beat.get("at", slot)
+        held_by_me = thing is not None and thing.get("holder") == role.id
+        if beat.get("throw_at"):
+            target = self._role(beat, "throw_at")
+            self._spot(target)
+            if slot is None or thing is None:
+                raise ScreenplayError(f"'{activity}': throw_at needs a thing already placed")
+            self._throw_held(shot, role, target, slot, beat.get("state"))
+            self._meanwhile(shot, beat)
+            self._frame(shot, *self._everyone(shot))
+            self._close(shot, lines)
+            return
+        if beat.get("stow") or beat.get("pocket"):
+            self._stow_requested(shot, role, beat)
+        # A prop already in this person's hand is not a spot on the road. Do not walk onto
+        # thing["x"] (it is None) and do not lay the prop at their feet.
+        where = beat.get("at")
+        if where is None and slot is not None and not held_by_me:
+            where = slot
         if where is not None:
             goal = self._target_x(role, where, int(beat.get("short", 0)))
+            thing_y = place.ground
+            if thing is not None and thing.get("y") is not None:
+                thing_y = int(thing["y"])
             # Something at the foot of the wall is reached from the far lane, right in front of it.
-            deep = beat.get("lane") == "far" or (thing is not None and thing.get("y", place.ground) < place.far) \
+            deep = beat.get("lane") == "far" or (thing is not None and not held_by_me and thing_y < place.far) \
                 or (beat.get("lane") is None and where in place.landmarks and place.back < place.far)
             lane = place.far if deep else place.ground
             if abs(goal - me.x) >= 2 or lane != me.y:
@@ -1235,7 +2060,7 @@ class Director:
                     shot.poses[role.id] = "stand"
                 me.hold("idle", 6)
                 self._walk(shot, role, goal, beat.get("pace", "walk"), y=lane)
-            if thing is not None and abs(thing["x"] - me.x) >= 2:
+            if thing is not None and not held_by_me and thing.get("x") is not None and abs(thing["x"] - me.x) >= 2:
                 me.turn(1 if thing["x"] > me.x else -1)
         if beat.get("put_down"):
             carried_slot = str(beat["put_down"])
@@ -1252,13 +2077,43 @@ class Director:
             carried.update(x=at[0], y=at[1], holder=None)
         if thing is not None:
             # The thing is in this shot as it was; it changes when his hands are on it.
-            shot.props.append({"id": slot, "prop_id": thing["asset"], "state": thing.get("state", "default"),
-                               "at": [thing["x"], thing.get("y", place.ground)], "exact_y": True})
+            # Held props stay in the hand (x is None). They are never given a ground point.
+            if thing.get("holder"):
+                if held_by_me:
+                    thing["pocket"] = False
+                self._ensure_held_prop(shot, slot, thing)
+            elif thing.get("x") is not None:
+                shot.props.append({"id": slot, "prop_id": thing["asset"], "state": thing.get("state", "default"),
+                                   "at": [thing["x"], thing.get("y", place.ground)], "exact_y": True})
+        auto_handoff_slots: list[str] = []
+        if thing is not None and not beat.get("put_down") and (
+            activity in {"use", "work", "refuel", "fix", "place"} or beat.get("state") or beat.get("leaves")
+        ):
+            for held_slot, held_thing in place.things.items():
+                if held_slot != slot and held_thing.get("holder") == role.id:
+                    auto_handoff_slots.append(held_slot)
+                    if not any(prop["id"] == held_slot for prop in shot.props):
+                        shot.props.append({"id": held_slot, "prop_id": held_thing["asset"],
+                                           "state": held_thing.get("state", "default"), "holder": role.id})
         steps = [(activity, beat.get("state"))] + ([(str(beat["then"]), beat.get("leaves"))] if beat.get("then") else [])
         for index, (doing, state) in enumerate(steps):
             begins = me.cursor
-            self._do(shot, role, doing, max(0, self._need(lines) - begins) if index == len(steps) - 1 else 0)
-            take = carry and index == 0
+            take = bool(carry) and index == 0
+            if take and thing is not None:
+                carry_acts = list((role.doc.get("carry_actions") or {}).get(thing["asset"]) or [])
+                has_variant = (LIBRARY / "characters" / role.char_id / "variants" / f"{thing['asset']}.png").is_file()
+                if role.has("pickup_low"):
+                    me.play("pickup_low", 24)
+                hold_act = "use"
+                if carry_acts:
+                    hold_act = "use" if "use" in carry_acts else ("idle" if "idle" in carry_acts else carry_acts[0])
+                elif role.has("use"):
+                    hold_act = "use"
+                else:
+                    hold_act = "idle"
+                me.hold(hold_act, max(24, self._need(lines) - me.cursor if index == len(steps) - 1 else 24))
+            else:
+                self._do(shot, role, doing, max(0, self._need(lines) - begins) if index == len(steps) - 1 else 0)
             if thing is None or not (state or take):
                 continue
             if state and str(state) not in thing_meta.get("states", {}):
@@ -1266,11 +2121,55 @@ class Director:
             # At the lowest point of a stoop; half-way through anything else.
             share = 0.3 if doing in {"pickup", "take", "search"} else 0.5
             moment = begins + max(1, round((me.cursor - begins) * share))
+            if state and auto_handoff_slots:
+                # A crate has to be set down before both hands work a machine. A phone, a lamp,
+                # a compass or a talisman goes into a pocket instead of onto the asphalt, unless
+                # the beat asked to put it down.
+                dropping = []
+                for held_slot in auto_handoff_slots:
+                    held_thing = place.things[held_slot]
+                    if _is_utility_prop(held_thing) and str(beat.get("put_down") or "") != held_slot:
+                        held_thing["pocket"] = True
+                        self._ensure_held_prop(shot, held_slot, held_thing)
+                    else:
+                        dropping.append(held_slot)
+                auto_handoff_slots = dropping
+                if auto_handoff_slots:
+                    # Auto-insert prop placement/transfer into the mechanism before changing its state
+                    # so carried props never vanish without an explicit ownership event.
+                    drop_pt = [place.clamp(me.x + me.facing * 14), me.y]
+                    if thing.get("x") is None:
+                        mech_pt = list(drop_pt)
+                    else:
+                        mech_y = thing.get("y") if thing.get("y") is not None else place.ground
+                        mech_pt = [int(thing["x"]), int(mech_y)]
+                    place_at = max(begins, moment - 4)
+                    for held_slot in auto_handoff_slots:
+                        held_thing = place.things[held_slot]
+                        shot.events.append({"offset": place_at, "op": "prop_place", "prop": held_slot, "at": drop_pt})
+                        if drop_pt != mech_pt and moment - place_at >= 2:
+                            shot.events.append({
+                                "offset": place_at + 1, "op": "prop_move", "prop": held_slot,
+                                "to": mech_pt, "frames": max(1, moment - place_at - 1), "ease": "out",
+                            })
+                            held_thing.update(x=mech_pt[0], y=mech_pt[1], holder=None, pocket=False)
+                        else:
+                            held_thing.update(x=drop_pt[0], y=drop_pt[1], holder=None, pocket=False)
+                    auto_handoff_slots = []
             if state:
                 shot.events.append({"offset": moment, "op": "prop_state", "prop": slot, "state": str(state)})
                 thing["state"] = str(state)
+                # Holder stays. The prop entry above still names the state the shot opened on;
+                # prop_state is what changes it in the hand.
+                if thing.get("asset") == "talisman_paper" and str(state) == "burning":
+                    shot.sound(moment, _sfx_exists_or_fallback("talisman_ignite.wav", "fire_crackle.wav"), 0.7)
             if take:
-                shot.events.append({"offset": moment, "op": "prop_take", "prop": slot, "actor": role.id})
+                ev: dict = {"offset": moment, "op": "prop_take", "prop": slot, "actor": role.id, "carry": True}
+                if (role.doc.get("carry_actions") or {}).get(thing["asset"]) or (
+                    LIBRARY / "characters" / role.char_id / "variants" / f"{thing['asset']}.png"
+                ).is_file():
+                    ev["carry_variant"] = thing["asset"]
+                shot.events.append(ev)
                 thing["holder"] = role.id
             shot.sound(moment, str(beat.get("sound", "door_thunk.wav")), 0.5)
         self._meanwhile(shot, beat)
@@ -1393,9 +2292,21 @@ class Director:
         if not (LIBRARY / "props" / asset).is_dir():
             raise ScreenplayError(f"no prop {asset!r} in the library")
         meta = _read(LIBRARY / "props" / asset / "prop.json")
+        if meta.get("holdable"):
+            validate_holdable_prop_size(asset)
         state = str(beat.get("state", "default"))
         if state not in meta.get("states", {"default": {}}):
             raise ScreenplayError(f"prop {asset!r} has no state {state!r}; it has {sorted(meta.get('states', {}))}")
+        holder_name = beat.get("holder") or beat.get("in_hand")
+        if holder_name:
+            if not meta.get("holdable"):
+                raise ScreenplayError(f"place {slot!r}: {asset!r} is not holdable, so it cannot start in a hand")
+            if str(holder_name) not in self.cast:
+                raise ScreenplayError(f"place {slot!r}: holder {holder_name!r} is not in the cast")
+            self.place.things[slot] = {
+                "asset": asset, "state": state, "holder": str(holder_name), "x": None, "y": None,
+            }
+            return
         near = beat.get("near")
         back = meta.get("stands") == "back"
         if near in self.cast and near in self.place.spots:
@@ -1457,6 +2368,146 @@ class Director:
         self._close(shot, lines)
         thing.update(x=end[0], y=end[1], state=state)
 
+    def _ensure_held_prop(self, shot: Shot, slot: str, thing: dict) -> None:
+        """One entry for a prop that is in someone's hand. Later shots keep it via _dress."""
+        entry = {
+            "id": slot,
+            "prop_id": thing["asset"],
+            "state": thing.get("state", "default"),
+            "holder": thing.get("holder"),
+        }
+        if thing.get("pocket"):
+            entry["pocket"] = True
+        for prop in shot.props:
+            if prop.get("id") != slot:
+                continue
+            prop.pop("at", None)
+            prop.pop("exact_y", None)
+            prop.update(entry)
+            if not thing.get("pocket"):
+                prop.pop("pocket", None)
+            return
+        shot.props.append(entry)
+
+    def _pocket_utilities(self, shot: Shot, role: Role) -> None:
+        """A drawn blade leaves phones, lamps, compasses and paper talismans in a pocket.
+        They stay held, so the picture checker does not see them vanish, and they are not
+        dropped on the street unless the beat says put_down."""
+        for slot, thing in self.place.things.items():
+            if thing.get("holder") != role.id or thing.get("consumed") or thing.get("pocket"):
+                continue
+            if not _is_utility_prop(thing):
+                continue
+            thing["pocket"] = True
+            self._ensure_held_prop(shot, slot, thing)
+
+    def _stow_requested(self, shot: Shot, role: Role, beat: dict) -> None:
+        token = beat.get("pocket", beat.get("stow"))
+        if token is True or str(token).lower() in {"true", "1", "all"}:
+            slots = [name for name, thing in self.place.things.items()
+                     if thing.get("holder") == role.id and _is_utility_prop(thing)]
+        else:
+            slots = [str(token)]
+        for slot in slots:
+            thing = self.place.things.get(slot)
+            if thing is None or thing.get("holder") != role.id:
+                if token is not True:
+                    raise ScreenplayError(f"{role.id!r} cannot pocket {slot!r}")
+                continue
+            thing["pocket"] = True
+            self._ensure_held_prop(shot, slot, thing)
+
+    def throw_prop(self, beat: dict) -> None:
+        """Throw the thing in hand. A talisman leaves the hand burning, flies level with the
+        chest, and bursts on the target's torso."""
+        role, place = self._role(beat), self.place
+        self._spot(role)
+        target = self._role(beat, "throw_at" if beat.get("throw_at") else "at")
+        self._spot(target)
+        slot = beat.get("thing")
+        if slot is None or str(slot) not in place.things:
+            raise ScreenplayError("'throw_prop' needs a thing that was placed")
+        lines = self._lines_of(beat)
+        shot = self._open("calm", beat.get("mood", "fight"))
+        self._throw_held(shot, role, target, str(slot), beat.get("state") or (
+            "burning" if place.things[str(slot)].get("asset") == "talisman_paper" else None
+        ))
+        self._meanwhile(shot, beat)
+        self._frame(shot, *self._everyone(shot))
+        self._close(shot, lines)
+
+    def _throw_held(self, shot: Shot, role: Role, target: Role, slot: str, state) -> None:
+        place = self.place
+        thing = place.things[slot]
+        meta = _read(LIBRARY / "props" / thing["asset"] / "prop.json")
+        if not meta.get("holdable"):
+            raise ScreenplayError(f"'{thing['asset']}' cannot be thrown from the hand")
+        me, victim = shot.actors[role.id], shot.actors[target.id]
+        if thing.get("holder") not in (None, role.id):
+            raise ScreenplayError(f"{role.id!r} cannot throw {slot!r}; {thing.get('holder')!r} is holding it")
+        if thing.get("holder") != role.id:
+            if thing.get("x") is None:
+                raise ScreenplayError(f"{role.id!r} is not holding {slot!r}")
+            shot.props.append({
+                "id": slot, "prop_id": thing["asset"], "state": thing.get("state", "default"),
+                "at": [thing["x"], thing.get("y") if thing.get("y") is not None else place.ground],
+                "exact_y": True,
+            })
+            shot.events.append({"offset": me.cursor, "op": "prop_take", "prop": slot, "actor": role.id})
+            thing.update(holder=role.id, x=None, y=None, pocket=False)
+        thing["pocket"] = False
+        thing["holder"] = role.id
+        old_state = str(thing.get("state") or "default")
+        if not state and thing.get("asset") == "talisman_paper" and old_state != "burning":
+            state = "burning"
+        self._ensure_held_prop(shot, slot, thing)
+        me.turn(1 if victim.x >= me.x else -1)
+        if state and str(state) != old_state:
+            if str(state) not in meta.get("states", {}):
+                raise ScreenplayError(f"throw {slot!r}: prop {thing['asset']!r} has no state {state!r}")
+            moment = me.cursor + 1
+            shot.events.append({"offset": moment, "op": "prop_state", "prop": slot, "state": str(state)})
+            thing["state"] = str(state)
+            if thing.get("asset") == "talisman_paper" and str(state) == "burning":
+                shot.sound(moment, _sfx_exists_or_fallback("talisman_ignite.wav", "fire_crackle.wav"), 0.75)
+        begins = me.cursor
+        # A paper talisman (or a phone, a lamp) is posed on the measured grip, not on a sword
+        # slash. Slash has no chest grip, so the prop vanished for the windup and the strict
+        # held-prop check called it unposed.
+        thrown_grip = grip_class_of(str(thing.get("asset") or ""))
+        if thrown_grip and role.has("use") and _grip_covers(role.doc, thrown_grip, "use"):
+            me._add("use", 16)
+        elif role.has("slash"):
+            me.play("slash", 12)
+        elif role.has("use"):
+            me.hold("use", 16)
+        else:
+            me.hold("idle", 12)
+        release = begins + max(2, round((me.cursor - begins) * 0.45))
+        origin = [int(round(me.x + me.facing * 14)), int(me.y - 38)]
+        dest = [int(round(victim.x)), int(round(victim.y - 38))]
+        flight = 8
+        shot.events.append({
+            "offset": release, "op": "prop_place", "prop": slot, "at": origin, "airborne": True,
+        })
+        shot.events.append({
+            "offset": release, "op": "prop_move", "prop": slot, "to": dest,
+            "frames": flight, "ease": "linear", "consume": True,
+        })
+        impact = release + flight
+        if thing.get("asset") == "talisman_paper":
+            burst_id = f"{slot}_burst"
+            shot.props.append({
+                "id": burst_id, "prop_id": "talisman_burst", "state": "default",
+                "at": [int(round(victim.x)), int(round(victim.y - 10))],
+                "exact_y": True, "airborne": True, "ephemeral": True, "show_at": impact,
+            })
+            shot.sound(impact, _sfx_exists_or_fallback("talisman_sear_hit.wav", "hit_impact.wav"), 0.9)
+        else:
+            shot.sound(impact, hit_sfx(None, target.material), 0.8)
+        shot.sound(release, "whoosh.wav", 0.45)
+        thing.update(x=dest[0], y=dest[1], holder=None, pocket=False, consumed=True, airborne=True)
+
     # ---- fights
 
     def _arm(self, shot: Shot, role: Role, kind: str) -> Timeline:
@@ -1465,6 +2516,8 @@ class Director:
         weapon = role.weapon_of(kind)
         if not weapon:
             raise ScreenplayError(f"{role.id!r} has no {kind} in the cast")
+        if kind == "blade":
+            self._pocket_utilities(shot, role)
         if me.holding != weapon:
             me.holding = weapon
             me.play("draw_weapon", 6)
@@ -1512,6 +2565,31 @@ class Director:
         victim.gore_at = victim.cursor
         victim._add(pose, 30, gore={**victim.gore, "elapsed": 0})
 
+    def _utility_blocks(self, role: Role, action: str) -> bool:
+        """True when a chest or forward prop is in this hand and this action has no measured grip.
+
+        A lamp stays in the fist on idle and use. dodge_back was never drawn closed on it, so
+        playing that pose pocketed the prop. A blade whose own sheet includes the action does not
+        block: the sword and the claws are part of that pose.
+        """
+        place = self.place
+        if place is None:
+            return False
+        for thing in place.things.values():
+            if not isinstance(thing, dict):
+                continue
+            if thing.get("holder") != role.id or thing.get("pocket") or thing.get("consumed"):
+                continue
+            asset = str(thing.get("asset") or "")
+            if not asset or weapon_is_natural(asset):
+                continue
+            if _dedicated_variant_covers(role.doc, asset, action):
+                continue
+            grip = grip_class_of(asset)
+            if grip and not _grip_covers(role.doc, grip, action):
+                return True
+        return False
+
     def _struck(self, shot: Shot, target: Role, at: int, outcome: str, push: int, gun: bool,
                 where: str | None = None, arms: dict | None = None) -> None:
         """The other person's side of a landed frame: missed, dodging, parrying, hit (wounded: he
@@ -1532,18 +2610,32 @@ class Director:
             shot.sound(at, "ricochet.wav", 0.6)
             return
         if outcome == "dodge":
-            start = max(victim.cursor, at - 5)
+            # He is already leaving before the blow arrives: a backward hop, not a slide in place.
+            start = max(victim.cursor, at - 6)
             victim.until(start, rest, **extra)
-            shot.effect(start, "dust_puff", 8, rect=feet, facing=-push)
-            if target.has("dodge_back"):
-                victim.play("dodge_back", 14)
+            stood = round(victim.x)
+            takeoff = [stood - 8, place.ground - 8, 16, 8]
+            shot.effect(start, "dust_puff", 8, rect=takeoff, facing=-push)
+            measured = abs(target.end_shift("dodge_back")) * 3 if target.has("dodge_back") else 0
+            dodge_dist = max(42, measured)
+            blocked = self._utility_blocks(target, "dodge_back")
+            # dodge_back stays in the hand once the grip sheet includes it. Until then a lamp or
+            # a phone has no measured fist on that pose, so he hops on the grip pose instead.
+            if target.has("dodge_back") and not blocked:
+                action = "dodge_back"
             else:
-                # No dodge drawn for him: he springs back out of the blow's way as he stands.
-                victim._add(target.act(rest, victim.holding), 6, to_x=place.clamp(victim.x + push * 18), ghost=2)
+                action = "idle" if blocked else target.act(rest, victim.holding)
+            # The sheet's own dodge plays all the way through. A sprung fallback is a short hop.
+            frames = target.length("dodge_back") if action == "dodge_back" else 12
+            victim._add(action, frames, to_x=place.clamp(victim.x + push * dodge_dist), hop=10, ghost=3)
+            landing = [round(victim.x) - 8, place.ground - 8, 16, 8]
+            shot.effect(start + frames, "dust_puff", 8, rect=landing, facing=push)
+            shot.effect(start, "screen_shake", 5, amp=3, facing=push)
+            shot.sound(start, "whoosh.wav", 0.7)
             if gun:
                 shot.effect(at, "wall_ricochet", 6, facing=push,
-                            rect=[round(victim.x) + push * 18 - 8, place.ground - 44, 16, 16])
-            shot.sound(at, "ricochet.wav" if gun else "whoosh.wav", 0.55)
+                            rect=[stood + push * 16 - 8, place.ground - 44, 16, 16])
+                shot.sound(at, "ricochet.wav", 0.55)
             return
         if outcome == "parry":
             lands = target.landing("parry", 0.35) if target.has("parry") else 0
@@ -1557,7 +2649,8 @@ class Director:
                         facing=push, outcome="parry", target=target.id)
             self._impact(shot, at, cross, 50, push, "clash", tone="steel")
             shot.effect(at + 1, "dust_puff", 8, rect=feet, facing=-push)
-            shot.sound(at, "blade_clash.wav", 0.95)
+            atk_mat = str((arms or {}).get("material") or "steel")
+            shot.sound(at, clash_sfx(victim.holding, material_a=atk_mat), 0.95)
             shot.sound(at, "impact_boom.wav", 0.35)
             return
         # grazed (a quick cut that opens the way for the next), hit, killed, or cut apart
@@ -1577,10 +2670,12 @@ class Director:
         shot.effect(at, "hit_flash", 7 if heavy else 5, actor=target.id)
         self._impact(shot, at, x, up, push,
                      "graze" if graze else ("shot_kill" if gun else "kill") if heavy else ("shot" if gun else "hit"), tone="blood")
-        shot.sound(at, "hit_heavy.wav" if heavy else "hit_impact.wav", 0.95)
+        if gun:
+            shot.sound(at, "hit_heavy.wav" if heavy else "hit_impact.wav", 0.95)
+        else:
+            atk_mat = str((arms or {}).get("material") or "steel")
+            shot.sound(at, hit_sfx(None, target.material, heavy=heavy, material=atk_mat), 0.95)
         shot.sound(at, "impact_boom.wav", 0.85 if heavy else 0.5)
-        if not gun:
-            shot.sound(at, "blade_flesh.wav", 0.8)
         shot.new_stains.append({"x": place.clamp(victim.x + push * 20), "w": 10})
         # How far the blow drives him: as the weapon does, and never off the end of the street.
         knock, throw = (round(abs(place.clamp(victim.x + push * int(arms.get(name, usual))) - victim.x))
@@ -1592,7 +2687,7 @@ class Director:
             victim.gore_at = victim.cursor
             victim._add(target.act("die", victim.holding), 46, gore={**victim.gore, "elapsed": 0})
             shot.poses[target.id] = "down"
-            shot.sound(at + 1, "sword_slash.wav", 0.7)
+            shot.sound(at + 1, swing_sfx(material=str((arms or {}).get("material") or "steel")), 0.7)
             shot.sound(at + 21, "body_fall.wav", 0.8)
         elif outcome == "kill":
             target.wounds.append(part)
@@ -1649,12 +2744,15 @@ class Director:
                 shot.poses[target.id] = "cover"
             else:
                 victim.go(place.clamp(victim.x - toward * 10), "walk").turn(-toward)
-        elif target.has("dodge_back"):
+        elif target.has("dodge_back") and not self._utility_blocks(target, "dodge_back"):
             # He throws himself out of the way. That is a dodge, not a wound: he is on his feet
             # again a moment later, and the picture must not read as a man down in the dirt.
             # When the shot that missed him already threw him aside, he does not dodge twice.
             if victim.last_action() != "dodge_back":
                 victim.play("dodge_back", 14)
+            victim.go(place.clamp(victim.x - toward * 12), "walk")
+            shot.poses[target.id] = "stand"
+        elif target.has("dodge_back"):
             victim.go(place.clamp(victim.x - toward * 12), "walk")
             shot.poses[target.id] = "stand"
         else:
@@ -1944,8 +3042,18 @@ class Director:
             victim.holding = own
             victim.play("draw_weapon", 6)
             shot.poses[target.id] = "ready"
+        if place.occluders and (
+            place.occlusion_ratio(me.x, me.y) > MAX_OCCLUSION_RATIO
+            or place.occlusion_ratio(victim.x, victim.y) > MAX_OCCLUSION_RATIO
+        ):
+            safe_a, safe_d = place.safe_duel_positions(me.x, victim.x, place.ground)
+            if abs(safe_a - me.x) >= 2:
+                me.go(safe_a, "walk")
+            if abs(safe_d - victim.x) >= 2:
+                victim.go(safe_d, "walk")
         me.until(max(me.cursor, 4), role.stance(me.holding))
         self._exchange(shot, role, target, outcome, beat.get("where"))
+        self._stir_bystanders(shot, role.id, target.id)
         end = max(me.cursor, victim.cursor) + 6
         me.until(end, role.stance(me.holding))
         self._frame_fight(shot, role.id, target.id)
@@ -1956,10 +3064,10 @@ class Director:
     def _gives(defender: Role, kind: str) -> float:
         """How far back from where he stands the defender already is on the frame a cut lands:
         he is moving off when he dodges, and his own block rocks him."""
-        if kind == "dodge" and defender.has("dodge_back"):
-            return -defender.end_shift("dodge_back") * 5 / defender.length("dodge_back")
         if kind == "dodge":
-            return 12.0          # with no dodge drawn he springs back as he stands (_struck): most of it is done by then
+            # He is well clear of the spot he stood on. The cut is aimed at that empty ground,
+            # so the attacker lunges through where the defender just was.
+            return 22.0
         if kind in {"parry", "riposte", "bind", "flurry"} and defender.has("parry"):
             lands = defender.landing("parry", 0.35)
             return -defender.end_shift("parry") * (lands + 1) / defender.length("parry")
@@ -2013,14 +3121,14 @@ class Director:
         between = round((a.x + d.x) / 2 + side * 8)
         shot.effect(lands - 2, "slash_arc", 7, rect=[between - 26, place.ground - 64, 52, 52], facing=side,
                     reach=reach, **({"tone": "blood"} if kind in GORE or kind == "kill" else {}))
-        shot.sound(max(swing, lands - 5), "sword_slash.wav", 0.9)
-        shot.sound(swing, "whoosh.wav", 0.5)
         arms = arms_of(a.holding)
+        shot.sound(max(swing, lands - 5), swing_sfx(a.holding), 0.9)
+        shot.sound(swing, "whoosh.wav", 0.5)
         if kind == "riposte":
-            self._struck(shot, defender, lands, "parry", side, gun=False)
+            self._struck(shot, defender, lands, "parry", side, gun=False, arms=arms)
             self._exchange(shot, defender, attacker, "parry" if depth == 0 else "dodge", depth=depth + 1, quick=True)
         elif kind == "flurry":
-            self._struck(shot, defender, lands, "parry", side, gun=False)
+            self._struck(shot, defender, lands, "parry", side, gun=False, arms=arms)
             self._exchange(shot, attacker, defender, "parry", depth=depth + 1, quick=True)
         else:
             self._struck(shot, defender, lands, kind, side, gun=False, where=where, arms=arms)
@@ -2092,8 +3200,8 @@ class Director:
             shot.effect(lands, "parry_sparks", 6, rect=[cross - 8, place.ground - 58 - lift, 16, 16], facing=side,
                         outcome="parry", target=defender.id)
             self._impact(shot, lands, cross, 50 + lift, side, "clash" if final else "tick", tone="steel")
-            shot.sound(lands - before, "sword_slash.wav", 0.55)
-            shot.sound(lands, "blade_clash.wav", 0.95 if final else 0.8)
+            shot.sound(lands - before, swing_sfx(a.holding), 0.55)
+            shot.sound(lands, clash_sfx(a.holding, d.holding), 0.95 if final else 0.8)
             if final:
                 shot.sound(lands, "impact_boom.wav", 0.35)
                 shot.effect(lands + 1, "dust_puff", 8, rect=[round(d.x) - 8, place.ground - 8, 16, 8], facing=-side)
@@ -2125,7 +3233,7 @@ class Director:
         for grind in range(3):
             shot.effect(lock + 1 + grind * 4, "parry_sparks", 4, facing=side, rect=[cross - 8, place.ground - 58, 16, 16])
         shot.effect(lock, "screen_shake", strain, amp=2)
-        shot.sound(lock + 1, "blade_clash.wav", 0.6)
+        shot.sound(lock + 1, clash_sfx(a.holding, d.holding), 0.6)
         # Thrown back off the blades.
         off = lock + strain
         self._impact(shot, off, cross + side * 3, 50, side, "clash", tone="steel")
@@ -2190,14 +3298,14 @@ class Director:
             d._add(defender.act(ward, d.holding), 1 + tail, to_x=self.place.clamp(d.x + side * give))
 
     def _clang(self, shot: Shot, lands: int, cross: float, side: int, defender: Role, power: str = "clash", up: int = 50,
-               blocked: bool = True) -> None:
+               blocked: bool = True, attack_weapon: str | None = None, defend_weapon: str | None = None) -> None:
         """Blade on blade on frame `lands`: sparks, the knock, the sound. `blocked`: it is the
         defender's block the blade met (the sparks name him), not his own cut."""
         place = self.place
         shot.effect(lands, "parry_sparks", 6, rect=[round(cross) - 8, place.ground - up - 8, 16, 16], facing=side,
                     **({"outcome": "parry", "target": defender.id} if blocked else {}))
         self._impact(shot, lands, cross, up, side, power, tone="steel")
-        shot.sound(lands, "blade_clash.wav", 0.95)
+        shot.sound(lands, clash_sfx(attack_weapon, defend_weapon), 0.95)
         shot.sound(lands, "impact_boom.wav", 0.4)
 
     def _leap(self, shot: Shot, attacker: Role, defender: Role) -> None:
@@ -2221,11 +3329,11 @@ class Director:
         cross = round(d.x) - side * (22 + give)
         shot.effect(start, "speed_lines", flight, facing=side)
         shot.effect(lands - 1, "slash_arc", 7, rect=[round((a.x + d.x) / 2) - 30, place.ground - 76, 60, 60], facing=side, reach=reach)
-        self._clang(shot, lands, cross, side, defender, "hit", up=56)
+        self._clang(shot, lands, cross, side, defender, "hit", up=56, attack_weapon=a.holding, defend_weapon=d.holding)
         shot.effect(lands, "dust_puff", 12, rect=[round(a.x) - 10, place.ground - 8, 20, 8], facing=-side)
         shot.effect(lands + 1, "dust_puff", 12, rect=[round(d.x) - 8, place.ground - 8, 16, 8], facing=side)
         shot.sound(start, "whoosh.wav", 0.8)
-        shot.sound(lands - 3, "sword_slash.wav", 0.9)
+        shot.sound(lands - 3, swing_sfx(a.holding), 0.9)
 
     def _thrust(self, shot: Shot, attacker: Role, defender: Role) -> None:
         """A straight lunge, the whole body behind the point; the other slips back from it and,
@@ -2250,7 +3358,7 @@ class Director:
         shot.effect(lands, "slash_arc", 5, rect=[round(a.x + side * reach / 2) - 26, place.ground - 62, 52, 40], facing=side, reach=reach)
         shot.effect(lands - 1, "dust_puff", 8, rect=[round(d.x) - 8, place.ground - 8, 16, 8], facing=-side)
         shot.sound(start, "whoosh.wav", 0.9)
-        shot.sound(lands, "sword_slash.wav", 0.7)
+        shot.sound(lands, swing_sfx(a.holding), 0.7)
         a.until(max(a.cursor, d.cursor), guard)
         self._string(shot, defender, attacker, 2)
 
@@ -2282,10 +3390,10 @@ class Director:
         cross = round(d.x) - side * 20
         shot.effect(start, "speed_lines", run, facing=side)
         shot.effect(lands, "slash_arc", 6, rect=[round(d.x) - side * 24 - 28, place.ground - 66, 56, 56], facing=side, reach=reach)
-        self._clang(shot, lands, cross, side, defender)
+        self._clang(shot, lands, cross, side, defender, attack_weapon=a.holding, defend_weapon=d.holding)
         shot.effect(start, "dust_puff", 10, rect=[round(a.x) - side * total - 8, place.ground - 8, 16, 8], facing=side)
         shot.sound(start, "whoosh.wav", 0.9)
-        shot.sound(lands - 1, "sword_slash.wav", 0.8)
+        shot.sound(lands - 1, swing_sfx(a.holding), 0.8)
         # Beyond him, he checks and turns; the other turns to keep him in front.
         end = max(a.cursor, d.cursor)
         a.until(end, guard).turn(-side).hold(guard, 4)
@@ -2316,7 +3424,7 @@ class Director:
         shot.effect(hit, "screen_shake", 9, amp=5, facing=side)
         shot.effect(hit + 1, "dust_puff", 10, rect=[round(d.x) - 8, place.ground - 8, 16, 8], facing=side)
         shot.sound(start, "whoosh.wav", 0.7)
-        shot.sound(hit, "hit_impact.wav", 0.8)
+        shot.sound(hit, hit_sfx(a.holding, defender.material), 0.8)
         shot.sound(hit, "impact_boom.wav", 0.6)
         a.hold(guard, 4)
         # He is on him again before the man has his feet: the cuts land on a guard thrown up anyhow.
@@ -2345,11 +3453,12 @@ class Director:
         whose = attacker if attacker.reach() >= defender.reach() else defender
         shot.effect(lands - 1, "slash_arc", 6, rect=[cross - 28, place.ground - 66, 56, 56],
                     facing=side if whose is attacker else -side, reach=longer)
-        self._clang(shot, lands, cross, side, defender, "hit", up=52, blocked=False)
+        self._clang(shot, lands, cross, side, defender, "hit", up=52, blocked=False,
+                    attack_weapon=a.holding, defend_weapon=d.holding)
         shot.effect(lands + 1, "screen_flash", 2, strength=0.3)
         for me, toward in ((a, side), (d, -side)):
             shot.effect(lands + 2, "dust_puff", 10, rect=[round(me.x) - 8, place.ground - 8, 16, 8], facing=toward)
-        shot.sound(lands - before, "sword_slash.wav", 0.8)
+        shot.sound(lands - before, swing_sfx(a.holding), 0.8)
         end = max(a.cursor, d.cursor)
         a.until(end, guard)
         d.until(end, ward)
@@ -2373,7 +3482,7 @@ class Director:
         d._add(defender.act(ward, d.holding), 9, to_x=d.x + side * 6, hop=16, ghost=2)        # over the blade
         shot.effect(lands - 1, "slash_arc", 6, rect=[round((a.x + d.x) / 2) - 26, place.ground - 40, 52, 36], facing=side, reach=reach)
         shot.effect(lands - 2, "dust_puff", 8, rect=[round(d.x) - 8, place.ground - 8, 16, 8], facing=side)
-        shot.sound(start, "sword_slash.wav", 0.8)
+        shot.sound(start, swing_sfx(a.holding), 0.8)
         shot.sound(lands - 2, "whoosh.wav", 0.6)
         shot.effect(d.cursor, "dust_puff", 8, rect=[round(d.x) - 8, place.ground - 8, 16, 8], facing=-side)
         a.until(max(a.cursor, d.cursor), guard)
@@ -2441,7 +3550,7 @@ class Director:
                     facing=side, reach=reach, tone="blood")
         shot.effect(swing + arc, "screen_flash", 2, strength=0.5)
         shot.sound(swing, "whoosh.wav", 0.9)
-        shot.sound(swing + arc, "sword_slash.wav", 1.0)
+        shot.sound(swing + arc, swing_sfx(a.holding), 1.0)
         a.hold(guard, 10)                              # his back to the other man: it is already done
         self._struck(shot, defender, swing + length + 6, result, side, gun=False, where=where, arms=arms_of(a.holding))
         if d.gore:
@@ -2449,6 +3558,69 @@ class Director:
             d.gore["fall"] = -side
             d.tracks[-1]["gore"]["fall"] = -side
         a.until(d.cursor, guard)
+
+    def _close_blades(self, shot: Shot, first: Role, second: Role) -> None:
+        """Fighters who open a duel across the street dash in with dust, instead of cutting from
+        a standing start. A pair already at a blade's length is left where the phrases put them."""
+        a, b = shot.actors[first.id], shot.actors[second.id]
+        side = 1 if b.x > a.x else -1
+        gap = (b.x - a.x) * side
+        reach = max(first.reach(), second.reach())
+        if gap < reach + 40:
+            return
+        stand = b.x - side * (reach + 18)
+        place = self.place
+        shot.effect(a.cursor, "dust_puff", 8, rect=[round(a.x) - 8, place.ground - 8, 16, 8], facing=side)
+        shot.sound(a.cursor, "whoosh.wav", 0.6)
+        a.dash(stand, first.stance(a.holding))
+        b.turn(-side)
+
+    def _stir_bystanders(self, shot: Shot, *fighters: str) -> None:
+        """People watching a fight are not statues. On a heavy clash they flinch or give a step,
+        if their sheet has a flinch or a look to play."""
+        busy = set(fighters)
+        clashes: list[tuple[int, float]] = []
+        for event in shot.events:
+            if event.get("op") != "effect" or event.get("kind") != "impact_burst":
+                continue
+            if int(event.get("size") or 0) < 15:
+                continue
+            rect = event.get("rect") or [0]
+            clashes.append((int(event["offset"]), float(rect[0]) if rect else 0.0))
+        if not clashes:
+            return
+        place = self.place
+        for name, me in shot.actors.items():
+            if name in busy or shot.poses.get(name) == "down" or me.gore:
+                continue
+            role = me.role
+            rest, extra = self._rest(role, shot.poses[name], me.holding)
+            chosen: list[tuple[int, float]] = []
+            last = -999
+            for at, impact_x in clashes:
+                if at < me.cursor + 8 or at - last < 22:
+                    continue
+                if abs(impact_x - me.x) > 170:
+                    continue
+                chosen.append((at, impact_x))
+                last = at
+                if len(chosen) >= 2:
+                    break
+            for at, impact_x in chosen:
+                me.until(at, rest, **extra)
+                nearest = min((shot.actors[fid].x for fid in busy if fid in shot.actors),
+                              key=lambda x: abs(x - me.x), default=impact_x)
+                away = -1 if nearest >= me.x else 1
+                recoil = place.clamp(me.x + away * 6)
+                if any(abs(recoil - shot.actors[fid].x) < 36 for fid in busy if fid in shot.actors):
+                    recoil = me.x
+                if role.has("react") and not self._utility_blocks(role, "react"):
+                    action, frames = "react", max(6, role.length("react"))
+                elif role.has("look_around") and not self._utility_blocks(role, "look_around"):
+                    action, frames = role.act("look_around", me.holding), 10
+                else:
+                    action, frames = role.act(rest, me.holding), 6
+                me._add(action, frames, to_x=recoil, ghost=1)
 
     def _frame_fight(self, shot: Shot, *names: str) -> None:
         """A fight is shown whole: the camera stands back far enough to hold everywhere the
@@ -2492,6 +3664,16 @@ class Director:
             for role in (first, second):
                 self._arm(shot, role, "blade")
             a, b = shot.actors[first.id], shot.actors[second.id]
+            if number == 0 and place.occluders and (
+                place.occlusion_ratio(a.x, a.y) > MAX_OCCLUSION_RATIO
+                or place.occlusion_ratio(b.x, b.y) > MAX_OCCLUSION_RATIO
+            ):
+                safe_a, safe_b = place.safe_duel_positions(a.x, b.x, place.ground)
+                if abs(safe_a - a.x) >= 2:
+                    a.go(safe_a, "walk")
+                if abs(safe_b - b.x) >= 2:
+                    b.go(safe_b, "walk")
+            self._close_blades(shot, first, second)
 
             def far() -> int:
                 """How long the shot is so far: what is staged, and the frames its blows will be held."""
@@ -2536,6 +3718,7 @@ class Director:
             for role, timeline in ((first, a), (second, b)):
                 if shot.poses[role.id] == "ready":
                     timeline.until(end, role.stance(timeline.holding))
+            self._stir_bystanders(shot, first.id, second.id)
             self._frame_fight(shot, first.id, second.id)
             lines = lines[len(share):]
             self._close(shot, share)
@@ -2544,12 +3727,64 @@ class Director:
 
     # ---- sequences that are not a place
 
+    def _world_landmarks(self, vista_scene: str, meta: dict) -> set[str]:
+        """Collect landmark and prop names from other non-vista scenes of the same world."""
+        world = str(meta.get("world") or self.play.get("theme") or "").strip().lower()
+        found: set[str] = set()
+        scenes_dir = LIBRARY / "scenes"
+        if scenes_dir.is_dir():
+            for child in scenes_dir.iterdir():
+                if child.name == vista_scene or child.name.startswith("iso_"):
+                    continue
+                smeta_path = child / "scene.json"
+                if not smeta_path.is_file():
+                    continue
+                try:
+                    smeta = _read(smeta_path)
+                except Exception:
+                    continue
+                sworld = str(smeta.get("world") or smeta.get("palette") or "").lower()
+                if world and world not in sworld and not child.name.startswith(world[:4]):
+                    continue
+                for mark in smeta.get("landmarks") or []:
+                    if not isinstance(mark, dict):
+                        continue
+                    for key in ("title", "name", "label"):
+                        val = str(mark.get(key) or "").strip()
+                        if val:
+                            found.add(val)
+                    mid = str(mark.get("id") or "").strip()
+                    if mid:
+                        found.add(mid.replace("_", " "))
+        for seq in self.play.get("sequences") or []:
+            for beat in seq.get("beats") or []:
+                for asset in (beat.get("asset"), (beat.get("unload") or {}).get("asset")):
+                    if not asset:
+                        continue
+                    pmeta_path = LIBRARY / "props" / str(asset) / "prop.json"
+                    if pmeta_path.is_file():
+                        try:
+                            title = str(_read(pmeta_path).get("title") or "").strip()
+                            if title:
+                                found.add(title)
+                        except Exception:
+                            pass
+        return found
+
     def vista(self, sequence: dict) -> None:
         """The whole city in one frame: where we are, and what time it is."""
         scene = str(sequence["map"])
-        if not (LIBRARY / "scenes" / scene).is_dir():
+        scene_path = LIBRARY / "scenes" / scene / "scene.json"
+        if not (LIBRARY / "scenes" / scene).is_dir() or not scene_path.is_file():
             raise ScreenplayError(f"no map {scene!r} in the library")
+        meta = _read(scene_path)
         lines = self._lines_of(sequence)
+        raw_texts = [line["text"] for line in lines] if lines else (
+            [sequence["text"]] if isinstance(sequence.get("text"), str) else list(sequence.get("text") or [])
+        )
+        vista_err = validate_vista_narration(meta, raw_texts, other_landmarks=self._world_landmarks(scene, meta))
+        if vista_err:
+            raise ScreenplayError(vista_err)
         self.vistas += 1
         # A map shot is a held shot: the grammar asks for three and a half seconds at least,
         # and the words over it may ask for more.
@@ -2558,6 +3793,9 @@ class Director:
         parts = [total] if total <= SHOT_MAX else [total // 2, total - total // 2]
         for index, frames in enumerate(parts):
             shot = Shot("vista", "establish")
+            shot.scene_index = self._cur_scene_index
+            shot.beat_index = 0
+            shot.beat_do = "vista"
             shot.extra["scene_id"] = scene
             shot.frames = frames
             # The camera reads the whole map and then closes on it; the map itself is
@@ -2565,7 +3803,6 @@ class Director:
             # The move is given in the map's own pixels: it starts on the middle of the
             # city and ends on the place the shot is about.
             focus = sequence.get("focus")
-            meta = _read(LIBRARY / "scenes" / scene / "scene.json")
             size = meta.get("size", [320, 320])
             centre = [int(size[0]) // 2, int(size[1]) // 2]
             if focus:
@@ -2596,12 +3833,15 @@ class Director:
             "road": ("fpv_drive", "suv_landmarks"), "pursuer": ("moto_chase", "chase_a"),
             "pursuer_again": ("moto_chase", "chase_b"), "saddle": ("moto_fpv", "chase_b"),
         }
-        for beat in sequence["beats"]:
+        for beat_idx, beat in enumerate(sequence["beats"]):
             view = str(beat.get("view", "cockpit"))
             if view not in views:
                 raise ScreenplayError(f"unknown drive view {view!r}; known: {sorted(views)}")
             lines = self._lines_of(beat)
             shot = Shot("drive", "road")
+            shot.scene_index = self._cur_scene_index
+            shot.beat_index = beat_idx
+            shot.beat_do = f"drive:{view}"
             shot.extra["shot_type"], shot.extra["drive_tag"] = views[view]
             # A drive shot with no words in it is cut short: a row of long shots of the road
             # is where a film stops being watched. The words, when there are any, still set
@@ -2636,6 +3876,9 @@ class Director:
         lines = self._lines_of(beat)
         place = self.place
         shot = Shot("tableau", str(beat.get("mood", "tense")))
+        shot.scene_index = self._cur_scene_index
+        shot.beat_index = self._cur_beat_index
+        shot.beat_do = "tableau"
         shot.place = place
         # The point of the picture: where the frame is centred, in the place's own pixels.
         focus = beat.get("focus")
@@ -2669,6 +3912,7 @@ class Director:
         "arrive": "arrive", "leave": "leave", "enter": "enter", "walk": "walk", "say": "say",
         "hold": "hold", "standoff": "hold", "closeup": "closeup", "shoot": "shoot", "strike": "strike",
         "place": "place_thing", "move_prop": "move_prop", "present": "present", "duel": "duel", "tableau": "tableau",
+        "throw_prop": "throw_prop", "cast_talisman": "throw_prop",
     }
 
     def stage(self) -> None:
@@ -2678,6 +3922,7 @@ class Director:
         known once it has been staged: one beat may open several shots. So the film is staged
         twice: the first time to count, the second time to give each shot its share.
         """
+        self._pace_lines()
         if self._budgeted():
             self._stage_pass()
             counted = list(self._scene_shots)
@@ -2687,8 +3932,10 @@ class Director:
             self._scene_shots = counted
             self._shot_floors = self._spread(natural)
             self._stage_pass()
+            self.shots = merge_static_shots(self.shots)
             return
         self._stage_pass()
+        self.shots = merge_static_shots(self.shots)
 
     def _spread(self, natural: list[int]) -> list[int]:
         """How many frames each shot is given, so that the film comes out the length it was
@@ -2719,8 +3966,11 @@ class Director:
     def _stage_pass(self) -> None:
         """One walk through the screenplay."""
         for index, sequence in enumerate(self.play["sequences"]):
+            self._cur_scene_index = index
+            self._cur_beat_index = 0
             kind = sequence.get("type", "scene")
             if kind == "vista":
+                self._cur_beat_do = "vista"
                 self._shot_frames = self._frames_of(sequence, index)
                 before = len(self.shots)
                 self.vista(sequence)
@@ -2728,6 +3978,7 @@ class Director:
                     self._scene_shots.append(0)
                 self._scene_shots[index] = len(self.shots) - before
             elif kind == "drive":
+                self._cur_beat_do = "drive"
                 self._shot_frames = self._frames_of(sequence, index)
                 before = len(self.shots)
                 self.drive(sequence)
@@ -2740,8 +3991,10 @@ class Director:
                     self.place.time = str(sequence["time"])
                 self._shot_frames = self._frames_of(sequence, index)
                 before = len(self.shots)
-                for beat in sequence["beats"]:
+                for beat_idx, beat in enumerate(sequence["beats"]):
+                    self._cur_beat_index = beat_idx
                     verb = str(beat.get("do", ""))
+                    self._cur_beat_do = str(beat.get("act") or verb)
                     handler = getattr(self, self.BEATS[verb]) if verb in self.BEATS else self.act
                     handler(beat)
                     if beat.get("offscreen"):
@@ -2888,6 +4141,292 @@ def build_spec(director: Director) -> tuple[dict, list[Shot]]:
     return spec, shots
 
 
+def _prop_signature(props: list[dict]) -> list[tuple]:
+    sig = []
+    for prop in props:
+        at = prop.get("at")
+        sig.append((
+            str(prop.get("id") or ""),
+            str(prop.get("prop_id") or ""),
+            str(prop.get("state") or "default"),
+            str(prop.get("holder") or ""),
+            bool(prop.get("pocket")),
+            tuple(at) if isinstance(at, (list, tuple)) else None,
+        ))
+    sig.sort()
+    return sig
+
+
+def _is_mergeable_static_shot(shot: Shot) -> bool:
+    """True when a shot is a static, non-pan calm standoff/dialogue shot without new key events."""
+    if shot.kind != "calm" or shot.place is None or shot.camera is None:
+        return False
+    if shot.extra.get("is_credits") or shot.extra.get("chapter_end"):
+        return False
+    if shot.extra.get("closeup_plate") or shot.extra.get("fit_pan"):
+        return False
+    if shot.camera[0] == "pan":
+        return False
+    for ev in shot.events:
+        if not (ev.get("op") == "effect" and ev.get("kind") == "blood_pool"):
+            return False
+    for timeline in shot.actors.values():
+        if not timeline.tracks:
+            return False
+        for track in timeline.tracks:
+            if track.get("from") != track.get("to"):
+                return False
+            if track.get("action") not in STATIC_SHOT_ACTIONS:
+                return False
+    return True
+
+
+def _can_merge_shots(prev: Shot, curr: Shot) -> bool:
+    if not (_is_mergeable_static_shot(prev) and _is_mergeable_static_shot(curr)):
+        return False
+    if prev.place.scene_id != curr.place.scene_id:
+        return False
+    if prev.frames + curr.frames > SHOT_MAX:
+        return False
+    cam_a = _camera(prev.camera, prev.place.ground, prev.portrait_x)["landscape"]
+    cam_b = _camera(curr.camera, curr.place.ground, curr.portrait_x)["landscape"]
+    if (
+        cam_a.get("x") != cam_b.get("x")
+        or cam_a.get("y") != cam_b.get("y")
+        or cam_a.get("zoom") != cam_b.get("zoom")
+        or "pan_from" in cam_a
+        or "pan_from" in cam_b
+    ):
+        return False
+    if set(prev.actors) != set(curr.actors):
+        return False
+    for role_id, tl_a in prev.actors.items():
+        tl_b = curr.actors[role_id]
+        if tl_a.holding != tl_b.holding:
+            return False
+        if tl_a.tracks[-1]["to"] != tl_b.tracks[0]["from"]:
+            return False
+    if _prop_signature(prev.props) != _prop_signature(curr.props):
+        return False
+    return True
+
+
+def merge_static_shots(shots: list[Shot]) -> list[Shot]:
+    """Merge adjacent static identical-camera calm shots whose combined length stays <= SHOT_MAX."""
+    merged: list[Shot] = []
+    for shot in shots:
+        if not merged or not _can_merge_shots(merged[-1], shot):
+            merged.append(shot)
+            continue
+        prev = merged[-1]
+        offset = prev.frames
+        for role_id, tl_a in prev.actors.items():
+            tl_b = shot.actors[role_id]
+            for track in tl_b.tracks:
+                tl_a.tracks.append({
+                    **track,
+                    "start_frame": int(track["start_frame"]) + offset,
+                    "end_frame": int(track["end_frame"]) + offset,
+                })
+            tl_a.cursor = offset + shot.frames
+            tl_a.x, tl_a.y, tl_a.facing = tl_b.x, tl_b.y, tl_b.facing
+        for ev in prev.events:
+            if ev.get("op") == "effect" and ev.get("kind") == "blood_pool":
+                ev["frames"] = max(int(ev.get("frames", 1)), offset + shot.frames - int(ev.get("offset", 0)))
+        for sound in shot.sfx:
+            moved = {**sound, "offset": int(sound["offset"]) + offset}
+            if moved.get("end_offset") is not None:
+                moved["end_offset"] = int(moved["end_offset"]) + offset
+            prev.sfx.append(moved)
+        # Merge captions with explicit shot_offset so each line stays aligned with its original shot slice.
+        combined_lines: list[dict] = []
+        cursor = LEAD
+        prev_end = 0
+        for line in prev.lines:
+            l_off = int(line["shot_offset"]) if "shot_offset" in line else cursor
+            frames = round(float(line.get("seconds", 1.0)) * FPS)
+            combined_lines.append({**line, "shot_offset": l_off})
+            prev_end = max(prev_end, l_off + frames + 4)
+            cursor = l_off + frames + 5
+        cursor = max(offset + LEAD, prev_end + 1)
+        for line in shot.lines:
+            l_off = max(cursor, offset + int(line["shot_offset"])) if "shot_offset" in line else cursor
+            frames = round(float(line.get("seconds", 1.0)) * FPS)
+            combined_lines.append({**line, "shot_offset": l_off})
+            cursor = l_off + frames + 5
+        prev.lines = combined_lines
+        for pair in shot.crossings:
+            if tuple(sorted(pair)) not in {tuple(sorted(p)) for p in prev.crossings}:
+                prev.crossings.append(list(pair))
+        prev.frames = offset + shot.frames
+    return merged
+
+
+def _pick_claim_event(events: list[dict], beat_do: str = "", *, allow_fallback: bool = True) -> str | None:
+    beat_do = str(beat_do or "")
+    for ev in events:
+        if ev.get("op") == "prop_state" and ev.get("state") in {"enter_seq", "exit_seq", "door_open", "open"}:
+            return str(ev["state"])
+    for ev in events:
+        if ev.get("op") in {"prop_take", "prop_place", "prop_move", "prop_give", "vehicle_mount", "vehicle_dismount"}:
+            return str(ev["op"])
+    if beat_do == "duel" and allow_fallback:
+        return "duel"
+    for ev in events:
+        if ev.get("op") == "effect":
+            kind = str(ev.get("kind") or "")
+            if kind == "explosion":
+                return "explosion"
+            if kind == "muzzle_flash":
+                return "shoot"
+            if kind == "slash_arc":
+                return "duel" if beat_do == "duel" else "strike"
+    for ev in events:
+        if ev.get("op") == "prop_state":
+            return f"prop_state:{ev.get('state')}" if ev.get("state") else "prop_state"
+    if not allow_fallback:
+        return None
+    if beat_do in {
+        "duel", "shoot", "strike", "arrive", "leave", "enter", "walk",
+        "closeup", "vista", "tableau", "pickup", "use", "kneel",
+    }:
+        return beat_do
+    if beat_do.startswith("drive:"):
+        return beat_do
+    return None
+
+
+def _build_caption_claims(compiled: dict, shot: Shot, line: dict, cap_start: int, cap_end: int) -> dict:
+    """Mechanically derive structured claims for a caption from compiled beat/shot data."""
+    scene_index = int(line.get("scene_index", shot.scene_index))
+    beat_index = int(line.get("beat_index", shot.beat_index))
+    shot_id = str(compiled.get("id") or "")
+    speaker = line.get("speaker_id")
+
+    cam = (compiled.get("camera") or {}).get("landscape") or {}
+    is_fitted = bool(cam.get("fit")) or shot.kind in {"vista", "closeup", "drive", "tableau"}
+    if not is_fitted and cam:
+        zoom = max(1, int(cam.get("zoom", 1)))
+        view_w = VIEW_W // zoom
+        if cam.get("pan_from") and cam.get("pan_to"):
+            cam_x0 = min(int(cam["pan_from"][0]), int(cam["pan_to"][0])) - 24
+            cam_x1 = max(int(cam["pan_from"][0]), int(cam["pan_to"][0])) + view_w + 24
+        else:
+            cam_x0 = int(cam.get("x", 0)) - 24
+            cam_x1 = int(cam.get("x", 0)) + view_w + 24
+    else:
+        cam_x0, cam_x1 = -10**9, 10**9
+
+    visible: list[str] = []
+    visible_actors: set[str] = set()
+    for actor in compiled.get("actors") or []:
+        aid = str(actor.get("id") or "")
+        if not aid:
+            continue
+        in_view = is_fitted
+        for track in actor.get("tracks") or []:
+            if int(track.get("end_frame", 0)) <= cap_start or int(track.get("start_frame", 0)) >= cap_end:
+                continue
+            fx, tx = float((track.get("from") or [0])[0]), float((track.get("to") or [0])[0])
+            if max(fx, tx) >= cam_x0 and min(fx, tx) <= cam_x1:
+                in_view = True
+                break
+        if in_view:
+            visible.append(aid)
+            visible_actors.add(aid)
+
+    prop_state: dict[str, dict] = {}
+    for prop in compiled.get("props") or []:
+        pid = str(prop.get("id") or "")
+        if not pid:
+            continue
+        at = list(prop["at"]) if isinstance(prop.get("at"), (list, tuple)) else None
+        in_view_init = bool(at is not None and len(at) >= 1 and (is_fitted or cam_x0 <= float(at[0]) <= cam_x1))
+        prop_state[pid] = {
+            "holder": prop.get("holder"),
+            "at": at,
+            "seen_in_view": in_view_init,
+        }
+    events = list(compiled.get("events") or [])
+    state_until = int(compiled.get("end_frame", cap_end)) if len(shot.lines) <= 1 else cap_end
+    for ev in events:
+        if int(ev.get("frame", 0)) > state_until:
+            break
+        op = ev.get("op")
+        pid = str(ev.get("prop") or "")
+        if pid not in prop_state:
+            continue
+        if op == "prop_take":
+            prop_state[pid]["holder"] = ev.get("actor")
+            prop_state[pid]["at"] = None
+        elif op == "prop_give":
+            prop_state[pid]["holder"] = ev.get("to")
+            prop_state[pid]["at"] = None
+        elif op == "prop_place":
+            prop_state[pid]["holder"] = None
+            if isinstance(ev.get("at"), (list, tuple)):
+                new_at = list(ev["at"])
+                prop_state[pid]["at"] = new_at
+                if len(new_at) >= 1 and (is_fitted or cam_x0 <= float(new_at[0]) <= cam_x1):
+                    prop_state[pid]["seen_in_view"] = True
+        elif op == "prop_move":
+            if isinstance(ev.get("to"), (list, tuple)):
+                old_at = prop_state[pid].get("at")
+                new_at = list(ev["to"])
+                if old_at and len(old_at) >= 1 and len(new_at) >= 1:
+                    lo_x, hi_x = min(float(old_at[0]), float(new_at[0])), max(float(old_at[0]), float(new_at[0]))
+                    if is_fitted or (hi_x >= cam_x0 and lo_x <= cam_x1):
+                        prop_state[pid]["seen_in_view"] = True
+                prop_state[pid]["at"] = new_at
+        elif op == "vehicle_mount":
+            prop_state[pid]["holder"] = ev.get("actor")
+            prop_state[pid]["at"] = None
+        elif op == "vehicle_dismount":
+            prop_state[pid]["holder"] = None
+            if isinstance(ev.get("at"), (list, tuple)):
+                new_at = list(ev["at"])
+                prop_state[pid]["at"] = new_at
+                if len(new_at) >= 1 and (is_fitted or cam_x0 <= float(new_at[0]) <= cam_x1):
+                    prop_state[pid]["seen_in_view"] = True
+
+    held: dict[str, str] = {}
+    for pid, pinfo in prop_state.items():
+        holder = pinfo.get("holder")
+        at = pinfo.get("at")
+        if holder:
+            holder_id = str(holder)
+            if holder_id in visible_actors and pid not in visible:
+                visible.append(pid)
+            prev_held = held.get(holder_id)
+            is_auto_weapon = pid.startswith(f"{holder_id}_")
+            if prev_held is None or (prev_held.startswith(f"{holder_id}_") and not is_auto_weapon):
+                held[holder_id] = pid
+        elif pinfo.get("seen_in_view") or (
+            at is not None and len(at) >= 1 and (is_fitted or cam_x0 <= float(at[0]) <= cam_x1)
+        ):
+            if pid not in visible:
+                visible.append(pid)
+
+    window_events = [
+        ev for ev in events
+        if cap_start - LEAD <= int(ev.get("frame", 0)) <= cap_end + TAIL
+    ]
+    beat_do = str(line.get("beat_do") or shot.beat_do or "")
+    event_name = _pick_claim_event(window_events, beat_do, allow_fallback=False)
+    if event_name is None:
+        event_name = _pick_claim_event(events, beat_do, allow_fallback=True)
+
+    return {
+        "scene_index": scene_index,
+        "beat_index": beat_index,
+        "shot_id": shot_id,
+        "speaker": str(speaker) if speaker else None,
+        "visible": visible,
+        "held": held,
+        "event": event_name,
+    }
+
+
 def _camera(kind: tuple, ground: int, portrait_x: int | None = None) -> dict:
     if kind[0] == "tight":
         y = kind[2] if len(kind) > 2 else ground - 82       # a third value is the top of the view (a sight is centred on its mark)
@@ -2903,13 +4442,33 @@ def _camera(kind: tuple, ground: int, portrait_x: int | None = None) -> dict:
     return camera
 
 
+def _carry_prop_flags(compiled: dict, shot: Shot) -> None:
+    """story grammar keeps holder and at. Pocket, flight and one-shot bursts are stamped back
+    onto the compiled prop so the player can draw them."""
+    staged = {str(prop.get("id") or ""): prop for prop in shot.props}
+    for item in compiled.get("props") or []:
+        src = staged.get(str(item.get("id") or ""))
+        if not src:
+            continue
+        for key in ("pocket", "airborne", "ephemeral", "show_at"):
+            if key not in src:
+                continue
+            value = src[key]
+            if value in (None, False, ""):
+                continue
+            item[key] = value
+
+
 def finish_stage(stage_path: Path, shots: list[Shot], engine: str, play: dict | None = None) -> dict:
     """Put the staged tracks, cameras, captions, voices and the score into the compiled stage."""
     play = play or {}
     stage = _read(stage_path)
+    stage["render_constraints"] = dict(DEFAULT_RENDER_CONSTRAINTS)
     captions, voices = [], []
     voice_dir = stage_path.parent / "voice"
     for compiled, shot in zip(stage["shots"], shots):
+        compiled["scene_index"] = int(shot.scene_index)
+        compiled["beat_index"] = int(shot.beat_index)
         start = compiled["start_frame"]
         if compiled["end_frame"] - start != shot.frames:
             raise ScreenplayError(f"{compiled['id']}: compiled {compiled['end_frame'] - start} frames, staged {shot.frames}")
@@ -2918,7 +4477,17 @@ def finish_stage(stage_path: Path, shots: list[Shot], engine: str, play: dict | 
             listed[role_id]["tracks"] = [{**track, "start_frame": start + track["start_frame"],
                                          "end_frame": start + track["end_frame"]} for track in timeline.tracks]
         if shot.camera is not None:
-            compiled["camera"] = _camera(shot.camera, shot.place.ground, shot.portrait_x)
+            cam_spec = shot.camera
+            # Disallow zoom > 1 on normal calm landscape shots unless a closeup plate/hi-res asset is supplied.
+            if (
+                cam_spec[0] == "tight"
+                and shot.kind == "calm"
+                and not shot.extra.get("closeup_plate")
+                and not shot.extra.get("hi_closeup")
+            ):
+                center_x = cam_spec[1] + VIEW_W // 4
+                cam_spec = ("fixed", shot.place.camera_x(center_x))
+            compiled["camera"] = _camera(cam_spec, shot.place.ground, shot.portrait_x)
         # Two people who change sides in the picture have passed each other: one walked round the
         # other, or they closed and crossed. The picture checker reads a change of sides as a
         # mistake, so the shot has to say that the change is the story. The tracks here are the
@@ -2929,19 +4498,34 @@ def finish_stage(stage_path: Path, shots: list[Shot], engine: str, play: dict | 
                 crossings.append(pair)
         if crossings:
             compiled["crossings"] = crossings
+        _carry_prop_flags(compiled, shot)
         cursor = start + LEAD
         for line in shot.lines:
             frames = round(line["seconds"] * FPS)
-            captions.append({"start_frame": cursor, "end_frame": min(stage["total_frames"] - 1, cursor + frames + 4),
+            if "shot_offset" in line:
+                cap_start = max(cursor, start + int(line["shot_offset"]))
+            else:
+                cap_start = cursor
+            if captions and cap_start < captions[-1]["end_frame"]:
+                cap_start = captions[-1]["end_frame"]
+            cap_end = min(stage["total_frames"] - 1, cap_start + frames + 4)
+            if cap_end <= cap_start:
+                cap_end = min(stage["total_frames"], cap_start + 1)
+            claims = _build_caption_claims(compiled, shot, line, cap_start, cap_end)
+            captions.append({"start_frame": cap_start, "end_frame": cap_end,
                              "text": line["text"], "kind": line["kind"],
-                             **({"speaker": line["speaker"]} if line.get("speaker") else {})})
+                             **({"speaker": line["speaker"]} if line.get("speaker") else {}),
+                             "claims": claims})
             if line.get("file"):
                 voice_dir.mkdir(exist_ok=True)
                 name = f"line_{len(voices):03d}.wav"
                 shutil.copyfile(line["file"], voice_dir / name)
-                voices.append({"file": f"voice/{name}", "start_ms": round(cursor * 1000 / FPS), "volume": 1.0,
+                voices.append({"file": f"voice/{name}", "start_ms": round(cap_start * 1000 / FPS), "volume": 1.0,
                                "role": "speech"})
-            cursor += frames + 5
+            cursor = cap_end + 1
+    for compiled in stage["shots"]:
+        compiled.setdefault("scene_index", -1)
+        compiled.setdefault("beat_index", -1)
     stage["captions"] = captions
     stage["audio_tracks"] = stage["audio_tracks"] + voices
     stage["voice_engine"] = engine
@@ -2969,6 +4553,7 @@ def finish_stage(stage_path: Path, shots: list[Shot], engine: str, play: dict | 
             stage["audio_tracks"].append({"file": scored["file"], "start_ms": 0, "volume": 1.0, "role": "music"})
             (stage_path.parent / "music.json").write_text(
                 json.dumps(scored["cues"], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    stage["staging_warnings"] = _verify_held_prop_poses(stage, shots)
     validate_stage_v2(stage, stage_path.parent)
     stage_path.write_text(json.dumps(stage, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return stage
@@ -3002,6 +4587,261 @@ def needs(play: dict, role_id: str) -> set[str]:
                 found |= {"crouch_cover", "run"}        # under fire he runs for cover and stays low
             if verb in {"strike", "duel"} and role_id in (beat.get("who"), beat.get("at"), beat.get("with")):
                 found.add("dodge_back")
+    return found
+
+
+def _sheet_action_names(play: dict, role_id: str) -> set[str] | None:
+    entry = (play.get("cast") or {}).get(role_id) or {}
+    char_id = str(entry.get("char") or "")
+    path = LIBRARY / "characters" / char_id / "character.json"
+    if not char_id or not path.is_file():
+        return None
+    return set((_read(path).get("actions") or {}))
+
+
+def _pose_name(sheet: set[str] | None, action: str, fallback: str = "idle") -> str:
+    if sheet is None or action in sheet:
+        return action
+    if fallback in sheet:
+        return fallback
+    return "idle"
+
+
+def _activity_actions(activity: str, sheet: set[str] | None) -> set[str]:
+    activity = str(activity or "")
+    if activity in {"look", "watch", "listen"}:
+        return {_pose_name(sheet, "look_around")}
+    if activity == "search":
+        return {_pose_name(sheet, "look_around"), _pose_name(sheet, "pickup_low")}
+    if activity in {"pickup", "take"}:
+        return {_pose_name(sheet, "pickup_low"), _pose_name(sheet, "use")}
+    if activity in {"use", "work", "refuel", "fix"}:
+        return {_pose_name(sheet, "use")}
+    if activity == "kneel":
+        return {_pose_name(sheet, "kneel_down"), _pose_name(sheet, "crouch_cover")}
+    if activity in {"cover", "duck"}:
+        return {_pose_name(sheet, "crouch_cover")}
+    if activity in {"talk", "say"}:
+        return {_pose_name(sheet, "talk", "look_around")}
+    return set()
+
+
+def _grip_place(held: dict[str, dict], beat: dict) -> None:
+    holder = beat.get("holder") or beat.get("in_hand")
+    asset = str(beat.get("asset") or "")
+    slot = str(beat.get("thing") or "")
+    if not holder or not asset or not slot:
+        return
+    held[slot] = {
+        "asset": asset,
+        "holder": str(holder),
+        "pocket": False,
+        "grip": grip_class_of(asset),
+    }
+
+
+def _grip_pocket_utilities(held: dict[str, dict], role_id: str, *, keep: str = "") -> None:
+    for slot, thing in held.items():
+        if slot == keep or thing.get("holder") != role_id or thing.get("pocket"):
+            continue
+        if thing.get("asset") in UTILITY_PROPS:
+            thing["pocket"] = True
+
+
+def _grip_pocket_before(held: dict[str, dict], beat: dict) -> None:
+    who = str(beat.get("who") or "")
+    verb = str(beat.get("do") or "")
+    activity = str(beat.get("act") or verb)
+    token = beat.get("pocket", beat.get("stow"))
+    if token is not None and who:
+        if token is True or str(token).lower() in {"true", "1", "all"}:
+            _grip_pocket_utilities(held, who)
+        else:
+            slot = str(token)
+            thing = held.get(slot)
+            if thing is not None and thing.get("holder") == who:
+                thing["pocket"] = True
+    if who and (verb == "draw_blade" or activity in {"draw", "draw_blade"}):
+        _grip_pocket_utilities(held, who)
+
+
+def _grip_pocket_after(held: dict[str, dict], beat: dict) -> None:
+    who = str(beat.get("who") or "")
+    verb = str(beat.get("do") or "")
+    activity = str(beat.get("act") or verb)
+    slot = str(beat.get("thing") or "")
+    if who and (beat.get("state") or beat.get("leaves")) and (
+        activity in {"use", "work", "refuel", "fix", "place"}
+        or verb in {"use", "work", "refuel", "fix"}
+    ):
+        _grip_pocket_utilities(held, who, keep=slot)
+    if verb in {"throw_prop", "cast_talisman"}:
+        held.pop(slot, None)
+    if beat.get("put_down"):
+        held.pop(str(beat["put_down"]), None)
+
+
+def _grip_gait(beat: dict, verb: str, sheet: set[str] | None) -> set[str]:
+    wants_run = (
+        beat.get("pace") == "run"
+        or beat.get("mood") in {"urgent", "alarm", "fight"}
+        or verb == "leave"
+    )
+    actions: set[str] = set()
+    if wants_run and (sheet is None or "run" in sheet):
+        actions.add("run")
+    if not wants_run or sheet is None or "run" not in sheet:
+        actions.add(_pose_name(sheet, "walk"))
+    return actions
+
+
+def _grip_needs_from_beats(play: dict, role_id: str) -> dict[str, set[str]]:
+    """Estimate grip actions from the screenplay when the cast cannot be staged yet."""
+    found: dict[str, set[str]] = {}
+    sheet = _sheet_action_names(play, role_id)
+    for sequence in play.get("sequences") or []:
+        if not isinstance(sequence, dict) or str(sequence.get("type") or "scene") != "scene":
+            continue
+        present: set[str] = set()
+        held: dict[str, dict] = {}
+        for beat in sequence.get("beats") or []:
+            if not isinstance(beat, dict):
+                continue
+            verb = str(beat.get("do") or "")
+            activity = str(beat.get("act") or verb)
+            if verb == "place":
+                _grip_place(held, beat)
+                continue
+            who = str(beat.get("who") or "")
+            if verb == "present":
+                if who:
+                    present.add(who)
+                continue
+            if verb in {"enter", "arrive"} and who:
+                present.add(who)
+            _grip_pocket_before(held, beat)
+            actions: set[str] = set()
+            if who == role_id:
+                if verb == "say" or beat.get("line"):
+                    actions.add(_pose_name(sheet, "talk", "look_around"))
+                actions |= _activity_actions(activity, sheet)
+                if verb in {"walk", "enter", "arrive", "leave"}:
+                    actions |= _grip_gait(beat, verb, sheet)
+                if verb in {"strike", "duel"} and (sheet is None or "dodge_back" in sheet):
+                    actions.add("dodge_back")
+            elif role_id in {beat.get("at"), beat.get("with")} and verb in {"strike", "duel"}:
+                if sheet is not None and "dodge_back" not in sheet:
+                    actions.add(_pose_name(sheet, "idle"))
+                else:
+                    actions.add("dodge_back")
+            aside = (beat.get("meanwhile") or {}).get(role_id)
+            if aside:
+                actions |= _activity_actions(str(aside), sheet)
+            if role_id in present and verb not in {"place", "present"}:
+                actions.add(_pose_name(sheet, "idle"))
+            if actions:
+                for thing in held.values():
+                    if thing.get("holder") != role_id or thing.get("pocket") or not thing.get("grip"):
+                        continue
+                    found.setdefault(f"grip_{thing['grip']}", set()).update(actions)
+            _grip_pocket_after(held, beat)
+            if verb == "leave" and who:
+                present.discard(who)
+    return {name: actions for name, actions in found.items() if actions}
+
+
+def _try_build_grip_index(play: dict) -> dict[str, dict[str, set[str]]] | None:
+    """Actions each role actually plays while a grip-class prop is in their hand.
+
+    None when the cast cannot be staged (a character that is about to be made has no sheet).
+    """
+    cast = play.get("cast") or {}
+    if not isinstance(cast, dict) or not cast:
+        return None
+    for entry in cast.values():
+        if not isinstance(entry, dict):
+            return None
+        char_id = str(entry.get("char") or "")
+        if not char_id or not (LIBRARY / "characters" / char_id / "character.json").is_file():
+            return None
+    try:
+        snapshot = json.loads(json.dumps(play))
+        director = Director(snapshot)
+        for line in director.collect_lines():
+            line.setdefault("seconds", 1.2)
+        director.stage()
+    except (ScreenplayError, KeyError, TypeError, ValueError):
+        return None
+    index: dict[str, dict[str, set[str]]] = {}
+    for shot in director.shots:
+        for role_id, timeline in shot.actors.items():
+            actions = {str(track.get("action") or "") for track in timeline.tracks if track.get("action")}
+            if not actions:
+                continue
+            for prop in shot.props:
+                if str(prop.get("holder") or "") != role_id:
+                    continue
+                if prop.get("pocket") or prop.get("hidden") or prop.get("mounted") or prop.get("mount"):
+                    continue
+                grip = grip_class_of(str(prop.get("prop_id") or ""))
+                if not grip:
+                    continue
+                index.setdefault(role_id, {}).setdefault(f"grip_{grip}", set()).update(actions)
+    return index
+
+
+def _grip_index(play: dict) -> dict[str, dict[str, set[str]]] | None:
+    key = id(play)
+    if key not in _GRIP_INDEX:
+        _GRIP_INDEX[key] = _try_build_grip_index(play)
+    return _GRIP_INDEX[key]
+
+
+def grip_needs(play: dict, role_id: str) -> dict[str, set[str]]:
+    """Grip variants one role has to be filmed with, and the actions each one covers.
+
+    ``grip_chest`` / ``grip_forward`` collect the actions played while that person is holding
+    a prop of that class (a phone against the chest, a flashlight pointed forward). The result
+    is empty when they never hold such a prop. ``needs`` is unchanged: callers still get a
+    set of extra actions, not grip poses.
+    """
+    index = _grip_index(play)
+    if index is not None:
+        return {name: set(actions) for name, actions in (index.get(role_id) or {}).items() if actions}
+    return _grip_needs_from_beats(play, role_id)
+
+
+def natural_weapon_needs(play: dict, role_id: str) -> set[str]:
+    """Weapons this role uses that are part of the body (claws, or weapons.json ``natural``)."""
+    entry = (play.get("cast") or {}).get(role_id) or {}
+    weapons = [str(name) for name in (entry.get("weapons") or ([entry["weapon"]] if entry.get("weapon") else []))]
+    found: set[str] = set()
+    used = False
+    for sequence in play.get("sequences") or []:
+        if not isinstance(sequence, dict) or str(sequence.get("type") or "scene") != "scene":
+            continue
+        for beat in sequence.get("beats") or []:
+            if not isinstance(beat, dict):
+                continue
+            holder = str(beat.get("holder") or beat.get("in_hand") or "")
+            asset = str(beat.get("asset") or "")
+            if holder == role_id and asset and weapon_is_natural(asset):
+                found.add(asset)
+            who = str(beat.get("who") or "")
+            verb = str(beat.get("do") or "")
+            activity = str(beat.get("act") or verb)
+            involved = role_id in {who, beat.get("at"), beat.get("with")}
+            if who == role_id and beat.get("armed"):
+                used = True
+            if involved and (
+                verb in {"strike", "duel", "shoot"}
+                or activity in {"draw", "draw_blade", "draw_gun", "aim", "guard", "ready"}
+            ):
+                used = True
+    if used:
+        for weapon in weapons:
+            if weapon_is_natural(weapon):
+                found.add(weapon)
     return found
 
 

@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "prop_id": "peachwood_sword",
+  "title": "桃木剑",
+  "world": "modern",
+  "era": "modern",
+  "role": "weapon",
+  "holdable": true,
+  "tags": [
+    "法器",
+    "道士",
+    "武器"
+  ],
+  "cell": [
+    36,
+    20
+  ],
+  "foot": [
+    7,
+    12
+  ],
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "swing": {
+      "row": 1,
+      "frames": 2,
+      "fps": 12,
+      "loop": false
+    }
+  }
+}

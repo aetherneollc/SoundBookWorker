@@ -1,0 +1,16 @@
+{
+ "origin": "generated_internal",
+ "provider": "google_gemini_banana",
+ "model": "gemini-2.5-flash-image",
+ "prompt": "tall lanky eerie urban legend monster wearing a crooked green-and-white striped convenience store clerk vest over pale grey shirt and dark slacks, completely smooth blank pale faceless head with zero facial features, uncanny hunched side-profile posture, long curved pale bone claws with crimson tips growing DIRECTLY and SEAMLESSLY from his fingers and wrists, zero floating claws, zero detached fragments",
+ "seed": 7071,
+ "cost_usd": 0.156,
+ "license": "generated_internal",
+ "author": "banana_sprites",
+ "source_url": "godot_pixel/asset_pipeline/banana_sprites.py",
+ "input_hash": "d22f4a86cb7b02039a32cfc518abad88b74664fefcb58139bccc4825d2a67533",
+ "created_at": "2026-12-13T03:56:26Z",
+ "api_calls": 4,
+ "cached_reads": 0,
+ "style_tier": "traced_v1"
+}

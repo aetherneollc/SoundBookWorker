@@ -4,7 +4,6 @@ const MASTER := 320
 const FONT_SIZE := 12
 const INK_ABOVE := 10
 const LINE_STEP := 14
-const DEFAULT_HAND := Vector2i(36, 38)
 const RoadArt = preload("res://road_art.gd")
 const JuiceFX = preload("res://juice_fx.gd")
 const IsoBattlefield = preload("res://iso_battlefield.gd")
@@ -86,6 +85,18 @@ var _static_canvas: Image = null
 var _static_key := ""
 var paint_scene_id := ""
 var paint_scene_animates := true
+var weapon_kinds: Dictionary = {}
+var weapon_match: Array = []
+var weapon_named: Dictionary = {}
+var weapon_fallback := "sword"
+var _weapon_regex: Array = []
+var _weapon_cache: Dictionary = {}
+var _weapons_ready := false
+var _held_log: FileAccess = null
+var _held_records: Array = []
+var _held_span_start := 0
+var _held_span_end := 0
+var _held_log_reported := false
 
 func _drive_fx():
 	if _drive_fpv == null:
@@ -130,9 +141,15 @@ func _ready() -> void:
 		var requested := str(args[3]).strip_edges()
 		if requested == "production" or requested == "demo" or requested == "debug":
 			output_mode = requested
+	_held_span_start = 0
+	_held_span_end = total_frames
 	if args.size() >= 3:
-		frame = clampi(int(args[2]), 0, total_frames - 1) - 1
+		var requested_frame := clampi(int(args[2]), 0, total_frames - 1)
+		frame = requested_frame - 1
+		_held_span_start = requested_frame
+	_held_span_end = _span_end(_held_span_start)
 	library = stage_dir.path_join(str(stage.get("library", "pixel_library"))).replace("\\", "/")
+	_load_weapons()
 	_load_font(library.path_join("fonts/default.ttf").replace("\\", "/"))
 	master = Image.create_empty(MASTER, MASTER, false, Image.FORMAT_RGBA8)
 	texture_filter = TEXTURE_FILTER_NEAREST if integer_scale or draw_scale == 1 else TEXTURE_FILTER_LINEAR
@@ -153,9 +170,17 @@ func _process(_delta: float) -> void:
 	frame = mini(frame + 1, total_frames - 1)
 	queue_redraw()
 
+func _exit_tree() -> void:
+	_flush_held_records()
+	if _held_log != null:
+		_held_log.flush()
+		_held_log.close()
+		_held_log = null
+
 func _draw() -> void:
 	if not loaded or frame < 0:
 		return
+	_held_records.clear()
 	_native_plate = null
 	sprite_ops.clear()
 	shadow_ops.clear()
@@ -181,6 +206,7 @@ func _draw() -> void:
 	_paint_cards(shot, frame)
 	if output_mode == "debug":
 		_paint_debug_hud(shot, actors, cam)
+	_flush_held_records()
 
 func _load_font(path: String) -> void:
 	font = FontFile.new()
@@ -288,6 +314,9 @@ func _prop_runtime(shot: Dictionary, index: int) -> Array:
 		var at = null
 		if raw.has("at") and raw.at is Array:
 			at = raw.at
+		var show_frame := -1
+		if raw.has("show_at") and raw.get("show_at") != null:
+			show_frame = int(shot.get("start_frame", 0)) + int(raw.get("show_at"))
 		items.append({
 			"id": str(raw.id),
 			"holder": holder,
@@ -295,6 +324,11 @@ func _prop_runtime(shot: Dictionary, index: int) -> Array:
 			"mounted": bool(raw.get("mount", false)),
 			"state": str(raw.get("state", "default")),
 			"state_frame": int(shot.get("start_frame", 0)),
+			"pocket": bool(raw.get("pocket", false)),
+			"airborne": bool(raw.get("airborne", false)),
+			"ephemeral": bool(raw.get("ephemeral", false)),
+			"show_frame": show_frame,
+			"hidden": false,
 		})
 	for ev in shot.get("events", []):
 		if int(ev.frame) > index:
@@ -313,7 +347,10 @@ func _prop_runtime(shot: Dictionary, index: int) -> Array:
 				if item != null:
 					item.holder = ""
 					item.mounted = false
+					item.pocket = false
 					item.at = ev.get("at", item.at)
+					if bool(ev.get("airborne", false)):
+						item.airborne = true
 			"vehicle_mount":
 				if item != null:
 					var park = ev.get("at", item.at)
@@ -349,6 +386,11 @@ func _prop_runtime(shot: Dictionary, index: int) -> Array:
 						roundi(lerpf(float(item.at[0]), float(dest[0]), u)),
 						roundi(lerpf(float(item.at[1]), float(dest[1]), u)),
 					]
+					# A thrown talisman is spent on the frame it arrives. The burst takes that spot.
+					if bool(ev.get("consume", false)) and index >= int(ev.frame) + span:
+						item.hidden = true
+						item.at = null
+						item.holder = ""
 	return items
 
 func _eased(u: float, curve: String) -> float:
@@ -500,6 +542,22 @@ func _prepare_character(char_id: String) -> Dictionary:
 			continue
 		var vsheet := _load_image(vpath, true)
 		variant_frames[str(variant_prop_id)] = _slice_action_sheet(vsheet, actions, cell)
+	var natural_weapons: Array = []
+	var raw_natural = data.get("natural_weapons", [])
+	if raw_natural is Array:
+		for entry in raw_natural:
+			var natural_name := str(entry)
+			if natural_name != "":
+				natural_weapons.append(natural_name)
+	var variant_actions: Dictionary = {}
+	var raw_variant_actions = data.get("variant_actions", {})
+	if raw_variant_actions is Dictionary:
+		variant_actions = raw_variant_actions
+	var grip_anchors: Dictionary = {}
+	var raw_grip_anchors = data.get("grip_anchors", {})
+	if raw_grip_anchors is Dictionary:
+		grip_anchors = raw_grip_anchors
+	var schema_version := int(data.get("schema_version", 1))
 	var packed := {
 		"id": char_id,
 		"cell": cell,
@@ -509,6 +567,10 @@ func _prepare_character(char_id: String) -> Dictionary:
 		"actions": actions,
 		"frames": frames,
 		"variant_frames": variant_frames,
+		"natural_weapons": natural_weapons,
+		"variant_actions": variant_actions,
+		"grip_anchors": grip_anchors,
+		"schema_version": schema_version,
 	}
 	characters[char_id] = packed
 	return packed
@@ -537,13 +599,29 @@ func _prepare_prop(prop_id: String) -> Dictionary:
 	var raw_seat = data.get("seat", null)
 	if raw_seat is Dictionary and raw_seat.has("x") and raw_seat.has("y"):
 		seat = Vector2i(int(raw_seat.x), int(raw_seat.y))
+	var grip := foot
+	var grip_raw = data.get("grip", null)
+	if grip_raw is Array and grip_raw.size() >= 2:
+		grip = Vector2i(int(grip_raw[0]), int(grip_raw[1]))
+	var weapon_meta := {}
+	var raw_weapon = data.get("weapon", null)
+	if raw_weapon is Dictionary:
+		weapon_meta = raw_weapon
+	elif raw_weapon is String and str(raw_weapon) != "":
+		weapon_meta = {"kind": str(raw_weapon)}
 	var packed := {
 		"id": prop_id,
 		"cell": cell,
 		"foot": foot,
+		"grip_class": str(data.get("grip_class", "")),
+		"grip": grip,
+		"hold_max_px": int(data.get("hold_max_px", 0)),
+		"weapon_meta": weapon_meta,
 		"seat": seat,
 		"seat_space": str(data.get("seat_space", "")),
 		"shadow_w": int(data.get("shadow_w", 0)),
+		"role": str(data.get("role", "")),
+		"ephemeral": bool(data.get("ephemeral", false)) or str(data.get("role", "")) == "effect",
 		"states": states,
 		"frames": frames,
 		"door_handle": _landmark_point(data, "door_handle"),
@@ -2540,7 +2618,7 @@ func _draw_actor(scene: Dictionary, sample: Dictionary, actor_id: String, prop_i
 		facing = 1
 	var directions: Dictionary = spec.get("directions", {})
 	var flip_side := facing < 0 and (dir_name == "side" or directions.is_empty())
-	var held_prop_id := _baked_prop_id(actor, actor_id, prop_items, action)
+	var held_prop_id := _baked_prop_id(actor, actor_id, prop_items, action, dir_name, index)
 	var image := _actor_image(actor, action, index, dir_name, flip_side, scene.tint, held_prop_id)
 	var flash_mode := 0 if shot.is_empty() else JuiceFX.flash_mode(shot, actor_id, frame)
 	if flash_mode != 0:
@@ -2585,8 +2663,13 @@ func _draw_actor(scene: Dictionary, sample: Dictionary, actor_id: String, prop_i
 	var ghosts := int(sample.get("ghost", 0))
 	var ghost_vx := float(sample.get("vx", 0.0))
 	if ghosts > 0 and divisor == 1 and absf(ghost_vx) >= 1.0:
-		for k in range(mini(ghosts, 4), 0, -1):
-			_commit_sprite(_ghosted(image, k), top - Vector2i(roundi(ghost_vx * float(k) * 1.6), 0))
+		var max_offset := 30
+		for k in range(mini(ghosts, 3), 0, -1):
+			var raw_dx := roundi(ghost_vx * float(k) * 2.4)
+			var ghost_dx := clampi(raw_dx, -max_offset, max_offset)
+			if ghost_dx == 0:
+				ghost_dx = (4 * k) if ghost_vx > 0.0 else (-4 * k)
+			_commit_sprite(_ghosted(image, k), top - Vector2i(ghost_dx, 0))
 	var keep_ratio := 1.0
 	if sill_clip_px > 0 and image.get_height() > 0:
 		keep_ratio = float(image.get_height() - sill_clip_px) / float(image.get_height())
@@ -2606,19 +2689,59 @@ func _draw_actor(scene: Dictionary, sample: Dictionary, actor_id: String, prop_i
 	if not _door_cover.is_empty():
 		var cover_prop := _prepare_prop(str(_door_cover.get("prop_id", "")))
 		_cover_door_over_torso(cover_prop, int(_door_cover.get("x", 0)), int(_door_cover.get("y", 0)))
-	var hand := _hand_point(spec, dir_name, index, cell.x, flip_side)
-	if divisor == 2:
-		hand = Vector2i(int(hand.x / 2.0), int(hand.y / 2.0))
-	var hand_world := top + hand
 	var variants: Dictionary = actor.get("variant_frames", {})
+	var hand := _hand_point(spec, dir_name, index, cell.x, flip_side)
+	var focus := top + Vector2i(image.get_width() / 2, image.get_height() / 2)
+	if hand.x >= 0 and hand.y >= 0:
+		var hx := hand.x
+		var hy := hand.y
+		if divisor == 2:
+			hx = int(float(hx) / 2.0)
+			hy = int(float(hy) / 2.0)
+		focus = top + Vector2i(hx, hy)
 	for item in prop_items:
-		if str(item.holder) != actor_id or bool(item.get("mounted", false)):
+		if str(item.get("holder", "")) != actor_id or bool(item.get("mounted", false)):
 			continue
-		var pid := _prop_id(str(item.id))
-		if pid != "" and variants.has(pid):
-			prop_centers[str(item.id)] = _variant_prop_center(view, index, cell.x, flip_side, top, hand_world, divisor)
+		if bool(item.get("pocket", false)) or bool(item.get("hidden", false)):
 			continue
-		_draw_held_prop(item, hand_world, divisor, flip_side)
+		var pid := _prop_id(str(item.get("id", "")))
+		if pid == "":
+			continue
+		var prop := _prepare_prop(pid)
+		if _burst_finished(prop, item):
+			continue
+		var natural := _is_natural_weapon(actor, pid)
+		var kind_name := str(_weapon_spec(pid).get("kind", ""))
+		if held_prop_id == pid and variants.has(pid):
+			prop_centers[str(item.get("id", ""))] = _variant_prop_center(view, index, cell.x, flip_side, top, focus, divisor)
+			_log_held(actor_id, item, pid, action, dir_name, index, "baked_variant", "baked", natural, kind_name, pid, {})
+			continue
+		if natural:
+			prop_centers[str(item.get("id", ""))] = focus
+			_log_held(actor_id, item, pid, action, dir_name, index, "natural_weapon", "natural", true, kind_name, held_prop_id, {})
+			continue
+		var grip_class := str(prop.get("grip_class", ""))
+		var vname := ""
+		if grip_class != "":
+			vname = "grip_" + grip_class
+		var anchor: Array = []
+		if vname != "" and held_prop_id == vname:
+			anchor = _measured_grip_anchor(actor, vname, action, dir_name, index)
+		if vname != "" and held_prop_id == vname and variants.has(vname) and _grip_variant_covers(actor, vname, action) and anchor.size() >= 2:
+			var gx := int(anchor[0])
+			var gy := int(anchor[1])
+			if flip_side:
+				gx = cell.x - 1 - gx
+			if divisor == 2:
+				gx = int(float(gx) / 2.0)
+				gy = int(float(gy) / 2.0)
+			var grip_world := top + Vector2i(gx, gy)
+			var grip_local := Vector2i(gx, gy)
+			var placed := _composite_posed_prop(item, prop, grip_world, divisor, flip_side, image, grip_local, top)
+			_log_held(actor_id, item, pid, action, dir_name, index, "posed_grip", "measured", natural, kind_name, vname, placed)
+			continue
+		_log_held(actor_id, item, pid, action, dir_name, index, "unposed_pocketed", "none", natural, kind_name, held_prop_id, {"warning": "prop_unposed"})
+
 
 func _flashed(image: Image, mode: int) -> Image:
 	# A struck figure: 1 is its whole shape in white, 2 the figure flushed red.
@@ -2639,17 +2762,17 @@ func _flashed(image: Image, mode: int) -> Image:
 	return out
 
 func _ghosted(image: Image, k: int) -> Image:
-	# An after-image of a fast figure: its shape in a cold pale tone, fainter the further behind.
+	# Up to three dash silhouettes in a cool cyan-ice tone, spaced behind a fast figure.
 	var key := "h%d|%d" % [image.get_instance_id(), k]
 	if _flash_cache.has(key):
 		return _flash_cache[key]
 	var out: Image = image.duplicate()
-	var alpha := clampi(150 - k * 34, 30, 255)
+	var alpha := clampi(145 - (k - 1) * 40, 50, 145)
 	for gy in out.get_height():
 		for gx in out.get_width():
 			var c: Color = out.get_pixel(gx, gy)
 			if c.a8 > 0:
-				out.set_pixel(gx, gy, Color8(int(c.r8 * 0.4 + 120.0), int(c.g8 * 0.4 + 138.0), int(c.b8 * 0.4 + 153.0), alpha))
+				out.set_pixel(gx, gy, Color8(mini(255, int(c.r8 * 0.30 + 95.0)), mini(255, int(c.g8 * 0.35 + 175.0)), mini(255, int(c.b8 * 0.40 + 235.0)), alpha))
 	_flash_cache[key] = out
 	return out
 
@@ -3010,32 +3133,459 @@ func _draw_mount(scene: Dictionary, item: Dictionary, x: int, y: int, dir_name: 
 		return {"point": Vector2i(x - anchor_x + seat_x, y - rise), "saddle": true}
 	return {"point": _rider_feet(prop, x, y, flip), "saddle": false}
 
-func _baked_prop_id(actor: Dictionary, actor_id: String, prop_items: Array, action: String) -> String:
+func _baked_prop_id(actor: Dictionary, actor_id: String, prop_items: Array, action: String, dir_name: String = "", frame_index: int = -1) -> String:
+	# Held blade variants (knife, claw, sword, and the other blade kinds) come from weapons.json.
+	var variants: Dictionary = actor.get("variant_frames", {})
+	var found: Array = []
+	for item in prop_items:
+		if str(item.get("holder", "")) != actor_id or bool(item.get("mounted", false)):
+			continue
+		if bool(item.get("pocket", false)) or bool(item.get("hidden", false)):
+			continue
+		var pid := _prop_id(str(item.get("id", "")))
+		if pid != "" and variants.has(pid):
+			found.append(pid)
+	if _is_combat_action(action):
+		for pid in found:
+			var name := str(pid)
+			var natural := _is_natural_weapon(actor, name)
+			if not natural and not _is_melee_weapon(name):
+				continue
+			if not _variant_frames_have(actor, name, action):
+				continue
+			if natural or _variant_action_allows(actor, name, action):
+				return name
+	if _is_gun_action(action):
+		for pid in found:
+			var name := str(pid)
+			if _weapon_type(name) != "gun":
+				continue
+			if _variant_frames_have(actor, name, action) and _variant_action_allows(actor, name, action):
+				return name
+	if not variants.is_empty():
+		var grip_variant := _active_grip_variant(actor, actor_id, prop_items, action, dir_name, frame_index)
+		if grip_variant != "":
+			return grip_variant
+	return ""
+
+
+func _is_combat_action(action: String) -> bool:
+	match action:
+		"slash", "aim", "parry", "draw_weapon", "dodge_back", "idle", "hit", "stagger", "die":
+			return true
+		_:
+			return false
+
+
+func _is_gun_action(action: String) -> bool:
+	return action == "aim" or action == "aim_rifle" or action == "shoot_rifle" or action == "shoot"
+
+
+func _variant_frames_have(actor: Dictionary, variant: String, action: String) -> bool:
+	var variants: Dictionary = actor.get("variant_frames", {})
+	if not variants.has(variant):
+		return false
+	var frames = variants[variant]
+	return frames is Dictionary and frames.has(action)
+
+
+func _action_listed(acts, action: String) -> bool:
+	if not (acts is Array) or acts.is_empty():
+		return true
+	for entry in acts:
+		if str(entry) == action:
+			return true
+	return false
+
+
+func _variant_action_allows(actor: Dictionary, pid: String, action: String) -> bool:
+	var table = actor.get("variant_actions", {})
+	if not (table is Dictionary) or table.is_empty():
+		return true
+	if not table.has(pid):
+		return false
+	return _action_listed(table[pid], action)
+
+
+func _grip_variant_covers(actor: Dictionary, variant: String, action: String) -> bool:
+	if not _variant_frames_have(actor, variant, action):
+		return false
+	var table = actor.get("variant_actions", {})
+	if table is Dictionary and table.has(variant):
+		return _action_listed(table[variant], action)
+	return true
+
+
+func _measured_grip_anchor(actor: Dictionary, variant: String, action: String, dir_name: String, frame_index: int) -> Array:
+	# grip_anchors[variant][action][dir][frame] is [gx, gy] or null.
+	if variant == "" or dir_name == "" or frame_index < 0:
+		return []
+	var anchors = actor.get("grip_anchors", {})
+	if not (anchors is Dictionary) or not anchors.has(variant):
+		return []
+	var by_action = anchors[variant]
+	if not (by_action is Dictionary) or not by_action.has(action):
+		return []
+	var by_dir = by_action[action]
+	if not (by_dir is Dictionary) or not by_dir.has(dir_name):
+		return []
+	var frames = by_dir[dir_name]
+	if not (frames is Array) or frame_index >= frames.size():
+		return []
+	var pair = frames[frame_index]
+	if not (pair is Array) or pair.size() < 2:
+		return []
+	if pair[0] == null or pair[1] == null:
+		return []
+	return [int(pair[0]), int(pair[1])]
+
+
+func _active_grip_variant(actor: Dictionary, actor_id: String, prop_items: Array, action: String, dir_name: String = "", frame_index: int = -1) -> String:
 	var variants: Dictionary = actor.get("variant_frames", {})
 	if variants.is_empty():
 		return ""
-	var found: Array = []
 	for item in prop_items:
-		if str(item.holder) != actor_id or bool(item.get("mounted", false)):
+		if str(item.get("holder", "")) != actor_id or bool(item.get("mounted", false)):
 			continue
-		var pid := _prop_id(str(item.id))
-		if pid != "" and variants.has(pid):
-			found.append(pid)
-	if found.is_empty():
-		return ""
-	var prefer_melee := action == "slash" or action == "aim"
-	var prefer_gun := action == "aim_rifle" or action == "shoot_rifle" or action == "shoot"
-	if prefer_melee:
-		for pid in found:
-			var name := str(pid)
-			if "saber" in name or "sword" in name:
-				return name
-	if prefer_gun or action == "aim":
-		for pid in found:
-			var name := str(pid)
-			if "rifle" in name or "gun" in name:
-				return name
-	return str(found[0])
+		if bool(item.get("pocket", false)) or bool(item.get("hidden", false)):
+			continue
+		var pid := _prop_id(str(item.get("id", "")))
+		if pid == "":
+			continue
+		var prop := _prepare_prop(pid)
+		var grip_class := str(prop.get("grip_class", ""))
+		if grip_class == "":
+			continue
+		var vname := "grip_" + grip_class
+		if not variants.has(vname) or not _grip_variant_covers(actor, vname, action):
+			continue
+		if _measured_grip_anchor(actor, vname, action, dir_name, frame_index).is_empty():
+			continue
+		return vname
+	return ""
+
+
+func _find_weapons_json() -> String:
+	var dirs: Array = []
+	if library != "":
+		var cursor := library.replace("\\", "/")
+		# The copied library is output/screenplays/<film>/pixel_library, four folders
+		# under godot_pixel, where weapons.json lives. Walk far enough to reach it.
+		for _step in range(8):
+			dirs.append(cursor)
+			var parent := cursor.get_base_dir()
+			if parent == "" or parent == cursor:
+				break
+			cursor = parent
+	if stage_dir != "":
+		dirs.append(stage_dir.replace("\\", "/"))
+	var res := ProjectSettings.globalize_path("res://").replace("\\", "/")
+	dirs.append(res)
+	var res_parent := res.get_base_dir()
+	if res_parent != "":
+		dirs.append(res_parent)
+	for dir in dirs:
+		var path := str(dir).path_join("weapons.json").replace("\\", "/")
+		if FileAccess.file_exists(path):
+			return path
+	return ""
+
+
+func _load_weapons() -> void:
+	if _weapons_ready:
+		return
+	_weapons_ready = true
+	var path := _find_weapons_json()
+	if path == "":
+		print("weapons.json not found; held-prop kinds unavailable")
+		return
+	var data := _read_json(path)
+	var kinds = data.get("kinds", {})
+	if kinds is Dictionary:
+		weapon_kinds = kinds
+	var listed = data.get("match", [])
+	if listed is Array:
+		weapon_match = listed
+	var named = data.get("weapons", {})
+	if named is Dictionary:
+		weapon_named = named
+	weapon_fallback = str(data.get("fallback", "sword"))
+	_weapon_regex.clear()
+	_weapon_cache.clear()
+	for entry in weapon_match:
+		if not (entry is Array) or entry.size() < 2:
+			continue
+		var pattern := str(entry[0])
+		var kind := str(entry[1])
+		var rx := RegEx.new()
+		if rx.compile(pattern) != OK:
+			continue
+		_weapon_regex.append({"rx": rx, "kind": kind})
+
+
+func _match_weapon_kind(prop_id: String) -> String:
+	for entry in _weapon_regex:
+		var rx = entry.get("rx", null)
+		if rx == null:
+			continue
+		if rx.search(prop_id) != null:
+			return str(entry.get("kind", ""))
+	return ""
+
+
+func _weapon_override(prop_id: String) -> Dictionary:
+	if prop_id != "" and props.has(prop_id):
+		var cached = props[prop_id].get("weapon_meta", {})
+		if cached is Dictionary:
+			return cached
+	if prop_id == "" or library == "":
+		return {}
+	var meta_path := library.path_join("props").path_join(prop_id).path_join("prop.json").replace("\\", "/")
+	if not FileAccess.file_exists(meta_path):
+		return {}
+	var data := _read_json(meta_path)
+	var raw = data.get("weapon", null)
+	if raw is Dictionary:
+		return raw
+	if raw is String and str(raw) != "":
+		return {"kind": str(raw)}
+	return {}
+
+
+func _weapon_spec(prop_id: String) -> Dictionary:
+	if _weapon_cache.has(prop_id):
+		return _weapon_cache[prop_id]
+	var own := _weapon_override(prop_id)
+	var kind := str(own.get("kind", ""))
+	if kind == "":
+		kind = _match_weapon_kind(prop_id)
+	var spec := {"kind": "", "type": "", "natural": false}
+	if kind != "" and weapon_kinds.has(kind):
+		var raw_kind = weapon_kinds[kind]
+		if raw_kind is Dictionary:
+			spec = raw_kind.duplicate()
+			for key in own:
+				if str(key) == "kind":
+					continue
+				spec[key] = own[key]
+			var named = weapon_named.get(prop_id, null)
+			if named is Dictionary:
+				for key in named:
+					if str(key) == "kind":
+						continue
+					spec[key] = named[key]
+			spec["kind"] = kind
+			spec["natural"] = bool(spec.get("natural", false))
+	_weapon_cache[prop_id] = spec
+	return spec
+
+
+func _weapon_type(prop_id: String) -> String:
+	return str(_weapon_spec(prop_id).get("type", ""))
+
+
+func _is_melee_weapon(prop_id: String) -> bool:
+	var spec := _weapon_spec(prop_id)
+	var kind := str(spec.get("kind", ""))
+	if kind == "":
+		return false
+	if str(spec.get("type", "")) == "blade":
+		return true
+	return kind == "knife" or kind == "claw" or kind == "sword" or kind == "club" or kind == "polearm" or kind == "peachwood" or kind == "fist"
+
+
+func _is_natural_weapon(actor: Dictionary, prop_id: String) -> bool:
+	var listed: Array = actor.get("natural_weapons", [])
+	for entry in listed:
+		if str(entry) == prop_id:
+			return true
+	return bool(_weapon_spec(prop_id).get("natural", false))
+
+
+func _held_log_dir() -> String:
+	var args := OS.get_cmdline_args()
+	var i := 0
+	while i < args.size():
+		var arg := str(args[i])
+		if arg == "--write-movie" and i + 1 < args.size():
+			var movie := str(args[i + 1]).replace("\\", "/")
+			var folder := movie.get_base_dir()
+			return folder if folder != "" else "."
+		if arg.begins_with("--write-movie="):
+			var inline := arg.substr(14).replace("\\", "/")
+			var inline_folder := inline.get_base_dir()
+			return inline_folder if inline_folder != "" else "."
+		i += 1
+	if stage_dir != "":
+		return stage_dir.replace("\\", "/")
+	return ""
+
+
+func _span_end(start_frame: int) -> int:
+	var args := OS.get_cmdline_args()
+	var i := 0
+	while i < args.size():
+		if str(args[i]) == "--quit-after" and i + 1 < args.size():
+			return mini(total_frames, start_frame + maxi(1, int(args[i + 1])))
+		i += 1
+	return total_frames
+
+
+func _open_held_log() -> void:
+	if _held_log != null:
+		return
+	var dir := _held_log_dir()
+	if dir == "":
+		if not _held_log_reported:
+			_held_log_reported = true
+			print("held-props log has no output directory")
+		return
+	var path := dir.path_join("held_props.jsonl").replace("\\", "/")
+	var kept: Array = []
+	if FileAccess.file_exists(path):
+		var reader := FileAccess.open(path, FileAccess.READ)
+		if reader != null:
+			while not reader.eof_reached():
+				var line := reader.get_line()
+				if line == "":
+					continue
+				var parsed = JSON.parse_string(line)
+				if parsed is Dictionary and _held_span_end > _held_span_start:
+					var fr := int(parsed.get("frame", -999999))
+					if fr >= _held_span_start and fr < _held_span_end:
+						continue
+				kept.append(line)
+			reader.close()
+	_held_log = FileAccess.open(path, FileAccess.WRITE)
+	if _held_log == null:
+		if not _held_log_reported:
+			_held_log_reported = true
+			print("held-props log unavailable " + path)
+		return
+	for line in kept:
+		_held_log.store_line(str(line))
+	_held_log.flush()
+	print("held-props ", path)
+
+
+func _flush_held_records() -> void:
+	if _held_records.is_empty():
+		return
+	_open_held_log()
+	if _held_log == null:
+		_held_records.clear()
+		return
+	for rec in _held_records:
+		_held_log.store_line(JSON.stringify(rec))
+	_held_log.flush()
+	_held_records.clear()
+
+
+func _log_held(actor_id: String, item: Dictionary, prop_id: String, action: String, dir_name: String, anim_index: int, mode: String, grip_source: String, natural: bool, kind_name: String, variant: String, extra: Dictionary) -> void:
+	var rec := {
+		"frame": frame,
+		"actor_id": actor_id,
+		"instance_id": str(item.get("id", "")),
+		"prop_id": prop_id,
+		"action": action,
+		"dir": dir_name,
+		"anim_index": anim_index,
+		"mode": mode,
+		"grip_source": grip_source,
+		"natural": natural,
+		"kind": kind_name,
+		"variant": variant,
+		"warning": str(extra.get("warning", "")),
+	}
+	if extra.has("grip_world"):
+		rec["grip_world"] = extra["grip_world"]
+	if extra.has("prop_bbox"):
+		rec["prop_bbox"] = extra["prop_bbox"]
+	if extra.has("hand_bbox"):
+		rec["hand_bbox"] = extra["hand_bbox"]
+	if extra.has("overlap_px"):
+		rec["overlap_px"] = int(extra["overlap_px"])
+	_held_records.append(rec)
+
+
+func _rect_overlap_px(a: Rect2i, b: Rect2i) -> int:
+	var hit := a.intersection(b)
+	if hit.size.x <= 0 or hit.size.y <= 0:
+		return 0
+	return hit.size.x * hit.size.y
+
+
+func _finger_wrap_span(prop_id: String) -> Vector2i:
+	# Knuckle patch in actor pixels. A barrel or blade handle is wider than a phone.
+	if prop_id == "flashlight" or _weapon_type(prop_id) == "blade":
+		return Vector2i(4, 3)
+	if prop_id == "phone_handset":
+		return Vector2i(3, 2)
+	return Vector2i(3, 3)
+
+
+func _wrap_fist_over_handle(actor_image: Image, grip_local: Vector2i, actor_top: Vector2i, prop_image: Image, prop_top: Vector2i, prop_id: String) -> void:
+	# Paste the actor's own opaque fist pixels over the handle so the prop is gripped, not balanced on the palm.
+	if actor_image == null or prop_image == null:
+		return
+	var span := _finger_wrap_span(prop_id)
+	var x0 := grip_local.x - int(span.x / 2)
+	var y0 := grip_local.y - int(span.y / 2)
+	var wrap := Image.create_empty(span.x, span.y, false, Image.FORMAT_RGBA8)
+	var wrote := false
+	for dy in range(span.y):
+		for dx in range(span.x):
+			var ax := x0 + dx
+			var ay := y0 + dy
+			if ax < 0 or ay < 0 or ax >= actor_image.get_width() or ay >= actor_image.get_height():
+				continue
+			var hand: Color = actor_image.get_pixel(ax, ay)
+			if hand.a8 == 0:
+				continue
+			var px := actor_top.x + ax - prop_top.x
+			var py := actor_top.y + ay - prop_top.y
+			if px < 0 or py < 0 or px >= prop_image.get_width() or py >= prop_image.get_height():
+				continue
+			if prop_image.get_pixel(px, py).a8 == 0:
+				continue
+			wrap.set_pixel(dx, dy, hand)
+			wrote = true
+	if wrote:
+		_commit_sprite(wrap, Vector2i(actor_top.x + x0, actor_top.y + y0))
+
+
+func _composite_posed_prop(item: Dictionary, prop: Dictionary, grip_world: Vector2i, divisor: int, flip_side: bool, actor_image: Image = null, grip_local: Vector2i = Vector2i.ZERO, actor_top: Vector2i = Vector2i.ZERO) -> Dictionary:
+	var prop_id := str(prop.get("id", ""))
+	var image := _prop_image(prop, str(item.get("state", "default")), int(item.get("state_frame", 0)))
+	var anchor := prop.get("grip", prop.foot) as Vector2i
+	if flip_side:
+		image = image.duplicate()
+		image.flip_x()
+		anchor = Vector2i(image.get_width() - 1 - anchor.x, anchor.y)
+	var limit := int(prop.get("hold_max_px", 0))
+	var scaled: Array = _scale_handheld(image, anchor, prop_id, limit)
+	image = scaled[0]
+	anchor = Vector2i(int(scaled[1].x), int(scaled[1].y))
+	if divisor == 2:
+		image = _nearest_half(image)
+		anchor = Vector2i(int(float(anchor.x) / 2.0), int(float(anchor.y) / 2.0))
+	anchor.x = clampi(anchor.x, 0, image.get_width() - 1)
+	anchor.y = clampi(anchor.y, 0, image.get_height() - 1)
+	var prop_top := grip_world - anchor
+	prop_centers[str(item.get("id", ""))] = prop_top + image.get_size() / 2
+	_commit_sprite(image, prop_top)
+	_wrap_fist_over_handle(actor_image, grip_local, actor_top, image, prop_top, prop_id)
+	if prop_id == "flashlight" and str(item.get("state", "")) == "on" and draw_scale == 1 and divisor == 1:
+		var lamp_x := prop_top.x if flip_side else prop_top.x + image.get_width() - 1
+		_paint_flashlight_cone(Vector2i(lamp_x, prop_top.y + anchor.y), -1 if flip_side else 1)
+	var prop_box := Rect2i(prop_top.x, prop_top.y, image.get_width(), image.get_height())
+	var hand_box := Rect2i(grip_world.x - 3, grip_world.y - 3, 6, 6)
+	return {
+		"grip_world": [grip_world.x, grip_world.y],
+		"prop_bbox": [prop_box.position.x, prop_box.position.y, prop_box.size.x, prop_box.size.y],
+		"hand_bbox": [hand_box.position.x, hand_box.position.y, hand_box.size.x, hand_box.size.y],
+		"overlap_px": _rect_overlap_px(prop_box, hand_box),
+	}
 
 
 func _variant_prop_center(view: Dictionary, index: int, cell_w: int, flip_side: bool, top: Vector2i, hand_world: Vector2i, divisor: int) -> Vector2i:
@@ -3084,52 +3634,88 @@ func _actor_image(actor: Dictionary, action: String, index: int, dir_name: Strin
 	return tinted
 
 func _hand_point(spec: Dictionary, dir_name: String, index: int, cell_w: int, flipped: bool) -> Vector2i:
-	var hx := DEFAULT_HAND.x
-	var hy := DEFAULT_HAND.y
 	var directions: Dictionary = spec.get("directions", {})
 	var view: Dictionary = directions.get(dir_name, {})
 	var hands = view.get("hand", spec.get("hand"))
 	if hands is Array and hands.size() > 0:
 		var pair = hands[mini(index, hands.size() - 1)]
-		if pair is Array and pair.size() >= 2:
-			hx = int(pair[0])
-			hy = int(pair[1])
-	if flipped:
-		hx = cell_w - 1 - hx
-	return Vector2i(hx, hy)
+		if pair is Array and pair.size() >= 2 and pair[0] != null and pair[1] != null:
+			var hx := int(pair[0])
+			var hy := int(pair[1])
+			if flipped:
+				hx = cell_w - 1 - hx
+			return Vector2i(hx, hy)
+	return Vector2i(-1, -1)
 
-func _draw_held_prop(item: Dictionary, hand_world: Vector2i, divisor: int, flip_side: bool = false) -> void:
-	var prop_id := _prop_id(str(item.id))
-	if prop_id == "":
-		return
-	var prop := _prepare_prop(prop_id)
-	var image := _prop_image(prop, str(item.state), int(item.state_frame))
-	var foot := prop.foot as Vector2i
-	if flip_side:
-		image = image.duplicate()
-		image.flip_x()
-		foot = Vector2i(image.get_width() - 1 - foot.x, foot.y)
-	if divisor == 2:
-		image = _nearest_half(image)
-		foot = Vector2i(int(foot.x / 2.0), int(foot.y / 2.0))
-	var top := hand_world - foot
-	prop_centers[str(item.id)] = top + image.get_size() / 2
-	_commit_sprite(image, top)
-	# Paint 3x3 gripping fingers/knuckles over weapon handle so weapon reads clearly held in hand.
-	# Realism skips this stamp: it is a 3×3 logical block, not a higher-resolution hand.
-	var is_weapon := ("saber" in prop_id) or ("gun" in prop_id) or ("rifle" in prop_id) or ("sword" in prop_id)
-	if draw_scale == 1 and divisor == 1 and is_weapon:
-		var gx := hand_world.x - (1 if flip_side else 0)
-		var gy := hand_world.y - 1
-		var dark_grip := Color8(26, 20, 32, 255)
-		var skin_grip := Color8(214, 168, 132, 255)
-		for dy in range(-1, 2):
-			for dx in range(-1, 2):
-				var col := skin_grip if (dy == 0 or dx == 0) else dark_grip
-				var px := gx + dx
-				var py := gy + dy
-				if px >= 0 and py >= 0 and px < master.get_width() and py < master.get_height():
-					master.set_pixel(px, py, col)
+func _everyday_handheld(prop_id: String) -> bool:
+	return prop_id in ["phone_handset", "flashlight", "talisman_paper", "luopan"]
+
+
+func _scale_handheld(image: Image, foot: Vector2i, prop_id: String, limit_override: int = -1) -> Array:
+	# `foot` here is the anchor that must stay put (the prop grip, or the foot).
+	# hold_max_px is the longest side a handheld may occupy. Everyday fallbacks stay
+	# inside a hand: 10px for a handset, 16px for a lamp, compass, or talisman.
+	var limit := limit_override
+	if limit < 0:
+		limit = 0
+		if prop_id == "phone_handset":
+			limit = 10
+		elif _everyday_handheld(prop_id):
+			limit = 16
+	if limit <= 0:
+		return [image, foot]
+	var longest := maxi(image.get_width(), image.get_height())
+	if longest <= limit:
+		return [image, foot]
+	var scale := float(limit) / float(longest)
+	var dw := maxi(1, int(round(float(image.get_width()) * scale)))
+	var dh := maxi(1, int(round(float(image.get_height()) * scale)))
+	var out := image.duplicate()
+	out.resize(dw, dh, Image.INTERPOLATE_NEAREST)
+	var fx := clampi(int(round(float(foot.x) * float(dw) / float(maxi(1, image.get_width())))), 0, dw - 1)
+	var fy := clampi(int(round(float(foot.y) * float(dh) / float(maxi(1, image.get_height())))), 0, dh - 1)
+	return [out, Vector2i(fx, fy)]
+
+
+func _paint_flashlight_cone(origin: Vector2i, direction: int) -> void:
+	# A warm tactical cone in front of a lamp that is on, blended over the street.
+	var reach := 58
+	var dir := -1 if direction < 0 else 1
+	for d in range(2, reach + 1):
+		var x := origin.x + dir * d
+		var spread := 1 + int(float(d) * 0.22)
+		var fade := 0.30 * pow(1.0 - float(d) / float(reach), 1.25)
+		for dy in range(-spread, spread + 1):
+			var edge := 1.0 - float(absi(dy)) / float(spread + 1)
+			var amount := fade * edge
+			if amount <= 0.02:
+				continue
+			_blend(x, origin.y + dy, Color(1.0, 0.84, 0.48, amount))
+
+
+func _burst_finished(prop: Dictionary, item: Dictionary) -> bool:
+	# One-shot bursts (talisman_burst, explosion_pack) must not freeze on the last cel.
+	var prop_id := str(prop.get("id", ""))
+	var ephemeral := bool(item.get("ephemeral", false)) or bool(prop.get("ephemeral", false))
+	if prop_id == "talisman_burst" or prop_id == "explosion_pack" or str(prop.get("role", "")) == "effect":
+		ephemeral = true
+	var spec: Dictionary = prop.states.get(str(item.get("state", "default")), {})
+	if not ephemeral and prop.states.size() == 1 and spec is Dictionary:
+		if not bool(spec.get("loop", false)) and int(spec.get("frames", 1)) > 1 and int((prop.cell as Vector2i).y) >= 48:
+			ephemeral = true
+	if not ephemeral or spec.is_empty():
+		return false
+	if bool(spec.get("loop", false)):
+		return false
+	var count := maxi(1, int(spec.get("frames", 1)))
+	if count <= 1 and prop_id != "talisman_burst" and prop_id != "explosion_pack":
+		return false
+	var speed := float(spec.get("fps", 1))
+	var local := maxi(0, frame - int(item.get("state_frame", 0)))
+	var tick := int(float(local) * speed / 24.0)
+	return tick >= count
+
+
 
 func _draw_ground_prop(scene: Dictionary, entry: Dictionary) -> void:
 	var prop_id := str(entry.prop_id)
@@ -3137,13 +3723,21 @@ func _draw_ground_prop(scene: Dictionary, entry: Dictionary) -> void:
 		return
 	var prop := _prepare_prop(prop_id)
 	var item: Dictionary = entry.item
+	if bool(item.get("hidden", false)) or bool(item.get("pocket", false)):
+		return
+	var show_frame := int(item.get("show_frame", -1))
+	if show_frame >= 0 and frame < show_frame:
+		return
+	if _burst_finished(prop, item):
+		return
 	var state_name := str(item.get("state", "default"))
 	var image := _prop_image(prop, state_name, int(item.get("state_frame", 0)), item)
 	var foot: Vector2i = prop.foot
 	var top := Vector2i(int(entry.x) - foot.x, int(entry.y) - foot.y)
 	if item.has("id") and str(item.id) != "":
 		prop_centers[str(item.id)] = top + image.get_size() / 2
-	if int(prop.shadow_w) > 0:
+	# Airborne props (a talisman in flight, a burst at chest height) cast no shadow on the asphalt.
+	if int(prop.shadow_w) > 0 and not bool(item.get("airborne", false)):
 		_shadow(int(entry.x), int(entry.y), int(prop.shadow_w), scene.shadow)
 	if not _commit_hi_prop(prop_id, state_name, int(entry.x), int(entry.y), false):
 		_commit_sprite(image, top)

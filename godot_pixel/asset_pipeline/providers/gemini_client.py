@@ -32,6 +32,13 @@ from PIL import Image
 
 PROVIDER = "gemini"
 IMAGE_MODEL = "gemini-2.5-flash-image"
+# Google image models used for sprite sheets ("Nano Banana"). Callers pass one of these
+# as ``model=`` to ``gemini_t2i`` / ``gemini_edit`` / ``generate_image_bytes``.
+BANANA_MODELS = (
+    "gemini-2.5-flash-image",
+    "gemini-3.1-flash-image-preview",
+    "gemini-3-pro-image-preview",
+)
 VERTEX_EXPRESS_BASE = "https://aiplatform.googleapis.com/v1beta1/publishers/google/models"
 AI_STUDIO_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 USER_AGENT = "soundbook-pixel-gemini/1.0"
@@ -131,6 +138,12 @@ def cache_dir() -> Path:
 def detect_endpoint_type(api_key: str) -> str:
     """Return ``'vertex_express'`` for ``AQ.`` keys, else ``'ai_studio'``."""
     return "vertex_express" if api_key.strip().startswith("AQ.") else "ai_studio"
+
+
+def resolve_image_model(model: str | None = None) -> str:
+    """Pick an image model: explicit argument, then ``PIXEL_BANANA_MODEL``, then the default."""
+    chosen = (model or os.environ.get("PIXEL_BANANA_MODEL") or IMAGE_MODEL).strip()
+    return chosen or IMAGE_MODEL
 
 
 def build_endpoint(model: str = IMAGE_MODEL, api_key: str | None = None) -> tuple[str, dict[str, str], str]:

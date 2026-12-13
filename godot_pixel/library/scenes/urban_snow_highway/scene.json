@@ -2,6 +2,12 @@
   "schema_version": 1,
   "scene_id": "urban_snow_highway",
   "title": "雪岭盘山道",
+  "shows": [
+    "公路",
+    "雪山",
+    "松林",
+    "落日"
+  ],
   "template": "waterfront_road",
   "palette": "snow",
   "size": [

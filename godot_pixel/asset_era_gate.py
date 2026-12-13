@@ -71,6 +71,10 @@ ERA_BY_ID = {
     "lin_raincoat": "modern",
     "lin_raincoat_adult": "modern",
     "moto_rider": "modern",
+    "lin_mo": "modern",
+    "tao_xuanqing": "modern",
+    "elias_dao": "modern",
+    "faceless_clerk": "modern",
     # Props — late Ming.
     "matchlock_gun": "ming_1644",
     "ming_fire_brazier": "ming_1644",
@@ -85,6 +89,7 @@ ERA_BY_ID = {
     "explosion_pack": "universal",
     "hearth_fire": "universal",
     "hero_portrait_front": "universal",
+    "talisman_burst": "universal",
     # Props — contemporary.
     "access_card": "modern",
     "bouquet": "modern",
@@ -106,6 +111,10 @@ ERA_BY_ID = {
     "street_bench": "modern",
     "trash_can": "modern",
     "umbrella": "modern",
+    "luopan": "modern",
+    "peachwood_sword": "modern",
+    "talisman_paper": "modern",
+    "yao_claw": "modern",
     "vending_machine": "modern",
     "voice_recorder": "modern",
     # Vehicles.
@@ -119,9 +128,12 @@ ROLE_BY_ID = {
     ("prop", "ming_fire_brazier"): ["light_source", "destructible", "prop"],
     ("prop", "ming_saber"): ["weapon", "held"],
     ("prop", "matchlock_gun"): ["weapon", "held"],
+    ("prop", "peachwood_sword"): ["weapon", "held"],
+    ("prop", "yao_claw"): ["weapon", "held"],
     ("prop", "assault_rifle"): ["weapon", "held"],
     ("prop", "explosive_barrel"): ["cover", "obstacle", "destructible"],
     ("prop", "explosion_pack"): ["effect"],
+    ("prop", "talisman_burst"): ["effect"],
     ("prop", "hearth_fire"): ["light_source", "effect"],
     ("prop", "hero_portrait_front"): ["portrait"],
     ("prop", "fpv_hands_rifle"): ["overlay", "weapon"],
@@ -214,7 +226,7 @@ def _era_for(asset_id: str) -> str:
         or lowered in {"explosive_barrel", "assault_rifle", "fpv_hands_rifle", "hands_reload_anim"}
     ):
         return "post_apoc"
-    if lowered in {"explosion_pack", "hearth_fire", "hero_portrait_front"}:
+    if lowered in {"explosion_pack", "hearth_fire", "hero_portrait_front", "talisman_burst"}:
         return "universal"
     return "modern"
 

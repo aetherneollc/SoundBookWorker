@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "prop_id": "talisman_paper",
+  "title": "黄符",
+  "world": "modern",
+  "era": "modern",
+  "role": "prop",
+  "holdable": true,
+  "tags": [
+    "法器",
+    "道士",
+    "符箓"
+  ],
+  "cell": [
+    14,
+    20
+  ],
+  "foot": [
+    7,
+    11
+  ],
+  "grip_class": "chest",
+  "grip": [
+    6,
+    18
+  ],
+  "hold_max_px": 14,
+  "shadow_w": 4,
+  "state_titles": {
+    "default": "黄纸朱砂符",
+    "burning": "燃起的符火"
+  },
+  "states": {
+    "default": {
+      "row": 0,
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "burning": {
+      "row": 1,
+      "frames": 4,
+      "fps": 10,
+      "loop": true
+    }
+  }
+}
