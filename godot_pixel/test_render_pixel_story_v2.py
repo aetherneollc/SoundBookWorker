@@ -447,11 +447,17 @@ def test_godot_scale_half_keeps_feet_on_the_ground(tmp_path):
         "foot": [36, 95], "shadow_w": 0,
         "actions": {"idle": {"row": 0, "frames": 1, "fps": 1, "loop": False}},
     }
+    # The renderer pockets items without a measured grip. Keep the test token
+    # just beyond the opaque body to measure scaling independently of occlusion.
+    character["variants"] = ["grip_chest"]
+    character["grip_anchors"] = {"grip_chest": {"idle": {d: [[56, 52]] for d in ("front", "side", "back")}}}
     _write_json(character_dir / "character.json", character)
     sheet = Image.new("RGBA", (72, 96))
     _fill(sheet, (27, 6, 46, 32), (202, 158, 114, 255))
     _fill(sheet, (22, 31, 51, 68), (53, 100, 130, 255))
     _fill(sheet, (33, 68, 41, 96), (90, 59, 40, 255))
+    (character_dir / "variants").mkdir()
+    sheet.save(character_dir / "variants/grip_chest.png")
     sheet.save(character_dir / "sheet.png")
     (library / "fonts").mkdir(parents=True)
     shutil.copyfile(FONT, library / "fonts" / "default.ttf")
@@ -482,6 +488,8 @@ def test_godot_scale_half_keeps_feet_on_the_ground(tmp_path):
             "schema_version": 1, "prop_id": prop_id, "cell": [8, 8], "foot": [4, 7], "shadow_w": 0,
             "states": {"default": {"row": 0, "frames": 1, "fps": 1, "loop": False}},
         }
+        if prop_id == "token":
+            payload.update(grip_class="chest", grip=[4, 4], holdable=True, hold_max_px=8)
         if seat is not None:
             payload["seat"] = seat
         _write_json(folder / "prop.json", payload)

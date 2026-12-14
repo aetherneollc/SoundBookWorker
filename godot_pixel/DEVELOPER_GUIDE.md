@@ -122,3 +122,19 @@ python qc/vision_qc.py
 ### 常见排错提示
 - **SiliconFlow 免费 Key 报 403**：免费 Key 仅开通 `Kwai-Kolors/Kolors`，不支持 `FLUX.1-schnell`。`siliconflow_client.py` 已将 `_dead` 改为按 `(model, key)` 隔离并缓存 `_flux_disabled`，不会再因探测 FLUX 而误杀 Kolors Key；注意 Kolors 输出固定为 `1024×1024` 时，`_preframe_16_9` 会先将其水平裁切为无拉伸的 `16:9` 区域后再传入 `pixelize(..., mode="scene")`，切勿直接将未裁剪方图传给 `mode="scene"` 否则竖向被截半。
 - **剧场光效矩形硬边**：所有炉火/灯影局部提亮效果务必通过 `story_player_v2.gd` 的 `_shift_radial` 渲染，严禁直接调用硬边 `_shift_rect` 做大面积闪烁。
+
+## 动作场景与镜头验收
+
+以 `screenplays/urban_pilot_ep1.json` 为例，横屏编译会按人物轨迹对威胁转身、快速撤离、使用道具和双人交锋选景。已有特殊摄影机和显式全景优先。单个节拍设置 `"wide": true` 可保留全景，整集设置 `"cinematic_camera": false` 可关闭自动选景。
+
+- 剧本设置 `"narration": "selective"` 后，编译器在配音前跳过 strike、duel、throw_prop、draw_blade、dodge、fight 的动作旁白。节拍用 `"narrate": true` 保留关键叙事，用 false 省去可见动作的解说。角色对白不受影响。旧剧本默认保留原旁白。
+- 场景可选 `"atmosphere": "rain_neon"` 或 `"cold_interior"`。像素模式先压暗背景再画人物。雨夜模式适用于露天街道，自带细雨和水纹。已有雨层的场景需避免重复叠加。
+- `wide_y` 以逻辑像素指定横屏全景顶边。节拍的 `scene_state` 对应场景自带状态图层，`pulse_state` 用 target、off、period 指定切换目标、关闭状态和周期帧数。至少 12 帧一个周期。片尾的 `end_card.delay_frames` 从最后一镜起算，给线索留出展示时间。
+- 渲染后运行 `python qc/performance_audit.py <影片.mp4> --out performance.json`。默认读取同目录 stage.json。尺度变化仅统计能可靠配准的镜头，雨点和特效会干扰运动检测。复核时另看角色轮廓、手中物件、接触、倒地和片尾字幕遮挡。
+
+### 角色姿势与场景反馈
+
+- 角色有独立正面待机行时，无台词且没有指定朝向的威胁转身可以切到正面近景。缺少正面行时保留侧面。镜头时点记在 `face_insert`，可见性检查也按这个时点取景。
+- `v2/combat_pose.gd` 使用同一角色图集的步幅、衣摆和袖口。内置参数仅为本集三名角色校准。扩充角色时先确认侧身行走和动作行的腰线与脚底对齐，在 character.json 配置 `combat_pose`，用 join 指定腰线，wide 与 brace 指定行走行中的迈步帧和支撑帧。逐帧检查手部重影、鞋底和衣摆边缘。
+- 雨夜街道用 `wet_ground_y` 指定湿路起点。玻璃用 `glass_panels` 指定世界坐标矩形数组，每项为左、上、宽、高。闪避时弧线扫过标记区域才触发碎裂，碎片落点取 `glass_base_y`。切镜后保留破损，切换场景段后清空。
+- `scene_interactions.py` 编排落水、碎裂和爆燃。每个事件记录绝对帧与世界坐标，画面和拟音共用事件。重新编译 stage 后渲染才能带入新增事件，旧 stage 不会自动补齐。像素版场景反馈在逻辑画布绘制。

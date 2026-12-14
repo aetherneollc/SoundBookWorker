@@ -788,11 +788,13 @@ def make_subtitles(captions, target, output_mode="production"):
 
 
 def audio_mix(stage, source_root, *, stream_delays=False):
+    from action_audio import mix_cues
+
     duration = stage["total_frames"] / FPS
     inputs = ["-f", "lavfi", "-t", str(duration), "-i", "anullsrc=r=48000:cl=stereo"]
     filters = []
     labels = ["[1:a]"]
-    for idx, track in enumerate(stage.get("audio_tracks", []), 2):
+    for idx, (track, processing) in enumerate(mix_cues(stage.get("audio_tracks", [])), 2):
         if track.get("loop"):
             inputs += ["-stream_loop", "-1"]
         inputs += ["-i", str(asset_file(source_root, track["file"]))]
@@ -800,6 +802,7 @@ def audio_mix(stage, source_root, *, stream_delays=False):
         if track.get("end_ms") is not None:
             length = min(length, max(0.05, (int(track["end_ms"]) - int(track["start_ms"])) / 1000.0))
         chain = f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration={length:.6f},volume={track.get('volume', 1)}"
+        chain += processing
         if fade := track.get("fade_in"):
             chain += f",afade=t=in:d={float(fade):.6f}"
         if fade := track.get("fade_out"):
@@ -1821,7 +1824,7 @@ textures/canvas_textures/default_texture_filter=0
 
 
 # The player: the scripts a v2 project is made of.
-PLAYER_FILES_V2 = ("story_player_v2.gd", "story_player_v2.tscn", "road_art.gd", "juice_fx.gd", "drive_fpv.gd", "iso_battlefield.gd")
+PLAYER_FILES_V2 = ("story_player_v2.gd", "story_player_v2.tscn", "road_art.gd", "juice_fx.gd", "drive_fpv.gd", "iso_battlefield.gd", "environment_fx.gd", "combat_pose.gd")
 _PLAYER_CODE: dict[tuple, str] = {}
 
 

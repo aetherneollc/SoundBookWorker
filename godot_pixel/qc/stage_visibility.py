@@ -427,6 +427,11 @@ def _window(shot: dict, frame: int, master: tuple[int, int], poses: dict) -> tup
             y += ay - _num(origin[1])
         else:
             x = int(round(ax - win_w / 2.0))
+    insert = cam.get("face_insert") or {}
+    elapsed = frame - shot.get("start_frame", frame) - insert.get("offset", 0)
+    if 0 <= elapsed < insert.get("frames", 0):
+        win_w, win_h = VIEW_W // 4, VIEW_H // 4
+        x, y = insert["center"][0] - win_w // 2, insert["center"][1] - win_h // 2
     mw, mh = master
     x = max(0, min(x, max(0, mw - win_w)))
     y = max(0, min(y, max(0, mh - win_h)))

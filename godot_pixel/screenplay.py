@@ -34,6 +34,7 @@ from pathlib import Path
 
 import music
 import voice_lines
+from cinematic_camera import direct_shot
 from make_stage7_3min_films import _attach_drives, audio_report
 from production_screenplay import production_play
 from qc.auto_qc import audit_rendered_video
@@ -1451,6 +1452,10 @@ class Director:
                 found = []
                 beat_do = str(beat.get("act") or beat.get("do") or sequence.get("type", "scene"))
                 texts = beat.get("text")
+                # Filter before voice synthesis and timing. Dialogue always survives.
+                action_only = beat_do in {"strike", "duel", "throw_prop", "draw_blade", "dodge", "fight"}
+                if beat.get("narrate", not (action_only and self.play.get("narration") == "selective")) is False:
+                    texts = None
                 for text in ([texts] if isinstance(texts, str) else list(texts or [])):
                     found.append({
                         "text": text, "kind": "narration", "voice": narrator,
@@ -3645,6 +3650,10 @@ class Director:
         whole = attacker.length("slash") if drawn else lead + 1 + FOLLOW
         carry = attacker.end_shift("slash") / whole if drawn else 0.0     # px a frame the cut itself carries him
         stand = d.x + side * (self._gives(defender, kind) - carry * lead - reach)
+        if kind == "dodge":
+            # Short-reach sprites can finish the dash before the evasion starts.
+            # Stop outside the other silhouette even on that first frame.
+            stand = d.x - side * max(24, (d.x - stand) * side)
         gap = (stand - a.x) * side
         if gap >= 2:
             if gap > 80:
@@ -3701,7 +3710,7 @@ class Director:
         whole = attacker.length("slash") if drawn else lead + 1 + FOLLOW
         block = defender.landing("parry", 0.35) if blocks else 0
         block_whole = defender.length("parry") if blocks else 0
-        before = max(2, min(QUICK_IN, lead))       # a cut that lands on its first frames is still given two to come in on
+        quick_in = max(2, min(QUICK_IN, lead))
         # He starts a step short of where his blade meets the other's, and makes the first cut stepping in.
         stand = d.x - side * (reach + STRING_STEP)
         gap = (stand - a.x) * side
@@ -3718,6 +3727,10 @@ class Director:
         step = STRING_STEP
         for index in range(cuts):
             final = index == cuts - 1
+            # Syncopate the burst. A quick second contact, then a full anticipation
+            # pose on the accent. Sample the same authored contact for every tempo.
+            before = min(lead, quick_in + 2) if final else quick_in - index % 2
+            before = max(2, before)
             lands = a.cursor + before
             after = (0 if locked else min(whole - lead - 1, FOLLOW + 2)) if final else QUICK_OUT
             if drawn:
@@ -3741,8 +3754,10 @@ class Director:
                 d._add(defender.act(ward, d.holding), 1 + tail, to_x=d.x + side * give)
             # High, low, high: the cuts of a run do not all come in on the same line.
             lift = (0, 8, -6)[index % 3]
-            between = round((a.x + d.x) / 2 + side * 8)
-            shot.effect(lands - 2, "slash_arc", 6, rect=[between - 26, place.ground - 64 - lift, 52, 52], facing=side,
+            # d.x already includes the upcoming slide. Centre the arc on contact,
+            # not on the position the defender reaches after the freeze.
+            between = cross
+            shot.effect(lands - 1, "slash_arc", 6, rect=[between - 26, place.ground - 64 - lift, 52, 52], facing=side,
                         reach=reach)
             shot.effect(lands, "parry_sparks", 6, rect=[cross - 8, place.ground - 58 - lift, 16, 16], facing=side,
                         outcome="parry", target=defender.id)
@@ -4207,6 +4222,10 @@ class Director:
             last = index == rounds - 1
             attacker = winner if (rounds - 1 - index) % 2 == 0 else loser
             kind = ("bind" if result == "break" else result) if last else middle[(index + len(self.shots)) % len(middle)]
+            if not lines and index == rounds - 2 and result != "break" and "leap" in self.PHRASES:
+                # Give the eventual loser the high ground just before the reversal.
+                # Avoid two jumps if the preceding round already used that pose.
+                kind = "rebound" if plan and plan[-1][2] == "leap" and "rebound" in self.PHRASES else "leap"
             plan.append((attacker, loser if attacker is winner else winner, kind, last))
         number = 0
         while plan:
@@ -4252,6 +4271,20 @@ class Director:
                     self._pass_cut(shot, attacker, defender, kind, beat.get("where"))
                 elif kind == "bind":
                     self._phrase(shot, attacker, defender, kind)
+                elif not lines and (kind == "kill" or kind in GORE):
+                    # Silent action can play to the movement alone. Separate the fast
+                    # counter from its payoff with a short, visible weight shift.
+                    self._string(shot, attacker, defender, 2)
+                    self._recover_standoff(shot, attacker, defender)
+                    lead, foe = shot.actors[attacker.id], shot.actors[defender.id]
+                    start = max(lead.cursor, foe.cursor)
+                    lead.until(start, attacker.stance(lead.holding))
+                    lead._add(attacker.act("slash", lead.holding), 7,
+                              to_x=place.clamp(lead.x - lead.facing * 6), rate=0)
+                    foe.until(lead.cursor, defender.stance(foe.holding))
+                    self._exchange(shot, attacker, defender, kind, beat.get("where"))
+                    # Let the landing read before the next shot, even without a caption.
+                    shot.least = max(shot.least, foe.cursor + 10)
                 else:
                     # The blow that settles it ends a combination: he beats the other's blade
                     # aside twice, then two quick cuts open the way for a kill, one for a wound.
@@ -4650,6 +4683,9 @@ def build_spec(director: Director) -> tuple[dict, list[Shot]]:
                          if event.get("op") == "prop_move"), default=0)
         start = min(shots[-1].frames - 1, completed)
         last["card"].update(at=start, frames=min(72, shots[-1].frames - start))
+    if ending.get("delay_frames"):
+        start = min(shots[-1].frames - 1, max(0, int(ending["delay_frames"])))
+        last["card"].update(at=start, frames=min(72, shots[-1].frames - start))
     last["narrative_role"] = "aftermath_payoff"
     beats.append({
         "shot_type": "establish_wide", "duration_s": 3.5, "scene_id": theme["scenes"][0], "actors": [], "props": [],
@@ -4874,11 +4910,14 @@ def _build_caption_claims(compiled: dict, shot: Shot, line: dict, cap_start: int
 
     visible: list[str] = []
     visible_actors: set[str] = set()
+    # A tracking close-up promises its subjects throughout the caption. An
+    # extra glimpsed at the edge before a pan is not a continuing subject.
+    subjects = (compiled.get("coverage") or {}).get("subjects") if cam.get("zoom") == 2 else None
     for actor in compiled.get("actors") or []:
         aid = str(actor.get("id") or "")
-        if not aid:
+        if not aid or (subjects and aid not in subjects):
             continue
-        in_view = is_fitted
+        in_view = is_fitted or bool(subjects)
         for track in actor.get("tracks") or []:
             if int(track.get("end_frame", 0)) <= cap_start or int(track.get("start_frame", 0)) >= cap_end:
                 continue
@@ -5024,6 +5063,12 @@ def finish_stage(stage_path: Path, shots: list[Shot], engine: str, play: dict | 
     for compiled, shot in zip(stage["shots"], shots):
         compiled["scene_index"] = int(shot.scene_index)
         compiled["beat_index"] = int(shot.beat_index)
+        sequences = play.get("sequences", [])
+        if 0 <= shot.scene_index < len(sequences) and not compiled.get("is_credits"):
+            seq = sequences[shot.scene_index]
+            if seq.get("atmosphere") in ("rain_neon", "cold_interior"):
+                compiled["atmosphere"] = seq["atmosphere"]
+                compiled["tension"] = shot.mood
         start = compiled["start_frame"]
         if compiled["end_frame"] - start != shot.frames:
             raise ScreenplayError(f"{compiled['id']}: compiled {compiled['end_frame'] - start} frames, staged {shot.frames}")
@@ -5043,6 +5088,26 @@ def finish_stage(stage_path: Path, shots: list[Shot], engine: str, play: dict | 
                 center_x = cam_spec[1] + VIEW_W // 4
                 cam_spec = ("fixed", shot.place.camera_x(center_x))
             compiled["camera"] = _camera(cam_spec, shot.place.ground, shot.portrait_x)
+            if shot.kind in {"calm", "fight"}:
+                direct_shot(compiled, play, (shot.place.width, shot.place.height))
+        if 0 <= shot.scene_index < len(sequences) and not compiled.get("is_credits"):
+            beats = seq.get("beats", [])
+            if 0 <= shot.beat_index < len(beats):
+                beat = beats[shot.beat_index]
+                states = beat.get("scene_state", {})
+                compiled.setdefault("scene_state", {}).update(states)
+                pulse = beat.get("pulse_state", {})
+                target = pulse.get("target")
+                if target in states and pulse.get("off"):
+                    period = max(6, int(pulse.get("period", 24)) // 2) * 2
+                    for offset in range(period // 2, shot.frames, period // 2):
+                        state = pulse["off"] if offset % period else states[target]
+                        compiled["events"].append({"frame": start + offset, "op": "scene_state",
+                                                   "target": target, "state": state})
+                    compiled["events"].sort(key=lambda event: event["frame"])
+            wide = compiled.get("camera", {}).get("landscape", {})
+            if "wide_y" in seq and wide.get("zoom") == 1 and shot.place:
+                wide["y"] = max(0, min(int(seq["wide_y"]), shot.place.height - 180))
         # Two people who change sides in the picture have passed each other: one walked round the
         # other, or they closed and crossed. The picture checker reads a change of sides as a
         # mistake, so the shot has to say that the change is the story. The tracks here are the
@@ -5083,6 +5148,10 @@ def finish_stage(stage_path: Path, shots: list[Shot], engine: str, play: dict | 
         compiled.setdefault("beat_index", -1)
     stage["captions"] = captions
     stage["audio_tracks"] = stage["audio_tracks"] + voices
+    from scene_interactions import compile_interactions
+    compile_interactions(stage, play)
+    from environment_audio import add_environment_audio
+    add_environment_audio(stage, stage_path.parent)
     stage["voice_engine"] = engine
     # The score: the world's recorded cues laid under the whole film by what each shot is, in
     # place of the theme's one short loop. A screenplay may name a set ("music"), turn it off

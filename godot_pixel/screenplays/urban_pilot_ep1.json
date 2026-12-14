@@ -3,10 +3,12 @@
   "title": "都市怪谈·第一夜：无脸店员",
   "subtitle": "雨夜三点十七 · 街角便利店",
   "end_card": {
+    "delay_frames": 52,
     "title": "无脸店员",
     "text": "未完待续"
   },
   "theme": "urban",
+  "narration": "selective",
   "language": "zh",
   "narrator_voice": "Meiyin",
   "gore": false,
@@ -72,6 +74,10 @@
     {
       "type": "scene",
       "place": "urban_konbini_night",
+      "atmosphere": "rain_neon",
+      "glass_panels": [[119, 194, 49, 68], [174, 194, 41, 68], [225, 216, 34, 39], [269, 194, 42, 68], [318, 194, 42, 68]],
+      "glass_base_y": 278,
+      "wet_ground_y": 279,
       "time": "night",
       "beats": [
         {
@@ -123,6 +129,7 @@
           "thing": "lamp",
           "state": "on",
           "pocket": "phone",
+          "narrate": false,
           "at": 0.50,
           "pace": "walk",
           "mood": "tense",
@@ -134,6 +141,7 @@
           "do": "turn",
           "who": "clerk_yao",
           "mood": "threat",
+          "narrate": false,
           "text": "那人转过身来，惨白的脸上没有五官。"
         },
         {
@@ -142,6 +150,7 @@
           "to": 0.62,
           "pace": "walk",
           "mood": "threat",
+          "narrate": false,
           "text": "无脸店员弓着身子，慢慢逼近。"
         },
         {
@@ -174,6 +183,7 @@
           "to": 0.36,
           "pace": "run",
           "mood": "fight",
+          "narrate": false,
           "meanwhile": {"clerk_yao": "stalk", "linmo": "step_back"},
           "text": "陶玄清踏雨奔来，挡在林默身前。"
         },
@@ -206,6 +216,7 @@
           "throw_at": "clerk_yao",
           "thing": "talisman",
           "mood": "fight",
+          "narrate": false,
           "meanwhile": {"linmo": "step_back"},
           "text": "燃火黄符正中胸口，金光炸开！"
         },
@@ -241,6 +252,7 @@
           "do": "hold",
           "wide": true,
           "mood": "aftermath",
+          "narrate": false,
           "text": "夜雨不止，陶玄清缓步收剑。"
         },
         {
@@ -253,13 +265,15 @@
     {
       "type": "scene",
       "place": "corridor_office",
+      "atmosphere": "cold_interior",
+      "wide_y": 80,
       "time": "night",
       "beats": [
         {
           "do": "enter",
           "who": "daoist",
           "from": "left",
-          "to": 0.60,
+          "to": 0.63,
           "facing": "left",
           "pace": "walk",
           "mood": "tense",
@@ -269,7 +283,7 @@
           "do": "enter",
           "who": "linmo",
           "from": "left",
-          "to": 0.36,
+          "to": 0.45,
           "facing": "back",
           "pace": "walk",
           "text": "两人沿走廊走向右边紧闭的电梯。"
@@ -295,7 +309,7 @@
         {
           "do": "use",
           "who": "daoist",
-          "at": 0.60,
+          "at": 0.63,
           "lane": "far",
           "facing": "left",
           "pace": "walk",
@@ -307,7 +321,7 @@
         {
           "do": "walk",
           "who": "linmo",
-          "to": 0.36,
+          "to": 0.45,
           "facing": "back",
           "pace": "walk",
           "meanwhile": {"daoist": "guard"},
@@ -320,6 +334,10 @@
         },
         {
           "do": "draw_blade",
+          "narrate": true,
+          "wide": true,
+          "scene_state": {"indicator": "alert"},
+          "pulse_state": {"target": "indicator", "off": "normal", "period": 18},
           "who": "daoist",
           "meanwhile": {"linmo": "guard"},
           "text": "紧闭的电梯门上方，楼层红灯骤然闪烁。"

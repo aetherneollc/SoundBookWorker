@@ -5,6 +5,7 @@ const FONT_SIZE := 12
 const INK_ABOVE := 10
 const LINE_STEP := 14
 const RoadArt = preload("res://road_art.gd")
+const EnvironmentFX = preload("res://environment_fx.gd")
 const JuiceFX = preload("res://juice_fx.gd")
 const IsoBattlefield = preload("res://iso_battlefield.gd")
 
@@ -200,6 +201,8 @@ func _draw() -> void:
 	if struck >= 0:
 		_paint_impact_frame(cam, struck)
 	_paint_effects(scene, shot, frame, cam)
+	if draw_scale == 1:
+		EnvironmentFX.foreground(master, shot, frame)
 	var shake := JuiceFX.compute_shake(shot, frame)
 	_present(cam, shake)
 	_paint_closeup_plate(shot)
@@ -260,6 +263,15 @@ func _actor_samples(shot: Dictionary, index: int) -> Dictionary:
 		samples[str(actor.id)] = _sample_track(actor, index)
 	return samples
 
+func _combat_progress(t: float, action: String, distance: float, facing: int, trail: int) -> float:
+	# Preserve authored end points, holds and the linear gait of walking sheets.
+	# A reaction travels fastest immediately after contact, then loses momentum.
+	if action in ["hit", "die", "dodge_back"] or (action == "parry" and distance * facing < 0.0):
+		return t * (2.0 - t)
+	if action == "slash" and trail > 0 and distance * facing > 0.0:
+		return t * t * (3.0 - 2.0 * t)
+	return t
+
 func _sample_track(actor: Dictionary, index: int) -> Dictionary:
 	var tracks: Array = actor.get("tracks", [])
 	var track: Dictionary = tracks[0] if not tracks.is_empty() else {}
@@ -279,11 +291,18 @@ func _sample_track(actor: Dictionary, index: int) -> Dictionary:
 		t = clampf(float(index - start) / float(span - 1), 0.0, 1.0)
 	var origin: Array = track.get("from", [0, 0])
 	var dest: Array = track.get("to", origin)
+	var action := str(track.get("action", "idle"))
+	var facing := int(track.get("facing", 1))
+	var ghosts := int(track.get("ghost", 0))
+	var dx := float(dest[0]) - float(origin[0])
+	var previous := maxf(0.0, t - 1.0 / float(maxi(1, span - 1)))
+	var progress := _combat_progress(t, action, dx, facing, ghosts)
+	var last_progress := _combat_progress(previous, action, dx, facing, ghosts)
 	return {
-		"x": roundi(lerpf(float(origin[0]), float(dest[0]), t)),
+		"x": roundi(lerpf(float(origin[0]), float(dest[0]), progress)),
 		"y": roundi(lerpf(float(origin[1]), float(dest[1]), t)),
-		"action": str(track.get("action", "idle")),
-		"facing": int(track.get("facing", 1)),
+		"action": action,
+		"facing": facing,
 		"dir": str(track.get("dir", "front")),
 		"start": start,
 		"end": end,
@@ -301,8 +320,9 @@ func _sample_track(actor: Dictionary, index: int) -> Dictionary:
 		"hop": int(track.get("hop", 0)),
 		"wounds": track.get("wounds", []),
 		"gore": track.get("gore", {}),
-		"ghost": int(track.get("ghost", 0)),
-		"vx": (float(dest[0]) - float(origin[0])) / float(maxi(1, span - 1)),
+		"ghost": ghosts,
+		"vx": dx * (progress - last_progress),
+		"travelled": absf(dx * progress),
 	}
 
 func _prop_runtime(shot: Dictionary, index: int) -> Array:
@@ -572,6 +592,8 @@ func _prepare_character(char_id: String) -> Dictionary:
 		"grip_anchors": grip_anchors,
 		"schema_version": schema_version,
 	}
+	if render_mode == "pixel":
+		preload("res://combat_pose.gd").prepare(packed, data)
 	characters[char_id] = packed
 	return packed
 
@@ -2393,6 +2415,47 @@ func _paint_vehicle_interior(spec: Dictionary) -> void:
 	_car_rect(cx - 31, 278, cx - 27, 279, warm)
 	_car_rect(cx + 27, 278, cx + 31, 279, Color8(102, 179, 160))
 
+# Grade only the scenery so silhouettes remain legible against busy night plates.
+func _night_backdrop(shot: Dictionary, actors: Dictionary) -> void:
+	var style := str(shot.get("atmosphere", ""))
+	if style == "" or draw_scale != 1:
+		return
+	var wet := style == "rain_neon"
+	var size := master.get_size()
+	var local := frame - int(shot.start_frame)
+	var dim := 112 if wet else 82
+	if shot.get("tension") == "threat":
+		dim = 155 + roundi(42.0 * exp(-float(local) / 5.0))
+	elif wet and frame % 157 in [0, 1, 5]:
+		dim += 30
+	var veil := Image.create_empty(size.x, size.y, false, Image.FORMAT_RGBA8)
+	veil.fill(Color8(7, 14, 42, dim))
+	for k in range(6):
+		var width := maxi(1, roundi(size.x * 0.032))
+		var tint := Color8(4, 10, 30, mini(228, dim + (6-k)*9))
+		for edge in [k*width, size.x-(k+1)*width]:
+			veil.fill_rect(Rect2i(edge, 0, width, size.y), tint)
+	master.blend_rect(veil, Rect2i(Vector2i.ZERO, size), Vector2i.ZERO)
+	if not wet:
+		return
+	# Ripples are anchored in world space and keep running across camera cuts.
+	for k in range(38):
+		var age := (frame + k*7) % 19
+		if age > 9:
+			continue
+		var n := k*997 + floori(float(frame+k*7)/19.0)*113
+		var x := posmod(n*53, size.x)
+		var y := size.y - 1 - posmod(n*37, 35)
+		var w := 1 + floori(age*0.42)
+		var tint := Color8(88, 111, 154).lerp(Color8(18, 24, 47), age/10.0)
+		master.fill_rect(Rect2i(x-w, y, w*2, 1), tint)
+	for actor in actors.values():
+		if actor.get("action", "") not in ["run", "walk", "dash"]:
+			continue
+		var t := frame % 8
+		for side in [-1, 1]:
+			_plot(int(actor.x)+side*(3+t), int(actor.y)-roundi(0.28*t*(8-t)), Color8(151,183,214))
+
 func _paint_world(scene: Dictionary, states: Dictionary, actors: Dictionary, prop_items: Array, cam: Dictionary = {}, anim_frame: int = -1, shot: Dictionary = {}) -> void:
 	paint_scene_id = str(shot.get("scene_id", ""))
 	paint_scene_animates = _scene_animates(scene)
@@ -2457,6 +2520,9 @@ func _paint_world(scene: Dictionary, states: Dictionary, actors: Dictionary, pro
 		var layer: Dictionary = values[name]
 		var image: Image = layer.image
 		master.blend_rect(image, Rect2i(0, 0, image.get_width(), image.get_height()), Vector2i(int(layer.x), int(layer.y)))
+	_night_backdrop(shot, actors)
+	if draw_scale == 1:
+		EnvironmentFX.background(master, shot, frame)
 	var draw_list: Array = []
 	var order := 0
 	for actor_id in actors:
@@ -2662,13 +2728,17 @@ func _draw_actor(scene: Dictionary, sample: Dictionary, actor_id: String, prop_i
 		_paint_wet_reflection(image, top, int(sample.y))
 	var ghosts := int(sample.get("ghost", 0))
 	var ghost_vx := float(sample.get("vx", 0.0))
-	if ghosts > 0 and divisor == 1 and absf(ghost_vx) >= 1.0:
-		var max_offset := 30
+	if ghosts > 0 and divisor == 1 and absf(ghost_vx) >= 5.0:
+		# Only show where a fast actor has actually been. Long dashes used to
+		# stack three bright copies on the same clamped pixel.
+		var max_offset := mini(22, roundi(float(sample.get("travelled", 0.0))))
+		var last_offset := 999
 		for k in range(mini(ghosts, 3), 0, -1):
-			var raw_dx := roundi(ghost_vx * float(k) * 2.4)
+			var raw_dx := roundi(ghost_vx * float(k) * 0.85)
 			var ghost_dx := clampi(raw_dx, -max_offset, max_offset)
-			if ghost_dx == 0:
-				ghost_dx = (4 * k) if ghost_vx > 0.0 else (-4 * k)
+			if abs(ghost_dx - last_offset) < 4 or ghost_dx == 0:
+				continue
+			last_offset = ghost_dx
 			_commit_sprite(_ghosted(image, k), top - Vector2i(ghost_dx, 0))
 	var keep_ratio := 1.0
 	if sill_clip_px > 0 and image.get_height() > 0:
@@ -2762,17 +2832,17 @@ func _flashed(image: Image, mode: int) -> Image:
 	return out
 
 func _ghosted(image: Image, k: int) -> Image:
-	# Up to three dash silhouettes in a cool cyan-ice tone, spaced behind a fast figure.
+	# Retain the costume palette so the trail reads as movement, not a second actor.
 	var key := "h%d|%d" % [image.get_instance_id(), k]
 	if _flash_cache.has(key):
 		return _flash_cache[key]
 	var out: Image = image.duplicate()
-	var alpha := clampi(145 - (k - 1) * 40, 50, 145)
+	var alpha := clampi(72 - (k - 1) * 23, 20, 145)
 	for gy in out.get_height():
 		for gx in out.get_width():
 			var c: Color = out.get_pixel(gx, gy)
 			if c.a8 > 0:
-				out.set_pixel(gx, gy, Color8(mini(255, int(c.r8 * 0.30 + 95.0)), mini(255, int(c.g8 * 0.35 + 175.0)), mini(255, int(c.b8 * 0.40 + 235.0)), alpha))
+				out.set_pixel(gx, gy, Color8(c.r8, c.g8, c.b8, roundi(c.a * alpha)))
 	_flash_cache[key] = out
 	return out
 
@@ -3888,6 +3958,16 @@ func _camera(shot: Dictionary, actors: Dictionary) -> Dictionary:
 		win_h = int(float(logical_h) / 2.0)
 		x = clampi(int(punch[0]) - (win_w >> 1), 0, maxi(0, master.get_width() - win_w))
 		y = clampi(int(punch[1]) - (win_h >> 1), 0, maxi(0, master.get_height() - win_h))
+	# A head-and-shoulders cut starts on the first actual frontal sprite.
+	var insert: Dictionary = spec.get("face_insert", {})
+	if not insert.is_empty():
+		var elapsed := frame - int(shot.start_frame) - int(insert.offset)
+		if elapsed >= 0 and elapsed < int(insert.frames):
+			zoom = 4
+			win_w = logical_w >> 2
+			win_h = logical_h >> 2
+			x = clampi(int(insert.center[0]) - (win_w >> 1), 0, maxi(0, master.get_width() - win_w))
+			y = clampi(int(insert.center[1]) - (win_h >> 1), 0, maxi(0, master.get_height() - win_h))
 	return {"x": x, "y": y, "w": win_w, "h": win_h, "zoom": zoom}
 
 # A frame taken off the scene: the picture is scaled until it fills the frame, and the window
@@ -4022,6 +4102,14 @@ func _fitted_region(cam: Dictionary) -> Image:
 func _paint_effects(scene: Dictionary, shot: Dictionary, index: int, cam: Dictionary) -> void:
 	var weather := Rect2i(int(cam.x), int(cam.y), int(cam.w), int(cam.h))
 	var scene_data: Dictionary = scene.data
+	if shot.get("atmosphere") == "rain_neon" and draw_scale == 1:
+		for k in range(84):
+			var x := posmod(k*97 + k*k*11 - index, master.get_width())
+			var y := posmod(k*71 + index*(5+k%4), master.get_height())
+			for j in range(2+k%5):
+				var px := x - floori(j*0.23)
+				if px >= 0 and y+j < master.get_height():
+					_plot(px, y+j, master.get_pixel(px, y+j).lerp(Color8(177,210,246), 0.32))
 	for item in scene_data.get("ambient", []):
 		if str(item.get("type", "")) != "effect":
 			continue
