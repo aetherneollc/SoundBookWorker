@@ -95,9 +95,22 @@ def contact(dt,attacking,window):
     if attacking:return ramp((phase+.57)/.55)*(1-ramp((phase-.05)/.48))
     return ramp((phase+.91)/.88)*(1-ramp((phase-.09)/.78))
 
+LAND=.70
+
+def recoil(age):
+    # Delayed peak, then a small opposing recovery.
+    if age<=0:return 0.
+    from math import exp,sin
+    return 1.47*exp(-4.9*age)*sin(17*age)
+
+def bounce(age):
+    if age<0:return 0.
+    return sum(4*h*u*(1-u) for a,b,h in [(0,.36,.158),(.36,.54,.036)]
+               if 0<(u:=(age-a)/(b-a))<1)
+
 def collapse(mode,k):
     if mode=='crack':return ramp((k-.78)/.22)*.23,.59*ramp((k-.78)/.22)
-    if mode=='drift':return .23+.77*ramp(k*2.1),.59+7.41*min(1,k/.78)**2
+    if mode=='drift':return .23+.77*ramp(k*4.1),.59+7.41*min(1,k/LAND)**2
     return 0,0
 
 def cues(mode,duration,seed):

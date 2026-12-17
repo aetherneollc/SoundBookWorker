@@ -47,6 +47,14 @@ def battle(cam, t, dur, tone, put, noise, wind, x):
                 put(when, noise[:4300] * np.exp(-x[:4300] * 48) * 0.068, 0.12)
     if mode not in KINDS:
         put(t, 0.18 * wind + 0.034 * np.sin(6.283 * (139 * x - 5 * x * x)) * np.sin(np.pi * x / dur) ** 2)
+    if mode=='drift':
+        from siege_plan import LAND
+        for delay,gain in [(0,1),(.36,.34),(.54,.12)]:
+            when=t+dur*LAND+delay
+            _kick(put,when,.39*gain)
+            put(when,wind*1.64*gain*np.exp(-x*6))
+            put(when,noise*.14*gain*np.exp(-x*56))
+            tone(when,48,.25*gain,1.42)
     for j, rel in enumerate(cues(mode, dur, zone * 10 + index)):
         pan = (-1) ** j * 0.42
         when = t + rel

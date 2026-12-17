@@ -52,7 +52,7 @@ def helm(enemy):
     box(.197,.011,0,.042,.109,.309,ink)
     unlit();box(.222,.014,0,.019,.045,.28,led);lit()
     for j in (-1,0,1):box(.205,-.099,.045*j,.015,.058,.018,gun)
-def sentinel(s,x,y,lean,crouch,step,kick,target,contact,k,mode,active,dead):
+def sentinel(s,x,y,lean,crouch,step,kick,target,contact,k,mode,active,dead,plant=None):
     f=-s;enemy=s==1
     paint=red if enemy else shell
     led=hot if enemy and not dead else ice
@@ -63,7 +63,7 @@ def sentinel(s,x,y,lean,crouch,step,kick,target,contact,k,mode,active,dead):
     for h in (-1,1):
         phase=step+h*pi*.5
         stride=sin(phase) if step else .48*h
-        foot=(x-.17*lean*f+stride*.39,.115+y+(.198*max(0,cos(phase)) if step else 0),.19*h)
+        foot=((plant if plant is not None else x-.17*lean*f)+stride*.39,.115+y+(.198*max(0,cos(phase)) if step else 0),.19*h)
         if h==1:foot=add(foot,(f*kick*.82,1.13*kick,0))
         a=add(base,(0,-.025,.176*h))
         knee=joint(a,foot,(f,0,h*.17),.548)
@@ -103,7 +103,7 @@ def sentinel(s,x,y,lean,crouch,step,kick,target,contact,k,mode,active,dead):
                 rod_a(hand,prev_tip,.036,led,.22*contact,.012,8)
             end_blend();lit()
             beam(add(hand,(0,.14,0)),add(hand,(0,-.14,0)),.038,brass)
-from siege_plan import collapse,contact
+from siege_plan import collapse,contact,LAND,bounce,recoil
 
 def bridge_split(opening):
     # Each leaf pivots on a fixed abutment. The independent pipe stays intact.
@@ -155,10 +155,15 @@ def duel(mode,zone,index,t,dur):
     if running and k<.32:dist+=2-6*k
     shake=impact*.096
     opening,offset=collapse(mode,k)
+    age=t-LAND*dur
     if mode=='crack':dist=5.45;camy=2.4;arc=.23
     if mode=='drift':
         arc=.18;dist=6.4;camy=1.56
-        if k>.8:offset=4.65;ty=1;dist=4.24;camy=1.3
+        camy+=.135*recoil(age)
+        dist-=1.9*ease((k-.55)*3)
+        ty-=.56*ease((k-.41)*3)
+        if k>.88:
+            camy=4.8;ty=4.27;dist=3.93;arc=-.31+.44*(k-.88)/.12
     lens((tx+dist*sin(arc),camy+shake*sin(70*t)-offset,dist*cos(arc)),(tx+shake*cos(87*t),ty-offset,0),40 if close else 48,zone)
     if mode in ('drift','crack'):
         world(zone,False)
@@ -166,7 +171,8 @@ def duel(mode,zone,index,t,dur):
     else:world(zone,True)
     for s in (-1,1):
         moving=running or mode in ('recoil','stand')
-        retreat=impact*.17 if attack!=s else 0
+        response=sum(recoil(t-at) for j,at in enumerate(hits) if (-1 if (j+seed)%2 else 1)!=s)
+        retreat=response*.21 if mode not in ('crack','drop') else 0
         d=1.06-.211*strike+retreat
         if running:d+=1.56*(1-ease(k*5))
         if mode=='recoil':d+=.33*ease(k*3)
@@ -185,15 +191,28 @@ def duel(mode,zone,index,t,dur):
         if hits and not lock and mode not in ('storm','shield','drop','pulse','crack'):
             reach=contact(dt,s==attack,window)
             if s!=attack:
-                lean=.07-.36*impact
+                lean=.07-.42*response
                 low+=.17*reach
             if mode in ('kick','sweep') and s==attack:reach=0
         if mode=='drift':
-            push(s*d,y+1-.54*ease(k*1.32),0,s*74*ease(k*1.32),Z)
+            turn=ease(k/LAND)
+            d+=.45*turn
+            y+=bounce(age)
+            push(s*d,y+1-.52*turn,0,s*(81*turn+7*recoil(age)),Z)
             move(-s*d,-y-1,0)
 
-        sentinel(s,s*d,y,lean,low,t*10+s if moving else 0,boot,target,reach,k,mode,windup if s==attack else 0,mode=='silence' and s==1)
+        sentinel(s,s*d,y,lean,low,t*10+s if moving else 0,boot,target,reach,k,mode,windup if s==attack else 0,mode=='silence' and s==1,plant=s*1.06 if mode in ('cross','counter','kick','block','combo','slash','duck') else None)
         if mode=='drift':pop()
+    if mode=='drift' and age>=0:
+        for s in (-1,1):
+            push(s*1.51,-8,0);shadow(0,0,2.45,1.16);pop()
+            if age<1.22:
+                blend(True)
+                for j in range(14):
+                    a=j*2.4
+                    r=(.09+age*.53)
+                    ball_a(s*1.51+cos(a)*age*2,-7.88+age*(.36+j%4*.16),sin(a)*age,r*2,r,r,'ac886a',.46*(1-age/1.22))
+                end_blend()
     if lock and mode=='lock':blast(target,t%.46,.26,seed)
     if mode in ('lock','rip','pulse'):
         unlit();blend(True)

@@ -49,3 +49,14 @@ class TestSiege(unittest.TestCase):
         self.assertEqual(collapse('drift',1),(1,8))
         self.assertGreater(contact(-.2,False,.39),contact(-.2,True,.39))
         self.assertEqual(contact(0,False,.39),contact(0,True,.39))
+
+    def test_landing_and_recovery(self):
+        from siege_plan import LAND, collapse, recoil, bounce
+        self.assertEqual(collapse('drift', LAND), collapse('drift', 1))
+        self.assertEqual([bounce(t) for t in (-1, 0, .36, .54, 1)], [0]*5)
+        self.assertGreater(bounce(.18), bounce(.45))
+        self.assertGreater(bounce(.45), 0)
+        self.assertEqual(recoil(-.02), 0)
+        self.assertGreater(recoil(.08), 0)
+        self.assertLess(recoil(.25), 0)
+        self.assertLess(abs(recoil(1.5)), .002)
