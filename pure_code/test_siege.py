@@ -60,3 +60,10 @@ class TestSiege(unittest.TestCase):
         self.assertGreater(recoil(.08), 0)
         self.assertLess(recoil(.25), 0)
         self.assertLess(abs(recoil(1.5)), .002)
+
+    def test_retimed_cast_cache(self):
+        from siege_plan import shot_cache_state
+        shifted = [[ROWS[0][0]+1, *ROWS[0][1:]], *ROWS[1:]]
+        for i, row in enumerate(ROWS[1:], 1):
+            same = shot_cache_state(ROWS,i) == shot_cache_state(shifted,i)
+            self.assertEqual(same, row[1] in CUTS)

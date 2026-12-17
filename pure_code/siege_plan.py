@@ -127,3 +127,11 @@ def cues(mode,duration,seed):
     if mode in ('burst','volley','fire','strike','salvo','hunt','pulse','drop','fall'):
         return [duration*k for k in (.22,.37,.51,.74,.82)]
     return []
+
+
+def shot_cache_state(rows, i):
+    # Faces and speech in West shots use absolute episode time.
+    tag = rows[i][1]
+    if tag in CUTS:
+        return ('siege', tag)
+    return ('west', tag, sum(row[0] for row in rows[:i]))

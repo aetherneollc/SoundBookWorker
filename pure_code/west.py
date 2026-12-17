@@ -21,7 +21,7 @@ def frame(t,index,k,rows=None):
  if shot=='pair' and k<.42:
   camera((-.213,1.534,1.08-.24*k),(.439,1.51,0),31)
   street(0)
-  push(.467,0,0,90);human(t,True,look=39);pop()
+  push(.467,0,0,90);human(t,True,look=31-19*ease((k-.22)*5));pop()
   return finish()
  if shot=='gate' and k<.63:
   a=6.283*k*2.04
@@ -93,7 +93,7 @@ def frame(t,index,k,rows=None):
      human(t,look=-12,reach=(.151,1.13,.467+x-.27*ease((k-.75)*4)))
      pop()
      push(.467,0,0,90)
-     human(t,True,look=8,reach=(.153,1.15,(.467-x-.23*(1-ease(k*4)))/.93))
+     human(t,True,look=8,reach=(.153,1.13/.93,(.467-x-.18*(1-ease(k*4)))/.93))
      pop()
     else:
      for s in [-1,1]:

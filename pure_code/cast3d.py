@@ -91,6 +91,16 @@ def _human(t,female=False,run=False,carry=False,look=0,reach=None,keeper=False,c
    palm=(s*.345*cos(crank),1.34-hip+s*.345*sin(crank),-.387)
    mid=[(v+w)*.5 for v,w in zip((x,.464,0),palm)]
    elbow=(mid[0]+s*.067,mid[1]-.095,mid[2]+.033)
+  # Solve the elbow in the shoulder/wrist plane with the old pose as pole.
+  shoulder=(x,.464,0)
+  v=tuple(b-a for a,b in zip(shoulder,palm))
+  length=max(.001,hypot(*v))
+  mid=tuple(a+.5*b for a,b in zip(shoulder,v))
+  pole=tuple(a-b for a,b in zip(elbow,mid))
+  proj=sum(a*b for a,b in zip(pole,v))/length**2
+  perp=tuple(a-proj*b for a,b in zip(pole,v))
+  lift=sqrt(max(0,.301**2-.25*length**2))/max(.001,hypot(*perp))
+  elbow=tuple(a+lift*b for a,b in zip(mid,perp))
   ball(x,.448,0,.164,.164,.187,coat)
   rod((x,.464,0),elbow,.084,coat,.061)
   ball(*elbow,.13,.139,.14,ink)
@@ -101,13 +111,13 @@ def _human(t,female=False,run=False,carry=False,look=0,reach=None,keeper=False,c
   ball(palm[0]-.039*s,palm[1]+.05,palm[2]+.003,.047,.053,.085,boot)
   band=tuple(v*.65+w*.35 for v,w in zip(elbow,(x,.464,0)))
   rod(band,tuple(v*.52+w*.48 for v,w in zip(elbow,(x,.464,0))),.084,scarf)
-  box(.222*s,.446,-.003,.154,.065,.165,pants)
+  ball(.218*s,.461,-.003,.164,.084,.176,pants)
  if carry:
   push(0,.245,-.325);crate();pop()
  # layered collar, scarf tail and head
- rod((0,.47,0),(0,.65,0),.084,'c4805f')
- ball(0,.527,0,.368,.132,.342,scarf)
- ball(0,.581,0,.329,.091,.322,scarf)
+ rod((0,.47,0),(0,.65,0),.063,'c4805f')
+ ball(0,.516,0,.341,.091,.275,scarf)
+ push(0,.557,0,7,Z);ball(0,0,0,.298,.091,.249,scarf);pop()
  if female:
   v=(.119,.54,.116)
   for j in range(7):

@@ -135,5 +135,6 @@ def bind(rows):
             d.text((640,644),line,font=font(32),fill='white',stroke_width=3,stroke_fill='#0c1b2a',anchor='mm')
         return im
     draw.local_clock=True
-    draw.cache_state=lambda i: ('siege',rows[i][1])
+    from siege_plan import shot_cache_state
+    draw.cache_state=lambda i: shot_cache_state(rows, i)
     return draw
