@@ -1,0 +1,11 @@
+{
+ "rooms":{
+  "depot":{"name":"北站物资库","color":"28655f","floor":"594c46","label":"配给窗口","seed":19},
+  "clinic":{"name":"西巷急救站","color":"2e557f","floor":"586975","label":"急救药品","seed":41}
+ },
+ "cast":{
+  "林遥":{"voice":"Xiaoyu","type":"female","coat":"d4762c","scarf":"be2a31"},
+  "沈砾":{"voice":"Zhiming","type":"male","coat":"336383","scarf":"eeaa40"},
+  "老周":{"voice":"Weiguo","type":"keeper","coat":"4b6943","scarf":"d2c594"}
+ }
+}

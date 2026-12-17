@@ -1,0 +1,143 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SoundBook · 纯代码片场</title>
+<style>
+*{box-sizing:border-box}body{background:#10161c;color:#eeefea;max-width:1250px;margin:auto;padding:32px;font:15px/1.65 system-ui}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid #37414a;margin-bottom:24px;padding-bottom:20px}small,a{color:#86d9c8}h1,h2,p{margin:0 0 12px}h2{font-size:18px}main{display:grid;grid-template-columns:1fr 1.1fr;gap:23px}section{background:#1b232c;padding:22px;border-radius:14px;margin-bottom:18px}input,textarea,select,button{font:inherit;color:inherit;background:#111920;border:1px solid #414f5c;border-radius:7px;padding:9px}input,textarea{display:block;width:100%;margin:6px 0 15px}button{cursor:pointer;padding:8px 15px}button:hover{border-color:#86d9c8}.go{background:#fcbd6e;color:#151b21;font-weight:bold}summary{cursor:pointer}p,details{color:#b6c2cd;font-size:14px}video{background:#080d13;width:100%;aspect-ratio:16/9;border-radius:9px}article{padding:12px 0;border-top:1px solid #364350}#msg{color:#fcbd6e;white-space:pre-wrap}a{margin-right:14px}button:disabled{opacity:.55}@media(max-width:830px){main{display:block}body{padding:12px}}
+#net{font-size:13px;color:#fcbd6e}button:disabled{opacity:.5;cursor:wait}article button{margin:4px 8px 4px 0}progress{width:100%;accent-color:#86d9c8}#check{white-space:pre-wrap;max-height:230px;overflow:auto;color:#c6ddd9}textarea{resize:vertical}article{overflow-wrap:anywhere}
+</style>
+<header><div><small>SOUNDBOOK　/　LOCAL STUDIO</small><h1>纯代码片场</h1></div><small>● 本地 MOSS　 · 　720p　 · 　24 fps</small></header>
+<div id="net" role="status"></div><main><section><div class="row"><h2>分集制作</h2><select id="style"><option value="stage">室内片场 · 跨集续作</option><option value="west">废土西巷</option><option value="sea">海上灯塔</option></select></div>
+<p id="continuation"></p><label>片名<input id="title" maxlength="19" required></label>
+<label>故事梗概<textarea id="idea" rows="3" placeholder="可从 Studio 分集页带入，或在这里输入"></textarea></label>
+<div class="row"><button id="plan">Gemini 编排分镜</button><button id="auto">编排并制作</button></div>
+<p>以上两项会把梗概发给 Gemini，可能产生费用。直接编辑下方对白可全程离线。</p>
+<div class="row"><b>镜头与对白</b><button id="sample">载入示例</button></div>
+<p id="roles"></p><details><summary>可用镜头与格式</summary><span id="catalog"></span></details>
+<textarea id="text" rows="10" spellcheck="false"></textarea>
+<div id="check"></div><div class="row"><button id="preview">预检分镜</button><button class="go" id="run">本地生成成片</button><small>同一剧本复用已完成任务</small></div><div id="msg" role="status"></div>
+</section><div><section><h2 id="watch">成片预览</h2><video id="player" controls preload="metadata"></video></section>
+<section><h2>本机制作队列</h2><p id="config"></p><div id="list">等待连接</div></section></div></main>
+<script>
+const el=id=>document.getElementById(id), val=id=>el(id).value.trim()
+let busy=false,poll=0
+const draftKey='pure-code-drafts-v2'
+function remember(){
+ if(!meta)return
+ try{sessionStorage.setItem(draftKey+val('style'),JSON.stringify({title:el('title').value,idea:el('idea').value,text:el('text').value,parentJob,label:el('continuation').textContent}));sessionStorage.setItem(draftKey,val('style'))}catch{}
+}
+function restore(){
+ try{
+  const draft=JSON.parse(sessionStorage.getItem(draftKey+val('style')))
+  if(!draft)return false
+  for(const key of ['title','idea','text'])el(key).value=draft[key]||''
+  parentJob=draft.parentJob||'';el('continuation').textContent=draft.label||''
+  return true
+ }catch{return false}
+}
+function clearCheck(){el('check').textContent='';el('msg').textContent=''}
+let parentJob="",meta,chosen='',last=''
+async function request(url,data){
+ const r=await fetch(url,{signal:AbortSignal.timeout(url==='/plan'?170000:30000),...data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{}})
+ let v
+ try{v=await r.json()}catch{throw Error('本机服务返回异常，HTTP '+r.status)}
+ if(!r.ok)throw Error(v.error||r.status);return v
+}
+function info(){
+ const id=val('style')
+ el('roles').textContent='每行写「角色：台词」，角色可用 '+meta.cast[id].join('、')
+ el('catalog').textContent='可选前缀 [镜头名]，只写前缀表示静默。'+[...new Set(meta.templates[id].map(r=>r[1]))].join(' · ')
+}
+function sample(){
+ const id=val('style')
+ parentJob="";el('continuation').textContent=''
+ if(id==='stage'){
+  el('title').value='西巷急件'
+  el('text').value='[depot]沈砾：半桶。够孩子们撑到天黑。\n林遥：他们盯上滤芯了。\n[handoff]林遥：滤芯给我。你去开车。\n[clinic]林遥：找到了！西巷十七号。'
+  return
+ }
+ el('title').value=id==='west' ?'送水的人':'第三次闪光'
+ el('text').value=meta.templates[id].map(r=>'['+r[1]+']'+(r[2]?r[2]+'：'+r[3]:'')).join('\n')
+}
+async function submit(action){
+ if(busy)return
+ busy=true;clearCheck();remember()
+ const msg=el('msg');msg.textContent='正在处理…'
+ const buttons=[...document.querySelectorAll('main > section button,select,textarea,input')];buttons.forEach(b=>b.disabled=true)
+ try{
+  const style=val('style'),title=val('title')
+  if(!title)throw Error('请填写片名')
+  if(['auto','plan'].includes(action)){
+   if(!val('idea'))throw Error('请先填写故事梗概')
+   if(val('text')&&!confirm('生成的分镜会覆盖当前对白，继续吗？')){msg.textContent='已取消';return}
+   el('text').value=(await request('/plan',{style,title,idea:val('idea')})).text
+   remember()
+  }
+  const body={style,title,text:val('text'),continue_from:parentJob}
+  if(!body.text)throw Error('请先填写对白或载入示例')
+  const report=await request('/preview',body)
+  el('check').textContent=report.count+' 镜 · 预计 '+report.seconds+' 秒（按配音调整）\n'+report.shots.map((r,i)=>(i+1)+'  '+r.camera+'  '+r.duration+'s  '+r.speaker+' '+r.line).join('\n')+'\n结束状态 '+JSON.stringify(report.final)
+  if(action==='preview'){msg.textContent='分镜预检通过，未启动渲染';return}
+  if(action==='plan'){msg.textContent='分镜已填入，可继续修改。';return}
+  const job=await request('/jobs',body)
+  chosen=job.id;last='';msg.textContent='任务已登记，完成后可在右侧播放。';await refresh()
+ }catch(e){msg.textContent=e.message}finally{busy=false;buttons.forEach(b=>b.disabled=false)}
+}
+function play(j){
+ chosen=j.id;el('watch').textContent=j.title;el('player').src='/jobs/'+j.id+'/film.mp4'
+}
+async function refresh(){
+ const ticket=++poll
+ const jobs=await request('/jobs'),sig=JSON.stringify(jobs)
+ if(ticket!==poll)return
+ el('net').textContent=''
+ if(sig===last)return;last=sig
+ const list=el('list');list.textContent=jobs.length?'':'还没有任务'
+ for(const j of jobs){
+  const item=document.createElement('article'),prefix='/jobs/'+j.id+'/'
+  const name=document.createElement('b');name.textContent=j.title+' · '+({queued:'排队中',running:'制作中',failed:'失败',cancelled:'已取消',done:'完成'})[j.stage];item.append(name)
+  const note=document.createElement('p');note.textContent=j.message||'';item.append(note)
+  if(j.reuse)note.textContent+=' 已复用 '+j.reuse.join(' / ')+' 个镜头'
+  if(j.legacy){const leg=document.createElement('p');leg.textContent=j.readonly_hint||'旧版构建产物（只读兼容）';item.append(leg)}
+  const progress=/^(\d+)\/(\d+)/.exec(j.message||'')
+  if(progress&&j.stage==='running'){const bar=document.createElement('progress');bar.value=Number(progress[1])-1;bar.max=Number(progress[2]);item.append(bar)}
+  if(j.stage==='done'){
+   const btn=document.createElement('button');btn.textContent='播放';btn.onclick=()=>play(j);item.append(btn)
+   if(!chosen||chosen===j.id&&!el('player').src.endsWith(j.id+'/film.mp4'))play(j)
+  }
+  for(const [url,label] of (j.stage==='done'?[['film.mp4','下载'],['plan.json','分镜'],['continuity.json','状态'],['film.reuse.json','复用'],['render.log','日志']]:[['input.json','输入'],['render.log','日志']])){
+   if(j.files&&!j.files.includes(url))continue
+   const a=document.createElement('a');a.href=prefix+url;a.textContent=' '+label;a.target='_blank';if(url==='film.mp4')a.download=j.title+'.mp4';item.append(a)
+  }
+  if(j.stage==='done'&&j.style==='stage'&&j.files?.includes('continuity.json')){
+   const b=document.createElement('button');b.textContent='续拍'
+   b.onclick=()=>{if(busy||!confirm('新建续集将清空当前编辑区，继续吗？'))return;clearCheck();el('idea').value='';parentJob=j.id;el('style').value='stage';info();el('title').value='';el('text').value='';el('continuation').textContent='继承《'+j.title+'》的地点、站位和持箱人。载入示例可取消。';remember();el('title').focus()}
+   item.append(b)
+  }
+  if(j.stage==='queued'||j.stage==='running'){
+   const cancelBtn=document.createElement('button');cancelBtn.textContent='取消';cancelBtn.onclick=async()=>{if(busy)return;cancelBtn.disabled=true;try{await request(prefix+'cancel',{});last='';await refresh()}catch(e){el('msg').textContent=e.message}finally{cancelBtn.disabled=false}};item.append(cancelBtn)
+  }
+  if((j.stage==='failed'||j.stage==='cancelled')&&j.files?.includes('input.json')){
+   const retry=document.createElement('button');retry.textContent='重试';retry.onclick=async()=>{if(busy)return;retry.disabled=true;try{chosen=(await request('/jobs',await request(prefix+'input.json'))).id;last='';await refresh()}catch(e){el('msg').textContent=e.message}finally{retry.disabled=false}};item.append(retry)
+  }
+  list.append(item)
+ }
+}
+async function init(){
+ meta=await request('/templates')
+ const warn=meta.diagnostics?.warnings?.length?' · 警告：'+meta.diagnostics.warnings.join('；'):''
+ el('config').textContent=(meta.cache_only?'仅复用已缓存的 MOSS 音频':'本地 MOSS')+' · '+(meta.gemini?'Gemini 已配置，连接待验证':'Gemini 未配置，可离线制作')+(meta.diagnostics?.build?' · 构建 '+meta.diagnostics.build:'')+warn
+ const params=new URLSearchParams(location.hash.slice(1))
+ if(params.has('idea')){
+  if(Object.hasOwn(meta.cast,params.get('style')))el('style').value=params.get('style')
+  el('idea').value=params.get('idea');el('title').value=(params.get('title')||'新分集').slice(0,19)
+  history.replaceState(null,'','/')
+ }else{
+  try{const style=sessionStorage.getItem(draftKey);if(Object.hasOwn(meta.cast,style))el('style').value=style}catch{}
+  if(!restore())sample()
+ }
+ for(const id of ['title','text','idea'])el(id).oninput=()=>{clearCheck();remember()}
+ info();el('style').onchange=()=>{parentJob='';el('continuation').textContent='';info();clearCheck();if(!restore())el('text').value='';remember()}
+ el('sample').onclick=()=>{if(val('text')&&!confirm('载入示例会覆盖当前片名和对白，继续吗？'))return;clearCheck();sample();remember()}
+ for(const id of ['run','auto','plan','preview'])el(id).onclick=()=>submit(id)
+ const update=async()=>{try{await refresh()}catch{el('net').textContent='本机服务断开，正在重连…'}finally{setTimeout(update,3000)}};await update()
+}
+init().catch(e=>el('msg').textContent=e.message)
+</script></html>
