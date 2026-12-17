@@ -134,4 +134,6 @@ def shot_cache_state(rows, i):
     tag = rows[i][1]
     if tag in CUTS:
         return ('siege', tag)
-    return ('west', tag, sum(row[0] for row in rows[:i]))
+    from gait import segment
+    route = segment(rows,i) if tag in ('sprint','load') else None
+    return ('west', tag, sum(row[0] for row in rows[:i]), route)

@@ -1,3 +1,4 @@
+import gait
 from raster import *
 ink='181c29'; steel='626977'; boot='362931'; gold='ffb639'; chalk='fff3cf'; fire='ff4826'; blue='25deda'
 def water_bucket():
@@ -21,7 +22,7 @@ def human(*args,**kw):
  from lighting import cast
  cast(_human,*args,**kw)
  _human(*args,**kw)
-def _human(t,female=False,run=False,carry=False,look=0,reach=None,keeper=False,crank=None,profile=None):
+def _human(t,female=False,run=False,carry=False,look=0,reach=None,keeper=False,crank=None,profile=None,distance=None):
  coat='e5872f' if female else '367487'
  pants='384059' if female else '3b3941'
  scarf='e52b28' if female else 'e8ac4e'
@@ -29,36 +30,35 @@ def _human(t,female=False,run=False,carry=False,look=0,reach=None,keeper=False,c
  if profile:coat,scarf=profile[1]["coat"],profile[1]["scarf"]
  if female:
   scale(.93,.93,.93)
-  if run:t/=.93
- ph=t*2*pi*1.55
- bounce=.046*sin(ph)**2 if run else .005*sin(t*3)
- hip=.928+bounce
-
+ if run:
+  travel=gait.SPEED*t if distance is None else distance
+  phase,hip=gait.body(travel/(.93 if female else 1))
+  ph=phase*2*pi
+ else:
+  hip=.928+.005*sin(t*3)
  for s in (-1,1):
-  # Planted foot travels backward at ground speed during stance.
-  u=(ph/(2*pi)+(s+1)*.25)%1
   if run:
-   if u<.39:dz=-.382+1.96*u;dy=0
-   else:
-    a=(u-.39)/.61
-    dz=.382*cos(pi*a)+.18*sin(2*pi*a)
-    dy=.36*sin(pi*a)**2
-  else:dz=.084*s;dy=0
-  y=hip-.106-dy
-  dist=hypot(y,dz)
-  bend=sqrt(max(0,.457**2-(dist*.5)**2)) if run else .046
-  x=s*.112
-  knee=(x,hip-y*.5-dz*bend/dist,dz*.5-y*bend/dist)
+   dy,dz,pitch=gait.foot(phase+(s+1)*.25)
+   x=s*.079
+   knee=(x,*gait.knee(hip,dy,dz))
+  else:
+   dz=.084*s;dy=pitch=0
+   x=s*.112
+   knee=(x,(hip+.106)*.5,dz*.5-.046)
   ankle=(x,.106+dy,dz)
   if dy<.045:shadow(x,dz-.043,.213,.386)
   rod((x,hip,0),knee,.104,pants,.073)
   ball(*knee,.158,.163,.173,pants)
   rod(knee,ankle,.084,pants,.054)
-  rod(ankle,(x,dy+.235,dz),.075,boot)
+  cuff=tuple(a*.72+b*.28 for a,b in zip(ankle,knee))
+  rod(ankle,cuff,.075,boot)
+  push(*ankle,pitch,X)
+  move(-x,-dy-.106,-dz)
   ball(x,dy+.084,dz-.048,.153,.135,.303,boot)
-  box(x,dy+.035,dz-.046,.145,.049,.265,ink)
+  box(x,dy+.0245,dz-.046,.145,.049,.265,ink)
+  pop()
  push(0,hip,0,-13 if run else (0 if reach is not None else -2),X)
- if run:rotate(6*sin(ph),0,1,0)
+ if run:rotate((2 if carry else 6)*cos(ph+.16),0,1,0)
  elif reach is None:rotate(1.7*sin(t*2),0,0,1)
  ball(0,.01,0,.39,.243,.283,pants)
  rod((0,.05,0),(0,.194,0),.161,coat,.15)
@@ -78,9 +78,9 @@ def _human(t,female=False,run=False,carry=False,look=0,reach=None,keeper=False,c
  box(0,.094,-.138,.086,.046,.036,gold)
  for s in (-1,1):
   x=s*.207
-  swing=sin(ph-.87)*s if run else .12*sin(t*2)*s
+  swing=-cos(ph+.16)*s if run else .12*sin(t*2)*s
   elbow=(s*.269,.227+.08*abs(swing),.082+.22*swing)
-  palm=(s*.257,.16+.185*abs(swing),-.193+.23*swing) if run else (s*.236,-.096,-.035)
+  palm=(s*.243,.254-.107*swing,-.196+.256*swing) if run else (s*.236,-.096,-.035)
   if carry:elbow=(s*.279,.206,-.053);palm=(s*.236,.215,-.309)
   if reach is not None:
    # Hand target in local metres, one on each grip.
@@ -123,7 +123,8 @@ def _human(t,female=False,run=False,carry=False,look=0,reach=None,keeper=False,c
   for j in range(7):
    b=(.12+.052*sin(j*.75-t*6),.54-(.014 if run else .071)*j+.046*sin(t*8-j),.193+j*(.081 if run else .024))
    rod(v,b,.045,scarf,.042,6);v=b
- push(0,.724,0,look+5*sin(2*t))
+ push(0,.724,0,look+(1.4 if run else 5)*sin(2*t))
+ if run:rotate(10+1.2*sin(ph*2),*X)
  from faces import face
  face(female,keeper,profile[0] if profile else None)
  pop();pop()

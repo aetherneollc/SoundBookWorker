@@ -1,5 +1,5 @@
 """SoundBookWorker / West Alley."""
-import json,argparse
+import json,argparse,gait
 from main import HERE, render, ease
 from city import *
 from station import station,route
@@ -9,10 +9,12 @@ from end_scene import gift,valve
 def bind(rows):
  def draw(t,index,k):
   return frame(t,index,k,rows)
+ draw.cache_state=lambda i: gait.segment(rows,i) if rows[i][1] in ("sprint","load") else None
  return draw
 
 def frame(t,index,k,rows=None):
- row=(shots if rows is None else rows)[index]
+ rows=shots if rows is None else rows
+ row=rows[index]
  shot=row[1]
  from faces import animate
  animate(t,row[2])
@@ -58,11 +60,11 @@ def frame(t,index,k,rows=None):
   else:camera((1.98+1.6*k,1.43+2.22*k,4.53+4.9*k),(.03,1.39+k,0),43)
   if shot in ('sprint','load'):
    sec=t-12
-   d=3.04*sec
+   d=gait.path(rows,index,k)
    push(0,0,d-22.2);truck(t,0);pop()
    for s in [-1,1]:
     push(1.43*s,0,-.64 if s<0 else 0)
-    human(sec,s>0,True,s>0);pop()
+    human(sec,s>0,True,s>0,distance=d);pop()
   elif shot in ('install','water','finish','number'):
    station(t)
    pump(t,ease(k) if shot=='install' else int(shot!='number'),shot!='number')
@@ -75,10 +77,10 @@ def frame(t,index,k,rows=None):
     human(t,reach=(.237,.956,.359+.192*slide))
     pop()
   elif shot=='relay':
-   d=k*12.16
+   d=gait.path(rows,index,k)
    push(0,0,d+3.5);truck(t,0);pop()
    push(0,0,d-13.3);station(t);pump(t,0,False);pop()
-   human(t,False,True,True)
+   human(t,False,True,True,distance=d)
   else:
    push(-2.2,0,-4.22);truck(t,0);pop()
    if shot=='cargo':

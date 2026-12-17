@@ -63,9 +63,13 @@ def score(rows,folder):
             tone(t+.25,1175,.14,2.7)
             put(t,wind*.75*np.exp(-((x-.55)/.39)**2))
         if fx=='steps':
-            for j in range(dur*3):
-                tone(t+j/3,98,.18,.24,(-1)**j*.29)
-                put(t+j/3,noise[:3900]*np.linspace(.045,0,3900))
+            from gait import contacts
+            steps = contacts(rows,i) if cam in ('sprint','load','relay') else (
+                (j/3,j%2,1.) for j in range(dur*3))
+            for dt,side,scale in steps:
+                level=.62 if scale<1 else .88
+                tone(t+dt,98/scale,.16,.24*level,(-1)**side*.22)
+                put(t+dt,noise[:3900]*np.linspace(.045*level,0,3900))
         if fx in ('engine','drive','brake','alarm'):
             rev=63+16*np.sin(3*x)+9*x if fx=='engine' else (92-17*x if fx=='brake' else 89+6*np.sin(3*x))
             phase=2*np.pi*np.cumsum(rev)/R
