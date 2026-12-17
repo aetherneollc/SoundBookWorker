@@ -85,9 +85,29 @@ for row in ROWS:
     row[0]+={'cargo':1,'sprint':1,'dash':2,'cutaa':-1,'cutba':-1,'cutca':-1,'cutda':-1}.get(row[1],0)
 assert sum(r[0] for r in ROWS)==600
 
+def ramp(v):
+    v=min(1,max(0,v))
+    return v*v*(3-2*v)
+
+def contact(dt,attacking,window):
+    # Defensive guard rises first. Both weapons meet only at impact.
+    phase=dt/window
+    if attacking:return ramp((phase+.57)/.55)*(1-ramp((phase-.05)/.48))
+    return ramp((phase+.91)/.88)*(1-ramp((phase-.09)/.78))
+
+def collapse(mode,k):
+    if mode=='crack':return ramp((k-.78)/.22)*.23,.59*ramp((k-.78)/.22)
+    if mode=='drift':return .23+.77*ramp(k*2.1),.59+7.41*min(1,k/.78)**2
+    return 0,0
+
 def cues(mode,duration,seed):
     import random
     rng=random.Random(seed)
+    beats={'rush':[.26,.41,.79],'cross':[.14,.39,.51,.84],
+           'block':[.21,.32,.71],'counter':[.16,.54,.68,.81],
+           'kick':[.32,.79],'crack':[.23,.78],'drop':[.21],
+           'combo':[.11,.23,.33,.55,.67,.84]}
+    if mode in beats:return [duration*x for x in beats[mode]]
     if mode in ('rush','cross','counter','block','kick','slash','duck','combo','break','sweep','slam','crack','charge','thrust','rip','storm','shield'):
         n={'combo':8,'kick':3,'slam':2,'crack':2,'rip':2,'thrust':3,'storm':9}.get(mode,5)
         return [duration*(.18+.69*(i+rng.uniform(-.18,.18))/max(n-1,1)) for i in range(n)]

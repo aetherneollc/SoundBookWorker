@@ -42,3 +42,10 @@ class TestSiege(unittest.TestCase):
                 patch('urllib.request.urlopen', return_value=io.BytesIO(json.dumps(response).encode())):
             res = scriptwriter.write(dict(style='siege', title='断流', idea='西巷保卫战'))
             self.assertIn('[cutaa]旁白：西巷断水。', res['text'])
+
+    def test_bridge_motion(self):
+        from siege_plan import collapse,contact
+        self.assertEqual(collapse('crack',1),collapse('drift',0))
+        self.assertEqual(collapse('drift',1),(1,8))
+        self.assertGreater(contact(-.2,False,.39),contact(-.2,True,.39))
+        self.assertEqual(contact(0,False,.39),contact(0,True,.39))

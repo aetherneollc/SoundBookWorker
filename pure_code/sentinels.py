@@ -58,7 +58,7 @@ def sentinel(s,x,y,lean,crouch,step,kick,target,contact,k,mode,active,dead):
     led=hot if enemy and not dead else ice
     base=(x,1.07-crouch+y,0)
     top=add(base,(f*lean,.48-.23*abs(lean),0))
-    shadow(x,0,1.6,.86)
+    if mode not in ('drift','crack') and y<.14:shadow(x,0,1.6,.86)
     box(*base,.44,.29,.53,gun)
     for h in (-1,1):
         phase=step+h*pi*.5
@@ -72,7 +72,7 @@ def sentinel(s,x,y,lean,crouch,step,kick,target,contact,k,mode,active,dead):
         box(*add(foot,(.079*f,0,0)),.437,.191,.239,ink)
         box(*add(foot,(.131*f,.057,0)),.296,.126,.244,paint)
         beam(add(base,(f*.14,-.08,.14*h)),add(knee,(-f*.06,.08,.11*h)),.031,brass)
-        if foot[1]<.23:shadow(foot[0],foot[2],.64,.37)
+        if mode not in ('drift','crack') and foot[1]<.23:shadow(foot[0],foot[2],.64,.37)
     push(*top,180 if enemy else 0)
     rotate(-lean*27,*Z);chest(enemy)
     draw_glb(_CREST,.295,-.07,0,s=.11,yaw=90,tint='f0b65a' if not enemy else 'd89242')
@@ -103,14 +103,31 @@ def sentinel(s,x,y,lean,crouch,step,kick,target,contact,k,mode,active,dead):
                 rod_a(hand,prev_tip,.036,led,.22*contact,.012,8)
             end_blend();lit()
             beam(add(hand,(0,.14,0)),add(hand,(0,-.14,0)),.038,brass)
+from siege_plan import collapse,contact
+
+def bridge_split(opening):
+    # Each leaf pivots on a fixed abutment. The independent pipe stays intact.
+    for s in (-1,1):
+        box(10*s,-.52,0,14,1,11.8,gun)
+        push(3*s,0,0,s*opening*84,Z)
+        box(-1.5*s,-.4,0,2.99,.73,11.8,ink)
+        for j in range(6):
+            box(-1.5*s,-.07,j*1.92-4.8,2.98,.14,1.89,gun if j%2 else '67656a')
+        for z in (-4.8,4.8):box(-1.5*s,.012,z,2.94,.024,.09,brass)
+        pop()
+    rod((-11,-3.7,-1.7),(11,-3.7,-1.7),.33,'309fa8',sides=32)
+    for i in range(-6,7):
+        rod((i-.07,-3.7,-1.7),(i+.07,-3.7,-1.7),.382,brass,sides=24)
+
 def duel(mode,zone,index,t,dur):
     k=t/dur;seed=zone*10+index
     hits=cues(mode,dur,seed)
     n,at=min(enumerate(hits or [-99]),key=lambda p:abs(t-p[1]))
     dt=t-at;attack=(-1 if (n+seed)%2 else 1)
+    window=min([.39]+[abs(h-at)*.49 for h in hits if h!=at])
     impact=exp(-max(dt,0)*12) if dt>=0 else 0
-    strike=ease((dt+.246)/.225)*(1-ease((dt-.05)/.27))
-    windup=exp(-((dt+.265)/.14)**2)
+    strike=contact(dt,True,window)
+    windup=exp(-((dt/window+.64)/.33)**2)
     lock=mode in ('lock','pairing','rip')
     if lock:strike=.88+.12*sin(t*7)**2
     if mode in ('storm','shield'):strike=.61
@@ -129,7 +146,7 @@ def duel(mode,zone,index,t,dur):
         dist=1.29-.27*k
     elif lock:dist=2.27+.39*cos(k*4)
     elif mode in ('combo','slash','counter','cross','block') and .33<k<.69:
-        arc=-.82*attack if mode=='block' else -.52
+        arc=-.65 if mode=='block' else -.52
         dist=2.43
     tx=focus*.905 if close else .09*sin(t*2)
     ty=(1.48 if mode=='core' else 1.88) if close else (1.34 if dist<2.6 else 1.065)
@@ -137,11 +154,15 @@ def duel(mode,zone,index,t,dur):
     if mode in ('sweep','over','drift'):camy=4.5-2.1*k
     if running and k<.32:dist+=2-6*k
     shake=impact*.096
-    offset=4.9*k*k if mode=='drift' else 0
-    lens((tx+dist*sin(arc),camy+shake*sin(70*t)-offset,dist*cos(arc)),(tx+shake*cos(87*t),ty-offset,0),40 if close else 48,zone)
+    opening,offset=collapse(mode,k)
+    if mode=='crack':dist=5.45;camy=2.4;arc=.23
     if mode=='drift':
+        arc=.18;dist=6.4;camy=1.56
+        if k>.8:offset=4.65;ty=1;dist=4.24;camy=1.3
+    lens((tx+dist*sin(arc),camy+shake*sin(70*t)-offset,dist*cos(arc)),(tx+shake*cos(87*t),ty-offset,0),40 if close else 48,zone)
+    if mode in ('drift','crack'):
         world(zone,False)
-        move(0,-4.9*k*k,0)
+        bridge_split(opening)
     else:world(zone,True)
     for s in (-1,1):
         moving=running or mode in ('recoil','stand')
@@ -152,7 +173,7 @@ def duel(mode,zone,index,t,dur):
         if mode=='march':d+=.24*sin(t*3)
         y=0
         if mode=='drop' and s==1:y=4.7*(1-ease(k*4.7))
-        if mode=='drift':y=1.29*sin(pi*k)
+        if mode in ('drift','crack'):y=-offset
         lean=.17+.17*strike-.19*windup-.29*retreat*4
         low=.065+.055*sin(t*4+s)+impact*.13
         if mode in ('rise','kneel','slam','duck','drop','stand'):
@@ -160,7 +181,19 @@ def duel(mode,zone,index,t,dur):
         boot=strike if mode in ('kick','sweep') and attack==s else 0
         if close:low=0;lean=.07
         if mode in ('stand','shield','storm'):d=.89;lean=.05
-        sentinel(s,s*d,y,lean,low,t*10+s if moving else 0,boot,target,strike,k,mode,windup if s==attack else 0,mode=='silence' and s==1)
+        reach=strike
+        if hits and not lock and mode not in ('storm','shield','drop','pulse','crack'):
+            reach=contact(dt,s==attack,window)
+            if s!=attack:
+                lean=.07-.36*impact
+                low+=.17*reach
+            if mode in ('kick','sweep') and s==attack:reach=0
+        if mode=='drift':
+            push(s*d,y+1-.54*ease(k*1.32),0,s*74*ease(k*1.32),Z)
+            move(-s*d,-y-1,0)
+
+        sentinel(s,s*d,y,lean,low,t*10+s if moving else 0,boot,target,reach,k,mode,windup if s==attack else 0,mode=='silence' and s==1)
+        if mode=='drift':pop()
     if lock and mode=='lock':blast(target,t%.46,.26,seed)
     if mode in ('lock','rip','pulse'):
         unlit();blend(True)
