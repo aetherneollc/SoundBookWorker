@@ -15,7 +15,7 @@ RULES={
 import director
 TEMPLATES['stage']=director.templates()
 CASTS['stage']=list(director.PEOPLE)
-RULES['stage']=[('急救|诊所|医务','clinic'),('仓库|物资库','depot'),('拿好|交给|给你|接着','handoff')]
+RULES['stage']=[('第一桶|这桶水|水桶','bucket'),('医药箱|急救箱','kit'),('急救|诊所|医务','clinic'),('仓库|物资库','depot'),('拿好|交给|给你|接着','handoff')]
 def catalog(style):
     return {r[1]:r for r in TEMPLATES[style]}
 

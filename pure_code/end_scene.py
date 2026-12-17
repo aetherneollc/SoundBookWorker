@@ -1,3 +1,4 @@
+from cast3d import water_bucket
 from city import *
 from main import ease
 from signage import sign
@@ -38,9 +39,5 @@ def gift(t,k,shot):
     else:human(t,True,reach=(.181,height/.93,(.51-x-.117-.31*ease(3*k-2)*close)/.93))
     pop()
     push(x,height,0)
-    rod((0,-.329,0),(0,0,0),.165,'87989d',.228,32)
-    rod((0,-.035,0),(0,.008,0),.235,'d6d9c9',sides=32)
-    rod((0,.008,0),(0,.012,0),.217,blue,sides=32)
-    for s in (-1,1):
-        rod((.123*s,-.29,0),(.165*s,-.03,0),.024,steel)
+    water_bucket()
     pop()

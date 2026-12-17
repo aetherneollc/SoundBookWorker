@@ -88,7 +88,7 @@ def render(rows,out,title,preview,scene=None,location='北 海    /    07 号 �
                             draw=ImageDraw.Draw(im,'RGBA')
                             if x>1.63:
                                 label((640,342),title,big)
-                                label((640,412),'第 一 章     /     完',small,'#ffce84')
+                                label((640,412),'本 集 完',small,'#ffce84')
                         else:label((640,124),title,big)
                     if t<1 or total-t<1.3:
                         im=Image.blend(black,im,min(t,(total-t)/1.3))

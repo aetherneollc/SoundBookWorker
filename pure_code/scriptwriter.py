@@ -16,7 +16,7 @@ def write(data):
       if style=='west' else
       '海上机器人小七，阿梨在渔船上，巡检通过无线电对话。wide海面 face小七 back背影 radio呼叫 ship渔船 high闪光 rescue救援 dark关机 two船靠近。')
     if style=='stage':
-        settings='库房与急救站。depot物资库，clinic急救站，talk说话，listen反应，handoff交接物资箱。先建立场景，继承上镜的物品归属。'
+        settings='库房与急救站。depot物资库，clinic急救站，talk说话，listen反应，bucket切换为一桶水，kit切换为医药箱，handoff交接当前道具。先建立场景，继承上镜的物品归属。'
     prompt=f"""根据梗概改编一集有起因和结局的中文短片。{settings}
 固定角色 {roles}。仅输出 JSON 二维数组，每行严格为 [动作名,角色名,中文对白]，每句至多22字，静默动作后两项用空字符串。
 不要使用未列出的动作，不要输出片尾。梗概如下

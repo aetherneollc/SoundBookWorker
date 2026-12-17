@@ -55,7 +55,11 @@ def shoot(t,row,event,k):
     donor=-1 if event['before']['owner']==state['left'] else 1
     amount=ease((k-.19)*1.65) if shot=='handoff' else 0
     x=.146*donor*(1-2*amount)
-    push(x,1.104,0);crate();pop()
+    bucket=state.get('prop')=='bucket'
+    push(x,1.104,0)
+    if bucket:water_bucket()
+    else:crate()
+    pop()
     for s in (-1,1):
         actor=state['left' if s<0 else 'right']
         person=PEOPLE[actor]
@@ -65,7 +69,7 @@ def shoot(t,row,event,k):
         grip=None
         if shot=='handoff' or s==donor:
             pull=(ease((k-.76)*4) if s==donor else 1-ease(k*4)) if shot=='handoff' else 0
-            grip=(.144/h,1.11/h,(dist-.132-.228*pull)/h)
+            grip=((.181 if bucket else .144)/h,1.11/h,(dist-(.134 if bucket else .132)-.228*pull)/h)
         push(s*.515,0,0,s*90)
         human(t,small,keeper=person['type']=='keeper',look=32*s if shot in ('talk','listen') else 15*s,reach=grip,profile=(actor,person))
         pop()

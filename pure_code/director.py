@@ -6,14 +6,14 @@ PEOPLE=SETS['cast']
 ROOMS=SETS['rooms']
 def templates():
     return [[4,key,'','',0,0,0,0,0,fx] for key,fx in
-            [(k,'low') for k in ROOMS]+[('talk','low'),('handoff','knock'),('listen','low'),('credits','warm')]]
+            [(k,'low') for k in ROOMS]+[('bucket','low'),('kit','low'),('talk','low'),('handoff','knock'),('listen','low'),('credits','warm')]]
 
 def track(style,rows,initial=None):
     state={}
     if style=='stage':
         state=dict(room=next(iter(ROOMS)),left='沈砾',right='林遥',owner='沈砾')
         if initial:
-            if set(initial)!=set(state) or initial['room'] not in ROOMS or any(initial[s] not in PEOPLE for s in ['left','right','owner']) or initial['left']==initial['right'] or initial['owner'] not in (initial['left'],initial['right']):
+            if set(initial)-{'prop'}!=set(state) or initial.get('prop','kit') not in ('kit','bucket') or initial['room'] not in ROOMS or any(initial[s] not in PEOPLE for s in ['left','right','owner']) or initial['left']==initial['right'] or initial['owner'] not in (initial['left'],initial['right']):
                 raise ValueError('上集角色或地点不在当前资源库')
             state.update(initial)
     trace=[]
@@ -22,9 +22,15 @@ def track(style,rows,initial=None):
         before=state.copy()
         if style=='stage':
             if key in ROOMS:state['room']=key
+            if key in ('kit','bucket'):state['prop']=key
             if name and name not in [state['left'],state['right']]:
                 replace='right' if state['owner']==state['left'] else 'left'
                 state[replace]=name
+            # Introduce the recipient on the establishing cut, before hands meet.
+            if key in ('bucket','kit') and i+1<len(rows) and rows[i+1][1]=='handoff':
+                receiver=rows[i+1][2]
+                if receiver and receiver not in (state['left'],state['right']) and name in ('',state['owner']):
+                    state['right' if state['owner']==state['left'] else 'left']=receiver
             if key=='handoff':
                 state['owner']=state['right'] if state['owner']==state['left'] else state['left']
         elif style=='west':

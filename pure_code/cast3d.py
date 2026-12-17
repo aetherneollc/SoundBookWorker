@@ -1,5 +1,13 @@
 from raster import *
 ink='181c29'; steel='626977'; boot='362931'; gold='ffb639'; chalk='fff3cf'; fire='ff4826'; blue='25deda'
+def water_bucket():
+    # The origin is the centre of the rim shared by the two grip targets.
+    rod((0,-.329,0),(0,0,0),.165,'87989d',.228,32)
+    rod((0,-.035,0),(0,.008,0),.235,'d6d9c9',sides=32)
+    rod((0,.008,0),(0,.012,0),.217,'519cb1',sides=32)
+    for s in (-1,1):
+        rod((.123*s,-.29,0),(.165*s,-.03,0),.024,steel)
+
 def crate():
  box(0,0,0,.48,.29,.26,gold)
  for s in (-1,1):
