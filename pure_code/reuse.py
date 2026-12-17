@@ -38,7 +38,7 @@ class Clips:
         if not hit:
             self.tmp=self.folder/(uuid.uuid4().hex+'.mp4')
             self.proc=subprocess.Popen([FF,'-v','error','-f','rawvideo','-pix_fmt','rgb24','-s','1280x720',
-                '-r','24','-i','-','-an','-c:v','libx264','-preset','veryfast','-crf','18','-pix_fmt','yuv420p',str(self.tmp)],stdin=subprocess.PIPE)
+                '-r','24','-i','-','-an','-c:v','libx264','-preset','veryfast','-crf','16','-pix_fmt','yuv420p',str(self.tmp)],stdin=subprocess.PIPE)
         return hit
     def close(self,commit):
         if self.proc is None:return

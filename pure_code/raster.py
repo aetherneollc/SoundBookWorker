@@ -114,7 +114,7 @@ def sky_mesh():
  i=list_start()
  o.glBegin(7)
  prev=-80;last='ffc382'
- for h,mat in [(-50,'f8b471'),(0,'ffbe82'),(11,'ed936b'),(38,'595675'),(94,'1f354e')]:
+ for h,mat in [(-50,'f8b471'),(0,'ffbe82'),(11,'ed936b'),(38,'595675'),(94,'1f354e'),(390,'1f354e')]:
   color(mat)
   for j in range(65):
    a=j*pi/32

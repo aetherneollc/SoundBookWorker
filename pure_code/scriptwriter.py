@@ -4,6 +4,8 @@ from episode import CASTS,catalog,compile_job
 
 def write(data):
     style=data['style']
+    if style=='siege':
+        raise ValueError('断流采用定时动作分镜，请载入示例后手动调整，未调用 Gemini')
     roles=CASTS[style]
     idea=data['idea'].strip()
     if not 1<=len(idea)<=8000:raise ValueError('故事梗概限1到8000字')

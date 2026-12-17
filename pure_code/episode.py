@@ -13,6 +13,10 @@ RULES={
  'west':[('开闸|摇闸|手摇','gate'),('过闸|松手','under'),('拦住|落闸','trap'),('后面|追车|红车','tail'),('维修道|开车|安全带','dash'),('跑|快走','sprint'),('十七号|17号|门牌','number'),('装上|安装|插进','install'),('出水|水出来','water'),('接水|这桶|给您','give'),('滤芯|箱子','cargo')],
  'sea':[('落水|救生圈|抓紧','rescue'),('船|渔网','ship'),('闪|亮灯','high'),('关机|晚安','dark'),('信号|呼叫','radio')]}
 import director
+from siege_plan import ROWS as SIEGE
+TEMPLATES["siege"]=SIEGE
+CASTS["siege"]=CASTS["west"]
+RULES["siege"]=RULES["west"]
 TEMPLATES['stage']=director.templates()
 CASTS['stage']=list(director.PEOPLE)
 RULES['stage']=[('第一桶|这桶水|水桶','bucket'),('医药箱|急救箱','kit'),('急救|诊所|医务','clinic'),('仓库|物资库','depot'),('拿好|交给|给你|接着','handoff')]
@@ -31,6 +35,8 @@ def dialogue(style,text):
         words=(words or '').strip()
         if name not in CASTS[style] and (name or not action):raise ValueError('请按 角色：对白 输入，角色可用 '+ '、'.join(CASTS[style]))
         if bool(words)!=bool(name):raise ValueError('角色和对白须成对填写')
+        if style=='siege' and action and action.startswith('cut') and name:
+            raise ValueError('战况镜头已有字幕，请在其他镜头安排对白')
         if action and action not in bank:raise ValueError('未知镜头 '+action)
         for part,chunk in enumerate(re.findall(r'.{1,23}(?:[，。？！；、]|$)|.{1,24}',words) or ['']):
             fallback=('face' if name=='小七' else 'ship') if style=='sea' else ('pair' if name=='林遥' else 'gate' if name=='守闸人' else 'cargo')
@@ -89,6 +95,9 @@ def run(directory):
     if job['style']=='west':
         from west import bind
         kw=dict(scene=bind(rows),location='旧纪元第 412 天    /    西巷')
+    if job['style']=='siege':
+        from siege import bind
+        kw=dict(scene=bind(rows),location='断 流    /    西巷保卫战')
     out=directory/'film.mp4'
     render(rows,out,job['title'],False,**kw)
     print('检查成片',flush=True)

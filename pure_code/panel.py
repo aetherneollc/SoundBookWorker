@@ -85,8 +85,10 @@ def preview(raw):
     from director import track
     job=prepare(raw)
     rows=job['rows']
+    from siege_plan import CUTS
     return dict(count=len(rows),seconds=sum(r[0] for r in rows),
-        shots=[dict(camera=r[1],speaker=r[2],line=r[3],duration=r[0]) for r in rows],
+        shots=[dict(camera=r[1],speaker=r[2],line=r[3],duration=r[0],
+            **({'action':CUTS[r[1]][2],'chapter':CUTS[r[1]][4],'caption':CUTS[r[1]][3]} if r[1] in CUTS else {})) for r in rows],
         final=track(job['style'],rows,job['initial'])[-1]['after'])
 
 def enqueue(raw):

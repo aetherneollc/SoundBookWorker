@@ -80,6 +80,9 @@ def score(rows,folder):
         if fx in ('water','pump'):
             put(t,noise*.019*(x>(dur*.48 if fx=='pump' else 0)))
             for j in range(45):tone(t+rng.uniform(dur*.5 if fx=='pump' else 0,dur),rng.uniform(420,1140),.035,.09)
+        if fx=='score':
+            from battle_score import battle
+            battle(cam,t,dur,tone,put,noise,wind,x)
         if line:
             a=voice(name,line,folder/f'{i}.wav')
             a=fit(a,dur)

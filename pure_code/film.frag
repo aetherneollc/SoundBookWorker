@@ -19,7 +19,11 @@ void main(){
   vec3 b=textureLod(picture,uv+v*14.,4.).rgb;
   halo+=max(b-vec3(.65,.54,.42),vec3(0));
  }
- col=mix(col,avg*.125,.19);
+ // Preserve fine detail on flat materials and soften high-contrast silhouettes.
+ vec3 smoothCol=avg*.125;
+ float delta=length(col-smoothCol);
+ col=mix(col,smoothCol,.055+.31*smoothstep(.09,.54,delta));
+ col+=.14*(col-textureLod(picture,uv,1.6).rgb)*(1.-smoothstep(.02,.19,delta));
  col*=1.-min(.31,edge*.096)-ao*.034;
  col+=halo*.069*vec3(1.,.73,.42);
  float l=dot(col,vec3(.24,.68,.08));
