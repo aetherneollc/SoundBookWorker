@@ -94,12 +94,16 @@ def _read_metrics(job_dir: Path, style: str):
     clips = reuse_doc.get('clips') or []
     voices = reuse_doc.get('voices') or {}
     frames = int(reuse_doc.get('frames') or 0)
+    if frames <= 0 or not clips or not isinstance(reuse_doc.get('voices'), dict):
+        raise ValueError('成片尚未通过音视频及帧数检查')
     continuity_after = None
     cont_path = job_dir / 'continuity.json'
     if style == 'stage' and cont_path.is_file():
         cont = json.loads(cont_path.read_text(encoding='utf8'))
         if isinstance(cont, list) and cont:
             continuity_after = cont[-1].get('after')
+    if style == 'stage' and not isinstance(continuity_after, dict):
+        raise ValueError('缺少续拍所需的连续性记录')
     return {
         'reuse_hits': sum(1 for c in clips if c.get('hit')),
         'reuse_total': len(clips),
@@ -113,72 +117,56 @@ def _read_metrics(job_dir: Path, style: str):
 def _upload_mp4(base_url: str, token: str, job_id: str, lease_id: str, mp4_path: Path, chunk_size: int):
     total_bytes = mp4_path.stat().st_size
     sha256 = file_hash(mp4_path)
-    status = _api_request(
-        base_url,
-        token,
-        'GET',
-        f'/api/pure-code/worker/jobs/{job_id}/upload?lease_id={urllib.parse.quote(lease_id)}',
-        timeout=30,
-    )
-    offset = int(status.get('next_offset') or 0)
-    if status.get('sha256') and status.get('sha256') != sha256:
-        offset = 0
-
+    if chunk_size <= 0 or total_bytes == 0:
+        raise ValueError('Invalid chunk or file size')
+    route = f'/api/pure-code/worker/jobs/{job_id}/upload'
+    offset = None
+    stalled = 0
+    high_water = 0
     with mp4_path.open('rb') as fh:
-        while offset < total_bytes:
-            fh.seek(offset)
-            chunk = fh.read(chunk_size)
-            if not chunk:
-                break
-            headers = {
-                'X-Lease-Id': lease_id,
-                'X-Upload-Offset': str(offset),
-                'X-Total-Bytes': str(total_bytes),
-                'X-File-Sha256': sha256,
-            }
-            for attempt in range(4):
-                try:
-                    res = _api_request(
-                        base_url,
-                        token,
-                        'PUT',
-                        f'/api/pure-code/worker/jobs/{job_id}/upload',
-                        raw_body=chunk,
-                        headers=headers,
-                        timeout=60,
-                    )
-                    offset = int(res.get('next_offset') or (offset + len(chunk)))
-                    break
-                except HttpErrorStatus as exc:
-                    if exc.status in (400, 401, 403):
-                        raise
-                    if exc.status == 409:
-                        # Either lease lost/cancelled OR offset mismatch after dropped response
-                        refreshed = _api_request(
-                            base_url,
-                            token,
-                            'GET',
-                            f'/api/pure-code/worker/jobs/{job_id}/upload?lease_id={urllib.parse.quote(lease_id)}',
-                            timeout=30,
-                        )
-                        offset = int(refreshed.get('next_offset') or 0)
-                        break
-                    if attempt >= 3:
-                        raise
-                    time.sleep(0.5 * (attempt + 1))
-                except (OSError, urllib.error.URLError, TimeoutError):
-                    if attempt >= 3:
-                        raise
-                    time.sleep(0.5 * (attempt + 1))
-                    refreshed = _api_request(
-                        base_url,
-                        token,
-                        'GET',
-                        f'/api/pure-code/worker/jobs/{job_id}/upload?lease_id={urllib.parse.quote(lease_id)}',
-                        timeout=30,
-                    )
-                    offset = int(refreshed.get('next_offset') or 0)
-                    break
+        while True:
+            try:
+                if offset is None:
+                    state = _api_request(base_url, token, 'GET',
+                        route + '?lease_id=' + urllib.parse.quote(lease_id), timeout=30)
+                    offset = int(state['next_offset'])
+                    if state.get('sha256') not in (None, sha256):
+                        offset = 0
+                    if not 0 <= offset <= total_bytes:
+                        raise ValueError('Invalid upload offset')
+                    if offset == total_bytes:
+                        return
+                fh.seek(offset)
+                chunk = fh.read(chunk_size)
+                if not chunk:
+                    raise ValueError('File changed during upload')
+                res = _api_request(base_url, token, 'PUT', route, raw_body=chunk,
+                    headers={'X-Lease-Id': lease_id, 'X-Upload-Offset': str(offset),
+                             'X-Total-Bytes': str(total_bytes), 'X-File-Sha256': sha256}, timeout=60)
+                new_offset = int(res['next_offset'])
+                if not offset < new_offset <= total_bytes:
+                    raise ConnectionError('No upload progress')
+                if new_offset == total_bytes:
+                    if res.get('completed') is False:
+                        raise ConnectionError('Final upload not committed')
+                    return
+                if new_offset > high_water:
+                    stalled = 0
+                    high_water = new_offset
+                offset = new_offset
+            except (HttpErrorStatus, OSError) as exc:
+                if isinstance(exc, HttpErrorStatus) and exc.status < 500 and exc.status not in (408, 409, 429):
+                    raise
+                stalled += 1
+                if stalled >= 4:
+                    raise
+                time.sleep(0.5 * stalled)
+                offset = None
+
+
+def transient(exc):
+    return isinstance(exc, OSError) or (
+        isinstance(exc, HttpErrorStatus) and (exc.status >= 500 or exc.status in (408, 429)))
 
 
 def process_once(
@@ -188,6 +176,7 @@ def process_once(
     jobs_dir: Path | None = None,
     chunk_size: int = 2_097_152,
     episode_script: Path | None = None,
+    render_timeout: float = 3600,
 ) -> bool:
     jobs_root = (jobs_dir or Path(os.getenv('PURE_CODE_JOBS_DIR') or (PURE_CODE_DIR / 'output' / 'jobs'))).resolve()
     jobs_root.mkdir(parents=True, exist_ok=True)
@@ -219,7 +208,7 @@ def process_once(
                 if metrics.get(k) is not None:
                     body[k] = metrics[k]
         try:
-            _api_request(base_url, token, 'POST', f'/api/pure-code/worker/jobs/{job_id}/heartbeat', json_body=body, timeout=20)
+            return _api_request(base_url, token, 'POST', f'/api/pure-code/worker/jobs/{job_id}/heartbeat', json_body=body, timeout=20)
         except HttpErrorStatus as exc:
             if exc.status in (404, 409):
                 raise LeaseAborted(str(exc)) from None
@@ -233,8 +222,14 @@ def process_once(
         heartbeat('running', '本机已校验剧本，准备渲染', local_hash=local_hash)
 
         mp4_path = job_dir / 'film.mp4'
-        reuse_path = job_dir / 'film.reuse.json'
-        if not (good(mp4_path) and reuse_path.is_file()):
+        # Mux seals the MP4 before episode.py finishes its decode and frame checks.
+        metrics = None
+        if good(mp4_path):
+            try:
+                metrics = _read_metrics(job_dir, job['style'])
+            except (OSError, ValueError, AttributeError, TypeError, KeyError):
+                pass
+        if metrics is None:
             script = str((episode_script or (PURE_CODE_DIR / 'episode.py')).resolve())
             with (job_dir / 'render.log').open('a', encoding='utf8') as log:
                 with subprocess.Popen(
@@ -248,6 +243,16 @@ def process_once(
                 ) as proc:
                     stop_event = threading.Event()
                     abort_flag = threading.Event()
+
+                    def stop_hung_render():
+                        if proc.poll() is None:
+                            timed_out.set()
+                            proc.kill()
+
+                    timed_out = threading.Event()
+                    watchdog = threading.Timer(render_timeout, stop_hung_render)
+                    watchdog.daemon = True
+                    watchdog.start()
 
                     def pinger():
                         while not stop_event.wait(15.0):
@@ -268,22 +273,32 @@ def process_once(
                             log.write(line)
                             log.flush()
                             if re.match(r'\d+/\d+ |MOSS |检查成片|合成对白', line):
-                                heartbeat('running', line.strip(), local_hash=local_hash)
+                                try:
+                                    heartbeat('running', line.strip(), local_hash=local_hash)
+                                except (HttpErrorStatus, OSError) as exc:
+                                    if not transient(exc):
+                                        raise
                         rc = proc.wait()
-                    except LeaseAborted:
+                    except Exception:
                         proc.kill()
                         proc.wait()
                         raise
                     finally:
+                        watchdog.cancel()
                         stop_event.set()
                         ping_thread.join(timeout=2)
+                    if timed_out.is_set():
+                        raise RuntimeError(f'渲染超过 {render_timeout:g} 秒，已终止，请检查本机日志')
                     if abort_flag.is_set():
                         raise LeaseAborted('云端任务已取消或租约失效')
                     if rc != 0:
                         raise RuntimeError('本机纯代码渲染失败，请查看本机日志')
 
-        metrics = _read_metrics(job_dir, job['style'])
-        if job.get('upload_authorized'):
+            if not good(mp4_path):
+                raise RuntimeError('本机成片缺失或摘要不匹配')
+            metrics = _read_metrics(job_dir, job['style'])
+        latest = heartbeat('running', '已完成渲染，核对回传授权', local_hash=local_hash, metrics=metrics)
+        if (latest.get('job') or job).get('upload_authorized'):
             heartbeat('uploading', '正在回传成片至 R2 MEDIA', status_name='uploading', local_hash=local_hash, metrics=metrics)
             _upload_mp4(base_url, token, job_id, lease_id, mp4_path, chunk_size)
 
@@ -297,8 +312,8 @@ def process_once(
             try:
                 _api_request(base_url, token, 'POST', f'/api/pure-code/worker/jobs/{job_id}/complete', json_body=complete_body, timeout=30)
                 break
-            except (OSError, urllib.error.URLError, TimeoutError):
-                if attempt >= 2:
+            except (OSError, HttpErrorStatus) as exc:
+                if not transient(exc) or attempt >= 2:
                     raise
                 time.sleep(0.5 * (attempt + 1))
         return True
@@ -315,7 +330,7 @@ def process_once(
                     'lease_id': lease_id,
                     'report_key': f'{job_id}:{lease_id}:fail',
                     'error': str(exc)[:300],
-                    'retryable': False,
+                    'retryable': transient(exc),
                 },
                 timeout=20,
             )
@@ -336,8 +351,20 @@ def main():
     if not args.token:
         print('Missing worker token (--token or PURE_CODE_WORKER_TOKEN)', file=sys.stderr)
         sys.exit(2)
+    if args.chunk_size <= 0 or args.poll_seconds <= 0:
+        parser.error('chunk-size and poll-seconds must be positive')
+    delay = 1
     while True:
-        did = process_once(args.server, args.token, jobs_dir=args.jobs_dir, chunk_size=args.chunk_size)
+        try:
+            did = process_once(args.server, args.token, jobs_dir=args.jobs_dir, chunk_size=args.chunk_size)
+            delay = 1
+        except (OSError, HttpErrorStatus) as exc:
+            if args.once or not transient(exc):
+                raise
+            print(f'Claim unavailable ({type(exc).__name__}), retry in {delay}s', file=sys.stderr)
+            time.sleep(delay)
+            delay = min(60, delay * 2)
+            continue
         if args.once:
             break
         if not did:

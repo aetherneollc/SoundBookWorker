@@ -5,6 +5,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -35,6 +36,57 @@ class CloudWorkerTests(unittest.TestCase):
             "(d / 'continuity.json').write_text(json.dumps([{'after':{'room':'depot','left':'沈砾','right':'林遥','owner':'林遥'}}]), encoding='utf8')\n",
             encoding='utf8',
         )
+
+    def test_timeout_budget_and_reconciliation(self):
+        film = self.jobs_dir / 'film.mp4'
+        film.write_bytes(b'abcdef')
+        def outage(base, token, method, *args, **kwargs):
+            if method == 'GET':
+                return {'next_offset': 0}
+            raise TimeoutError()
+        with patch.object(worker, '_api_request', side_effect=outage) as req, patch.object(worker.time, 'sleep'):
+            with self.assertRaises(TimeoutError):
+                worker._upload_mp4('local', 'token', 'j', 'l', film, 3)
+            self.assertEqual(req.call_count, 8)
+        responses = [{'next_offset': 0}, TimeoutError(), {'next_offset': 3},
+                     TimeoutError(), {'next_offset': 6, 'uploaded': True}]
+        with patch.object(worker, '_api_request', side_effect=responses) as req, patch.object(worker.time, 'sleep'):
+            worker._upload_mp4('local', 'token', 'j', 'l', film, 3)
+            self.assertEqual([c.kwargs['raw_body'] for c in req.call_args_list if 'raw_body' in c.kwargs],
+                             [b'abc', b'def'])
+
+    def test_unverified_mux_is_not_a_cache_hit(self):
+        claim = {'claimed': True, 'lease_id':'l', 'job':{'id':'j','style':'stage'},
+                 'payload':{'style':'stage','title':'测试','text':'[depot]沈砾：测试。'}}
+        _, key = worker._compute_local_hash(claim['payload'])
+        folder = self.jobs_dir / key
+        folder.mkdir()
+        film = folder / 'film.mp4'
+        film.write_bytes(b'unverified')
+        seal(film)
+        (folder/'film.reuse.json').write_text('{"clips":[{"hit":false}]}')
+        with patch.object(worker,'_api_request',side_effect=[claim,{}, {}, {}, {}]) as req:
+            worker.process_once('local','token',jobs_dir=self.jobs_dir,episode_script=self.fake_ep)
+            self.assertTrue(req.call_args.args[3].endswith('/complete'))
+            self.assertEqual(req.call_args.kwargs['json_body']['duration_s'],2)
+            self.assertNotEqual(film.read_bytes(),b'unverified')
+
+    def test_hung_renderer(self):
+        self.fake_ep.write_text('import time; time.sleep(30)', encoding='utf8')
+        claim = {'claimed': True, 'lease_id':'l', 'job':{'id':'j','style':'stage'},
+                 'payload':{'style':'stage','title':'测试','text':'[depot]沈砾：测试。'}}
+        with patch.object(worker,'_api_request',side_effect=[claim,{},{}]) as req:
+            worker.process_once('local','token',jobs_dir=self.jobs_dir,episode_script=self.fake_ep,render_timeout=0.2)
+            self.assertTrue(req.call_args.args[3].endswith('/fail'))
+            self.assertIn('超',req.call_args.kwargs['json_body']['error'])
+            self.assertFalse(req.call_args.kwargs['json_body']['retryable'])
+
+    def test_poll_backoff(self):
+        with patch.object(worker, 'process_once', side_effect=[TimeoutError(),worker.HttpErrorStatus(503,'busy'),False,SystemExit()]), \
+                patch.object(worker.time,'sleep') as sleep, patch.object(sys,'argv',['worker','--token','fake']):
+            with self.assertRaises(SystemExit):
+                worker.main()
+            self.assertEqual([c.args[0] for c in sleep.call_args_list],[1,2,5])
 
     def _start_server(self, state):
         class Handler(BaseHTTPRequestHandler):
