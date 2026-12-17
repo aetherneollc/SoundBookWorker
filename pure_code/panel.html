@@ -43,7 +43,7 @@ async function request(url,data){
 function info(){
  const id=val('style')
  el('roles').textContent='每行写「角色：台词」，角色可用 '+meta.cast[id].join('、')
- if(id==='siege')el('roles').textContent+='。载入示例可生成 9 章攻防战。cut 开头的镜头已带战况字幕，请保留为静默镜头。点击预检查看章节和动作。'
+ if(id==='siege')el('roles').textContent+='。载入示例可生成 9 章攻防战；支持 旁白 与 Gemini 编排，cut 镜头留空时自动播报战况旁白，也可填写台词覆盖。点击预检查看章节和动作。'
  el('catalog').textContent='可选前缀 [镜头名]，只写前缀表示静默。'+[...new Set(meta.templates[id].map(r=>r[1]))].join(' · ')
 }
 function sample(){

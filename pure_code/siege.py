@@ -69,7 +69,9 @@ def air(mode,zone,index,t,dur):
             rotate(60,*Z);box(1.44,0,0,2.88,.21,.16,brass)
         pop()
         for s in (-1,1):
-            unlit();beam((s*9,14,-13),(s*5+6*sin(t*1.7),1,-4),.045,hot if zone!=8 else ice);lit()
+            src=(s*9,14,-13);dst=(s*5+6*sin(t*1.7),1,-4)
+            unlit();beam(src,dst,.045,hot if zone!=8 else ice)
+            blend(True);rod_a(src,dst,.26,hot if zone!=8 else ice,.22,.92,10);end_blend();lit()
     if mode=='river':
         for j in range(55):
             z=(j*7.92+t*7)%28-15
@@ -129,7 +131,7 @@ def bind(rows):
             d.rectangle((66,422,70,513),(255,179,66,alpha))
             d.text((92,420),'CHAPTER   /   %02d'%(zone+1),font=font(19),fill=(255,203,105,alpha),stroke_width=1,stroke_fill=(13,18,32,alpha))
             d.text((89,447),title,font=font(48),fill=(255,252,236,alpha),stroke_width=2,stroke_fill=(13,18,32,alpha))
-        if line and .43<sec<r[0]-.28:
+        if line and not r[3] and .43<sec<r[0]-.28:
             d.text((640,644),line,font=font(32),fill='white',stroke_width=3,stroke_fill='#0c1b2a',anchor='mm')
         return im
     draw.local_clock=True

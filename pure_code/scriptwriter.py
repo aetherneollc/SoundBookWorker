@@ -4,8 +4,6 @@ from episode import CASTS,catalog,compile_job
 
 def write(data):
     style=data['style']
-    if style=='siege':
-        raise ValueError('断流采用定时动作分镜，请载入示例后手动调整，未调用 Gemini')
     roles=CASTS[style]
     idea=data['idea'].strip()
     if not 1<=len(idea)<=8000:raise ValueError('故事梗概限1到8000字')
@@ -19,6 +17,11 @@ def write(data):
       '海上机器人小七，阿梨在渔船上，巡检通过无线电对话。wide海面 face小七 back背影 radio呼叫 ship渔船 high闪光 rescue救援 dark关机 two船靠近。')
     if style=='stage':
         settings='库房与急救站。depot物资库，clinic急救站，talk说话，listen反应，bucket切换为一桶水，kit切换为医药箱，handoff交接当前道具。先建立场景，继承上镜的物品归属。'
+    if style=='siege':
+        settings=('西巷保卫战（空战+机甲对决+地面送滤芯）。旁白负责战况播报，林遥/沈砾/守闸人负责地面与无线电对话。只使用以下镜头名：'
+          'cutaa全景俯瞰 cutab泵站 cutac巡防机群 cutbc引航机编队 cutcg俯冲轰炸 cutda执法机降落 cutdc桥上交锋 cutde冲锋对劈 '
+          'cuteg断桥坠落 cutfb手摇闸 cutga备用电池重启 cutgc蓄力突刺 cutha铭牌特写 cuthe拔除接收器 cutii开闸放水 cutij全景收尾 '
+          '以及地面镜头 ruins cargo pair sprint load wheel tail reverse dash side radio gate under trap stop number relay install water finish return give。')
     prompt=f"""根据梗概改编一集有起因和结局的中文短片。{settings}
 固定角色 {roles}。仅输出 JSON 二维数组，每行严格为 [动作名,角色名,中文对白]，每句至多22字，静默动作后两项用空字符串。
 不要使用未列出的动作，不要输出片尾。梗概如下

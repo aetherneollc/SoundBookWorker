@@ -15,8 +15,8 @@ RULES={
 import director
 from siege_plan import ROWS as SIEGE
 TEMPLATES["siege"]=SIEGE
-CASTS["siege"]=CASTS["west"]
-RULES["siege"]=RULES["west"]
+CASTS["siege"]=CASTS["west"]+['旁白']
+RULES["siege"]=[('断水|水位','cutaa'),('泵站','cutab'),('引航机|编队','cutbc'),('诱饵|俯冲','cutcg'),('执法机|守桥机|桥上','cutdc'),('断桥|坠入','cuteg'),('铭牌|接收器','cutha'),('开闸放水|冲洗|开河','cutii')]+RULES["west"]
 TEMPLATES['stage']=director.templates()
 CASTS['stage']=list(director.PEOPLE)
 RULES['stage']=[('第一桶|这桶水|水桶','bucket'),('医药箱|急救箱','kit'),('急救|诊所|医务','clinic'),('仓库|物资库','depot'),('拿好|交给|给你|接着','handoff')]
@@ -35,8 +35,6 @@ def dialogue(style,text):
         words=(words or '').strip()
         if name not in CASTS[style] and (name or not action):raise ValueError('请按 角色：对白 输入，角色可用 '+ '、'.join(CASTS[style]))
         if bool(words)!=bool(name):raise ValueError('角色和对白须成对填写')
-        if style=='siege' and action and action.startswith('cut') and name:
-            raise ValueError('战况镜头已有字幕，请在其他镜头安排对白')
         if action and action not in bank:raise ValueError('未知镜头 '+action)
         for part,chunk in enumerate(re.findall(r'.{1,23}(?:[，。？！；、]|$)|.{1,24}',words) or ['']):
             fallback=('face' if name=='小七' else 'ship') if style=='sea' else ('pair' if name=='林遥' else 'gate' if name=='守闸人' else 'cargo')

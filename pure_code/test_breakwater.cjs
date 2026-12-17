@@ -17,7 +17,7 @@ vm.runInContext(js+`
 assert.equal(shots.at(-1).start+shots.at(-1).dur,600);
 for(const s of shots){
  if(s.mode)for(let t of [.01,s.dur*.37,s.dur*.98,...s.hits])draw(s,t);
- else assert.ok(s.west>=0&&s.west+s.rate*s.dur<=87);
+ else assert.ok(s.west>=0&&s.west+s.rate*s.dur<=91);
 }
 `,ctx);
 assert.equal(indices,9);

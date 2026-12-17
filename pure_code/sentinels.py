@@ -1,6 +1,8 @@
 """Two articulated industrial bridge guards. Feet, wrists and blade tips in world coordinates."""
 from skyline import *
 from siege_plan import cues
+from gltf_mesh import draw_glb, ensure_bridge_crest
+_CREST=ensure_bridge_crest()
 
 def add(a,b):return tuple(x+y for x,y in zip(a,b))
 def mul(a,k):return tuple(x*k for x in a)
@@ -69,9 +71,11 @@ def sentinel(s,x,y,lean,crouch,step,kick,target,contact,k,mode,active,dead):
         armor(knee,.14,paint)
         box(*add(foot,(.079*f,0,0)),.437,.191,.239,ink)
         box(*add(foot,(.131*f,.057,0)),.296,.126,.244,paint)
+        beam(add(base,(f*.14,-.08,.14*h)),add(knee,(-f*.06,.08,.11*h)),.031,brass)
         if foot[1]<.23:shadow(foot[0],foot[2],.64,.37)
     push(*top,180 if enemy else 0)
     rotate(-lean*27,*Z);chest(enemy)
+    draw_glb(_CREST,.295,-.07,0,s=.11,yaw=90,tint='f0b65a' if not enemy else 'd89242')
     push(.02,.39,0,(-43 if dead else 0)+sin(k*9)*6,Z);helm(enemy);pop();pop()
     for h in (-1,1):
         shoulder=add(top,(0,.057,.41*h))
@@ -91,7 +95,13 @@ def sentinel(s,x,y,lean,crouch,step,kick,target,contact,k,mode,active,dead):
             idle=add(hand,(f*.91*cos(a),.91*sin(a),-.173))
             tip=add(mul(idle,1-contact),mul(target,contact))
             beam(hand,tip,.058,ink)
-            unlit();beam(add(hand,(0,.027,.052)),add(tip,(0,0,.052)),.027,led);lit()
+            unlit();beam(add(hand,(0,.027,.052)),add(tip,(0,0,.052)),.027,led)
+            blend(True)
+            rod_a(add(hand,(0,.027,.052)),add(tip,(0,0,.052)),.052,led,.32,sides=8)
+            if contact>.12:
+                prev_tip=add(tip,(0,.24*contact,-.18*f*contact))
+                rod_a(hand,prev_tip,.036,led,.22*contact,.012,8)
+            end_blend();lit()
             beam(add(hand,(0,.14,0)),add(hand,(0,-.14,0)),.038,brass)
 def duel(mode,zone,index,t,dur):
     k=t/dur;seed=zone*10+index
@@ -152,6 +162,14 @@ def duel(mode,zone,index,t,dur):
         if mode in ('stand','shield','storm'):d=.89;lean=.05
         sentinel(s,s*d,y,lean,low,t*10+s if moving else 0,boot,target,strike,k,mode,windup if s==attack else 0,mode=='silence' and s==1)
     if lock and mode=='lock':blast(target,t%.46,.26,seed)
+    if mode in ('lock','rip','pulse'):
+        unlit();blend(True)
+        for j in range(4):
+            ang=t*11+j*1.7
+            arc_end=add(target,(.28*cos(ang),.24*sin(ang*1.3),.22*sin(ang)))
+            rod_a(target,arc_end,.014,ice if j%2 else 'ffffea',.72,.005,6)
+        ball_a(*target,.16,.16,.16,ice,.35)
+        end_blend();lit()
     if hits:blast(target,dt,.63 if mode not in ('slam','crack','storm') else 1.19,n)
     if mode=='crack' or mode=='drift':
         for j in range(32):

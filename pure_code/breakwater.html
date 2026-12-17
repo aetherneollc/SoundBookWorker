@@ -18,7 +18,7 @@ input{flex:1;accent-color:#fbbc74;min-width:12px}#clock{font-variant-numeric:tab
 </style><main id="screen">
 <canvas id="stage" width="1920" height="1080"></canvas>
 <video id="dawn" src="Breakwater-Opening.mp4" muted playsinline preload="auto"></video>
-<video id="west" src="WestAlley-V3.mp4" muted playsinline preload="auto" hidden></video>
+<video id="west" src="Breakwater-West.mp4" muted playsinline preload="auto" hidden></video>
 <div class="shade"></div><div id="chapter" hidden></div><div id="cap"></div>
 <footer id="ui"><button id="toggle">暂停</button><span id="clock"></span><input id="seek" type="range" min="0" max="600" step=".05" value="0" aria-label="播放进度"><select id="jump" aria-label="章节"></select><button id="full">全屏</button></footer>
 <div id="cover"><span>西巷保卫战　 /　十分钟特别篇</span><h1>断流</h1><span>BREAKWATER　 ·　 10 MIN</span><br><button id="go">▶　播放正片</button><button id="fight" style="margin-left:1em">跳到桥上交锋</button></div>
@@ -37,19 +37,58 @@ function program(v,f){
 const sky=program('out vec2 uv;void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(uv*2.-1.,.99999,1.);}',
 'in vec2 uv;out vec4 frag;uniform vec3 haze;uniform float sun;void main(){float d=length((uv-vec2(sun,.75))*vec2(1.78,1.));vec3 col=mix(haze,vec3(.07,.16,.31),smoothstep(.48,1.15,uv.y));col+=vec3(1.,.54,.2)*(.19/(.16+8.*d)+1.-smoothstep(.06,.062,d));frag=vec4(col,1.);}');
 const mesh=program(`layout(location=0) in vec3 p;layout(location=1) in vec3 n;layout(location=2) in vec3 center;layout(location=3) in vec3 size;layout(location=4) in vec3 rot;layout(location=5) in vec4 paint;
-uniform vec3 eye,right,up,front;uniform float zoom;out vec3 normal,ray;out vec4 tint;out vec3 local;
+uniform vec3 eye,right,up,front;uniform float zoom;out vec3 normal,ray,local,localEye,boxSize;out vec4 tint;flat out mat3 boxRot;
 void main(){vec3 a=sin(rot),b=cos(rot);
 mat3 m=mat3(b.y,0,-a.y,0,1,0,a.y,0,b.y)*mat3(b.z,a.z,0,-a.z,b.z,0,0,0,1)*mat3(1,0,0,0,b.x,a.x,0,-a.x,b.x);
+boxRot=m;boxSize=max(size,vec3(1e-4));localEye=(transpose(m)*(eye-center))/boxSize;
 ray=center+m*(p*size)-eye;normal=m*n;local=p;tint=paint;float z=dot(ray,front);gl_Position=vec4(dot(ray,right)*zoom*.5625,dot(ray,up)*zoom,z*1.0004-.08,z);}`,
-`in vec3 normal,ray,local;in vec4 tint;out vec4 frag;uniform vec3 haze;uniform float flash;
-void main(){vec3 l=normalize(vec3(-.62,.71,-.25)),v=-normalize(ray),n=normalize(normal);
-float rim=pow(max(0.,1.-abs(dot(n,v))),3.);float shine=pow(max(0.,dot(reflect(-l,n),v)),19.);
-vec3 c=tint.rgb*(vec3(.44,.52,.67)+max(0.,dot(l,n))*vec3(.82,.66,.43))+.18*rim*vec3(.5,.75,1.)+.31*shine;
-vec3 k=abs(local);float e=max(min(k.x,k.y),max(min(k.x,k.z),min(k.y,k.z)));
-c+=vec3(.094,.107,.106)*smoothstep(.476,.499,e);
-c=mix(c,tint.rgb*1.22,tint.a);
-float dist=length(ray);c=mix(c,haze,smoothstep(4.,91.,dist)*.96);c+=flash*vec3(.28,.19,.09);
-frag=vec4(c,1.);}`);
+`in vec3 normal,ray,local,localEye,boxSize;in vec4 tint;flat in mat3 boxRot;out vec4 frag;uniform vec3 haze;uniform float flash;
+void main(){
+ int mode=int(tint.a+.5);
+ int shape=mode==6?3:(mode>=4?2:(mode>=2?1:0));
+ float litFlag=(mode==1||mode==3||mode==5)?1.:0.;
+ vec3 n=normalize(normal),useRay=ray;float alpha=1.;
+ if(shape==3){
+  float r2=dot(local.xz,local.xz)*4.;
+  if(r2>1.)discard;
+  alpha=.42*pow(1.-r2,1.35);
+ }else if(shape==1){
+  vec3 rd=normalize(local-localEye);
+  float b=dot(localEye,rd),c=dot(localEye,localEye)-.25,h=b*b-c;
+  if(h<0.)discard;
+  float sq=sqrt(h),t=-b-sq;
+  if(t<0.){if(-b+sq<0.)discard;t=0.;}
+  vec3 u=localEye+t*rd;
+  n=normalize(boxRot*(u/boxSize));
+  useRay=ray+boxRot*((u-local)*boxSize);
+ }else if(shape==2){
+  vec3 rd=normalize(local-localEye);
+  vec2 ro2=localEye.yz,d2=rd.yz;
+  float a2=dot(d2,d2),b2=dot(ro2,d2),c2=dot(ro2,ro2)-.25,hitT=1e9;vec3 ln=vec3(0);
+  if(a2>1e-6){
+   float disc=b2*b2-a2*c2;
+   if(disc>=0.){float t=(-b2-sqrt(disc))/a2;float hx=localEye.x+t*rd.x;if(t>=0.&&abs(hx)<=.5005){hitT=t;vec3 u=localEye+t*rd;ln=vec3(0.,u.y/boxSize.y,u.z/boxSize.z);}}
+  }
+  float capX=localEye.x>=0.?.5:-.5;
+  if(abs(rd.x)>1e-6){float t=(capX-localEye.x)/rd.x;if(t>=0.&&t<hitT){vec3 u=localEye+t*rd;if(dot(u.yz,u.yz)<=.2505){hitT=t;ln=vec3(sign(capX),0.,0.);}}}
+  if(hitT>1e8)discard;
+  vec3 u=localEye+hitT*rd;
+  n=normalize(boxRot*ln);
+  useRay=ray+boxRot*((u-local)*boxSize);
+ }
+ vec3 l=normalize(vec3(-.62,.71,-.25)),v=-normalize(useRay);
+ float rim=pow(max(0.,1.-abs(dot(n,v))),3.);float shine=pow(max(0.,dot(reflect(-l,n),v)),19.);
+ vec3 c=tint.rgb*(vec3(.44,.52,.67)+max(0.,dot(l,n))*vec3(.82,.66,.43))+.18*rim*vec3(.5,.75,1.)+.31*shine;
+ if(shape==0){vec3 k=abs(local);float e=max(min(k.x,k.y),max(min(k.x,k.z),min(k.y,k.z)));c+=vec3(.094,.107,.106)*smoothstep(.476,.499,e);}
+ c=mix(c,tint.rgb*1.24,litFlag);
+ float dist=length(useRay);c=mix(c,haze,smoothstep(4.,91.,dist)*.96);c+=flash*vec3(.28,.19,.09);
+ if(shape==3)c=tint.rgb;
+ else{
+  vec3 glow=max(c-vec3(.65,.54,.42),vec3(0.));c+=glow*.18*vec3(1.,.73,.42);
+  float lm=dot(c,vec3(.24,.68,.08));c=mix(vec3(lm),c,1.14)*1.07-.024+vec3(.005,.035,.058)*pow(1.-min(lm,1.),3.);
+  float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))));c+=.014*(grain-.5);
+ }
+ frag=vec4(c,alpha);}`);
 const geo=[];for(let i=0;i<3;i++)for(let s of [-1,1])for(let [x,y] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]]){
  let a=[0,0,0],n=a.slice();a[i]=s*.5;n[i]=s;a[(i+1)%3]=x*.5;a[(i+2)%3]=y*.5;geo.push(...a,...n)}
 function attr(i,count,stride,start,div=0){G.enableVertexAttribArray(i);G.vertexAttribPointer(i,count,G.FLOAT,false,stride*4,start*4);G.vertexAttribDivisor(i,div)}
@@ -57,6 +96,7 @@ G.bindBuffer(G.ARRAY_BUFFER,G.createBuffer());G.bufferData(G.ARRAY_BUFFER,new Fl
 let data=new Float32Array(13*16000),ptr=0;
 G.bindBuffer(G.ARRAY_BUFFER,G.createBuffer());G.bufferData(G.ARRAY_BUFFER,data.byteLength,G.DYNAMIC_DRAW);
 for(let i=0;i<4;i++)attr(i+2,i===3?4:3,13,i*3,1);
+G.enable(G.BLEND);G.blendFunc(G.SRC_ALPHA,G.ONE_MINUS_SRC_ALPHA);
 const uni=(p,k)=>G.getUniformLocation(p,k),scalar=(p,k,x)=>G.uniform1f(uni(p,k),x),vec=(p,k,x)=>G.uniform3fv(uni(p,k),x);
 const sub=(a,b)=>a.map((x,i)=>x-b[i]),mix=(a,b,f)=>a.map((x,i)=>x+f*(b[i]-x)),norm=a=>{let l=Math.hypot(...a);return a.map(x=>x/l)},cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 function show(eye,target,fov,zone,k,flash){
@@ -70,16 +110,17 @@ function show(eye,target,fov,zone,k,flash){
 const black=0x122030,blue=0x34506a,stone=0x807d80,cream=0xf4edda,red=0xd84432,cyan=0x46ffff,fire=0xff6a24,gold=0xffb742;
 function box(x,y,z,w,h,d,c,rz=0,ry=0,rx=0,lit=0){
  data.set([x,y,z,w,h,d,rx,ry,rz,(c>>16)/255,((c>>8)&255)/255,(c&255)/255,lit],ptr);ptr+=13}
+function round(x,y,z,w,h,d,c,glow=0){box(x,y,z,w,h,d,c,0,0,0,glow?3:2)}
 function beam(a,b,w,c,light=0){
- let [x,y,z]=sub(b,a);box(...mix(a,b,.5),Math.hypot(x,y,z),w,w,c,Math.atan2(y,Math.hypot(x,z)),Math.atan2(-z,x),0,light)}
+ let [x,y,z]=sub(b,a);box(...mix(a,b,.5),Math.hypot(x,y,z),w,w,c,Math.atan2(y,Math.hypot(x,z)),Math.atan2(-z,x),0,light?5:4)}
 function flare(x,y,z,age,s=1){
  if(age<0||age>1.3)return;
  let r=s*(.27+age*2)*max(0,1-age*2.6);
- if(r>0){box(x,y,z,r*6,.052,r,gold,0,0,0,1);for(let j=0;j<6;j++)box(x,y,z,r,r,r,j%2?fire:cream,j+age,j*3,age*7,1)}
+ if(r>0){round(x,y,z,r*5,.07,r*5,gold,1);round(x,y,z,r*2.4,r*2.4,r*2.4,fire,1);round(x,y,z,r*1.5,r*1.5,r*1.5,cream,1)}
  for(let j=0;j<31;j++){
  let a=j*20,b=1.5+j%6,p=t=>[x+cos(a)*b*t*s,y+s*((1+j%7)*t-5*t*t),z+sin(a)*b*t*s];
- beam(p(age),p(age+.047),.016*s,j%2?gold:cream,1);
- if(j%4===1){let q=s*age*(1.3-age);box(x+cos(a)*age*s,y+s*age*2,z+sin(a)*age*s,q,q,q,blue,a+age,j,age)}
+ beam(p(age),p(age+.047),.018*s,j%2?gold:cream,1);
+ if(j%4===1){let q=s*age*(1.3-age);round(x+cos(a)*age*s,y+s*age*2,z+sin(a)*age*s,q,q,q,j%8===1?0x7c594e:0x4a474f)}
  }}
 function basin(zone,t,deck,wet){
  let seed=217+zone%3,rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
@@ -118,7 +159,7 @@ function basin(zone,t,deck,wet){
 function jet(x,y,z,a,enemy=false,f=1){
  let c=enemy?red:cream;
  function part(l,h,b,w,d,r,m,angle=0,light=0){box(x+f*(l*cos(a)-h*sin(a)),y+f*(l*sin(a)+h*cos(a)),z+b*f,w*f,d*f,r*f,m,a,angle,0,light)}
- part(0,0,0,.31,.29,1.68,blue);part(0,.135,-.23,.22,.21,.73,black);
+ part(0,0,0,.31,.29,1.68,blue,0,2);part(0,.135,-.23,.22,.21,.73,black,0,2);
  for(let s of [-1,1]){
   part(.082*s,0,-.87,.113,.127,.81,c,.16*s);part(.59*s,0,.16,1.11,.062,.418,c,-s*.56);
   part(.275*s,.075,.21,.178,.2,1.27,black);part(.275*s,.22,.53,.058,.41,.29,c);
@@ -133,24 +174,25 @@ function guard(s,x,y,lean,bend,walk,boot,target,hit,wind,mode,k){
    let d=sub(b,a),n=norm(d),q=pole.reduce((sum,j,i)=>sum+j*n[i],0),v=norm(pole.map((j,i)=>j-q*n[i])),height=Math.sqrt(max(0,length**2-(Math.hypot(...d)/2)**2));
    return mix(a,b,.5).map((j,i)=>j+height*v[i])}
  function limb(a,b,r,paint){beam(a,b,r*.65,black);beam(mix(a,b,.14),mix(a,b,.73),r,paint);beam(mix(a,b,.64),mix(a,b,.72),r*1.05,blue)}
- box(x,.009,0,1.26,.008,.76,0x303445);
+ box(x,.009,0,1.65,.008,.96,0x191824,0,0,0,6);
  box(x,root,0,.44,.29,.56,black);
  for(let j=0;j<3;j++)box(m-f*lean*j*.27,h-.16-j*.095,0,.415,.071,.47,blue);
  box(m,h,0,.52,.37,.702,c,-lean*f*.38);
  box(m+.26*f,h+.07,0,.066,.098,.58,black);box(m+.306*f,h+.072,0,.035,.036,.52,l,0,0,0,1);
+ box(m+.295*f,h-.07,0,.04,.16,.16,gold);
  box(m-.33*f,h+.057,0,.18,.49,.53,blue);box(m,h+.32,0,.26,.39,.27,black);
  let hy=h+.413-(mode==='silence'?.095:0);
- box(m,hy,0,.413,.353,.373,c,-.09*f);box(m+f*.165,hy-.024,0,.157,.134,.392,black);
+ round(m,hy,0,.42,.36,.38,c);box(m+f*.165,hy-.024,0,.157,.134,.392,black);
  box(m+f*.23,hy-.02,0,.058,.051,.41,l,0,0,0,1);
  for(let r of [-1,1]){
   beam([m-.06*f,hy,.17*r],[m-.17*f,hy+.29,.23*r],.028,gold);
   let phase=walk+r*PI/2,A=[x,root,.173*r],B=[x+(walk?sin(phase)*.4:r*.19)+(r===1?boot*f*.805:0),.108+y+(walk?max(0,cos(phase))*.18:0)+(r===1?boot*1.11:0),r*.19];
-  let K=joint(A,B,[f,0,.2*r],.546);limb(A,K,.235,blue);limb(K,B,.25,c);box(...K,.26,.235,.256,black);
+  let K=joint(A,B,[f,0,.2*r],.546);limb(A,K,.235,blue);limb(K,B,.25,c);round(...K,.27,.26,.27,black);
   box(B[0]+f*.069,B[1],B[2],.438,.191,.244,black);box(B[0]+f*.128,B[1]+.061,B[2],.284,.113,.26,c);
   let P=[m,h+.047,r*.44];
-  box(...P,.423,.31,.338,c,-.18*f);box(m,h+.093,r*.619,.26,.071,.032,gold);
+  round(...P,.43,.33,.36,c);box(m,h+.093,r*.619,.26,.071,.032,gold);
   let H=r===1?mix([m+f*(.32-.276*wind),h-.276+.135*sin(k*10),.38],[target[0]-.4*f,target[1]-.097,.32],hit):[m+f*(.35+.19*hit),h-.23+.196*hit,-.31];
-  let E=joint(P,H,[-.6*f,-1,.69*r],.436);limb(P,E,.18,blue);limb(E,H,.24,c);box(...H,.19,.187,.18,black);
+  let E=joint(P,H,[-.6*f,-1,.69*r],.436);limb(P,E,.18,blue);limb(E,H,.24,c);round(...H,.2,.2,.2,black);
   if(r===1){
    let a=1.05+wind*.91+.41*sin(k*7+s);
    let tip=mix([H[0]+f*cos(a),H[1]+sin(a),H[2]-.1],target,hit);
@@ -226,7 +268,7 @@ function draw(q,t){
    }else{
     let p=-7+14*k;
     box(p,.51,0,4.41,.34,1.53,black);box(p-.75,1,0,2.5,.74,1.47,gold);box(p+1.27,1.11,0,1.34,1.26,1.48,blue);box(p+1.37,1.42,0,1.16,.46,1.56,black);
-    for(let j of [-1.3,1.3])for(let s of [-1,1])for(let r=0;r<4;r++)box(p+j,.371,.78*s,.66,.56,.244,black,r*.4-t*5);
+    for(let j of [-1.3,1.3])for(let s of [-1,1])beam([p+j,.371,.78*s-.14],[p+j,.371,.78*s+.14],.64,black);
    }}
   if(high||has('fort launch wing escort beacon salvo gatehouse')){
    for(let h of [0,-1,1]){
@@ -258,7 +300,8 @@ function draw(q,t){
  }
 }
 
-let last=null,started=false,timer,broken=false;
+let last=null,started=false,timer,broken=false,pendingSeek=null;
+function seekAudio(at){if(song.readyState>=1){pendingSeek=null;song.currentTime=at}else pendingSeek=at}
 const stamp=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0');
 for(const s of shots)if(s.index===0)$('jump').add(new Option(stamp(s.start)+'　'+s.title,s.start));
 function syncVideo(id,at,rate){
@@ -293,17 +336,18 @@ function controls(){
 }
 function play(at){
  started=true;$('cover').hidden=true;
- if(at!=null)song.currentTime=at;
+ if(at!=null)seekAudio(at);
  song.play().catch(()=>{$('cover').hidden=false;$('go').textContent='请解压整个文件夹再打开'})
 }
 function toggle(){if(song.paused)play();else song.pause()}
+song.onloadedmetadata=()=>{if(pendingSeek!=null){let t=pendingSeek;pendingSeek=null;song.currentTime=t;tick()}};
 song.onplay=()=>{$('toggle').textContent='暂停';controls();tick()};
 song.onpause=()=>{$('toggle').textContent='播放';controls();tick()};
 song.onended=()=>{$('cover').hidden=false;started=false};
 song.onseeked=()=>{if(song.paused)tick()};
 $('go').onclick=()=>play(0);$('fight').onclick=()=>play(shots.find(s=>s.zone===3).start);
 $('toggle').onclick=toggle;$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('screen').requestFullscreen();
-$('seek').oninput=e=>song.currentTime=Number(e.target.value);$('jump').onchange=e=>play(+e.target.value);
+$('seek').oninput=e=>seekAudio(Number(e.target.value));$('jump').onchange=e=>play(+e.target.value);
 window.onpointermove=controls;window.ontouchstart=controls;
 window.onkeydown=e=>{if(e.target.tagName==='SELECT')return;if(e.code==='Space'){e.preventDefault();toggle()}if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();song.currentTime=min(600,max(0,song.currentTime+(e.key==='ArrowRight'?5:-5)))}};
 </script></html>

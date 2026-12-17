@@ -140,9 +140,11 @@ def _upload_mp4(base_url: str, token: str, job_id: str, lease_id: str, mp4_path:
                 chunk = fh.read(chunk_size)
                 if not chunk:
                     raise ValueError('File changed during upload')
+                chunk_sha256 = hashlib.sha256(chunk).hexdigest()
                 res = _api_request(base_url, token, 'PUT', route, raw_body=chunk,
                     headers={'X-Lease-Id': lease_id, 'X-Upload-Offset': str(offset),
-                             'X-Total-Bytes': str(total_bytes), 'X-File-Sha256': sha256}, timeout=60)
+                             'X-Total-Bytes': str(total_bytes), 'X-File-Sha256': sha256,
+                             'X-Chunk-Sha256': chunk_sha256}, timeout=120)
                 new_offset = int(res['next_offset'])
                 if not offset < new_offset <= total_bytes:
                     raise ConnectionError('No upload progress')
@@ -174,7 +176,7 @@ def process_once(
     token: str,
     *,
     jobs_dir: Path | None = None,
-    chunk_size: int = 2_097_152,
+    chunk_size: int = 8_388_608,
     episode_script: Path | None = None,
     render_timeout: float = 3600,
 ) -> bool:
@@ -272,7 +274,7 @@ def process_once(
                         for line in proc.stdout:
                             log.write(line)
                             log.flush()
-                            if re.match(r'\d+/\d+ |MOSS |检查成片|合成对白', line):
+                            if re.match(r'\d+/\d+ |MOSS |检查成片|合成对白|合成配乐', line):
                                 try:
                                     heartbeat('running', line.strip(), local_hash=local_hash)
                                 except (HttpErrorStatus, OSError) as exc:
@@ -344,7 +346,7 @@ def main():
     parser.add_argument('--server', default=os.getenv('SOUNDBOOK_CF_URL', 'http://127.0.0.1:8788'))
     parser.add_argument('--token', default=os.getenv('PURE_CODE_WORKER_TOKEN', ''))
     parser.add_argument('--jobs-dir', type=Path, default=None)
-    parser.add_argument('--chunk-size', type=int, default=2_097_152)
+    parser.add_argument('--chunk-size', type=int, default=8_388_608)
     parser.add_argument('--poll-seconds', type=float, default=5.0)
     parser.add_argument('--once', action='store_true')
     args = parser.parse_args()

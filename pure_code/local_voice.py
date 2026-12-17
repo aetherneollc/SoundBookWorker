@@ -6,7 +6,7 @@ import numpy as np
 import soundfile as sf
 
 HERE=Path(__file__).resolve().parent
-CAST={'林遥':'Xiaoyu','沈砾':'Zhiming','守闸人':'Weiguo','小七':'Junhao','巡检':'Yuewen','阿梨':'Xiaoyu','船长':'Weiguo'}
+CAST={'林遥':'Xiaoyu','沈砾':'Zhiming','守闸人':'Weiguo','旁白':'Yuewen','小七':'Junhao','巡检':'Yuewen','阿梨':'Xiaoyu','船长':'Weiguo'}
 from director import PEOPLE
 CAST.update({k:v["voice"] for k,v in PEOPLE.items()})
 @lru_cache(None)

@@ -166,7 +166,14 @@ def fighter(enemy):
 def jet(x,y,z,enemy=False,bank=0,yaw=0,size=1,pitch=0):
     push(x,y,z,yaw)
     rotate(pitch,*X);rotate(bank,*Z);scale(size,size,size)
-    fighter(enemy);pop()
+    fighter(enemy)
+    lamp=hot if enemy else ice
+    unlit();blend(True)
+    for s in (-1,1):
+        rod_a((s*.26,0,1.08),(s*.26,0,1.92),.098,lamp,.42,.015,8)
+        rod_a((s*.26,0,1.08),(s*.26,0,1.52),.052,'ffffe6',.68,.012,8)
+    end_blend();lit()
+    pop()
 
 @static
 def carrier():
@@ -189,19 +196,30 @@ def blast(at,age,size=1,seed=0):
     if not 0<=age<1.3:return
     rng=Random(seed)
     push(*at);scale(size,size,size)
-    if age<.37:
-        unlit()
-        r=(.14+1.88*age)*(1-age/.37)
-        ball(0,0,0,r*3,r*3,r*3,'ffbd39')
-        ball(0,0,0,r*5,.083,r*4,'ffffdc')
-        lit()
+    unlit();blend(True)
+    if age<.42:
+        fade=max(0.0,1.0-age/.42)
+        r=.16+2.05*age
+        ball_a(0,0,0,r*1.5,r*1.5,r*1.5,'ffffea',.9*fade)
+        ball_a(0,0,0,r*2.4,r*2.4,r*2.4,'ff9e2c',.62*fade)
+        ball_a(0,0,0,r*3.2,r*3.2,r*3.2,'ff4d1a',.36*fade)
+        ball_a(0,0,0,r*5.1,.065,r*5.1,'ffd980',.54*fade)
+    sparks=[]
     for j in range(18):
         a=rng.random()*tau;v=rng.uniform(.9,6.4)
         vx=v*cos(a);vy=rng.uniform(.5,6.1);vz=v*sin(a)
         loc=(vx*age,vy*age-4.9*age**2,vz*age)
-        if j<6:
-            r=(1.3-age)*(.12+age*.86)
-            ball(loc[0]*.35,age*(1+vy*.29),loc[2]*.35,r,r,r,'745452' if j%2 else gun)
+        sparks.append((loc,vy))
         if age<.78:
-            unlit();beam(loc,(loc[0]-.066*vx,loc[1]-.066*(vy-9.8*age),loc[2]-.066*vz),.019,'ffcb42' if j%3 else 'fffacf');lit()
+            sf=max(0.0,1.0-age/.78)
+            rod_a(loc,(loc[0]-.075*vx,loc[1]-.075*(vy-9.8*age),loc[2]-.075*vz),.021,'ffcb42' if j%3 else 'fffacf',.85*sf,sides=6)
+    end_blend()
+    lit();blend(False)
+    smoke_alpha=.52*max(0.0,1.0-age/1.3)**1.5
+    for j in range(7):
+        loc,vy=sparks[j]
+        r=(1.32-age)*(.18+age*.94)
+        tint='7c594e' if j<3 and age<.45 else '4a474f'
+        ball_a(loc[0]*.36,age*(.95+vy*.28),loc[2]*.36,r,r,r,tint,smoke_alpha)
+    end_blend()
     pop()

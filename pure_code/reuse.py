@@ -14,7 +14,7 @@ def file_hash(p):
         for block in iter(lambda:f.read(1048576),b''):h.update(block)
     return h.hexdigest()
 def build():
-    files=[p for p in sorted(HERE.iterdir()) if p.suffix in ('.py','.frag','.json') and not p.name.startswith('test_') and p.name not in {'panel.py','scriptwriter.py','plan.py'}]
+    files=[p for p in sorted(HERE.iterdir()) if p.suffix in ('.py','.frag','.json','.glb') and not p.name.startswith('test_') and p.name not in {'panel.py','scriptwriter.py','plan.py','pack_breakwater.py'}]
     return digest([(p.name,file_hash(p)) for p in files]+[os.getenv('MOSS_VERSION','nano-v1')])
 def good(path):
     check=path.with_suffix('.sha256')

@@ -13,6 +13,7 @@ def fit(a,dur):
 
 mouth={}
 def score(rows,folder):
+    print('合成配乐与音效',flush=True)
     mouth.clear()
     mix=np.zeros((sum(r[0] for r in rows)*R,2),dtype=np.float32)
     rng=np.random.default_rng(88)
@@ -27,7 +28,9 @@ def score(rows,folder):
     for i,(dur,cam,name,line,power,pulse,boat,sun,rain,fx) in enumerate(rows):
         x=np.arange(dur*R)/R
         noise=rng.normal(size=len(x))
-        wind=np.convolve(noise,np.ones(90)/90,'same')
+        cs=np.concatenate(([0.0],np.cumsum(noise,dtype=np.float64)))
+        idx=np.arange(len(noise))
+        wind=((cs[np.minimum(len(noise),idx+46)]-cs[np.maximum(0,idx-44)])/90.0).astype(np.float32)
         put(t,(wind+.07*rain*noise)*(.05+.11*rain)*(.8-.3*np.cos(2*x)))
         chord=[[146.83,220,349.23],[116.54,174.61,293.66],[130.81,196,329.63],[110,164.81,261.63]][i%4]
         if sun>.5:chord=[146.83,220,369.99]
@@ -83,16 +86,32 @@ def score(rows,folder):
         if fx=='score':
             from battle_score import battle
             battle(cam,t,dur,tone,put,noise,wind,x)
-        if line:
-            a=voice(name,line,folder/f'{i}.wav')
+        spoken_name,spoken_line=name,line
+        if fx=='score' and not spoken_line:
+            from siege_plan import CUTS
+            cut=CUTS.get(cam)
+            if cut and cut[3]:
+                spoken_name,spoken_line='旁白',cut[3]
+        if spoken_line:
+            a=voice(spoken_name,spoken_line,folder/f'{i}.wav')
             a=fit(a,dur)
             a=a*min(1.1,.145/max(.01,np.sqrt(np.mean(a*a))))
-            if name=='小七':a=a*(.87+.13*np.sin(2*np.pi*37*np.arange(len(a))/R))
-            for frame_no in range(dur*24):
-                center=int((frame_no/24-.24)*R)
-                part=a[max(0,center-1350):max(0,center+1350)]
-                mouth[t*24+frame_no]=min(1.,float(np.sqrt(np.mean(part**2)))*4.9) if len(part) else 0.
-            put(t+.24,a*.87)
+            if spoken_name=='小七':a=a*(.87+.13*np.sin(2*np.pi*37*np.arange(len(a))/R))
+            if line:
+                for frame_no in range(dur*24):
+                    center=int((frame_no/24-.24)*R)
+                    part=a[max(0,center-1350):max(0,center+1350)]
+                    mouth[t*24+frame_no]=min(1.,float(np.sqrt(np.mean(part**2)))*4.9) if len(part) else 0.
+            s0=round((t+.12)*R)
+            s1=min(len(mix),round((t+.42)*R+len(a)))
+            if s1>s0:
+                env=np.full(s1-s0,0.55,dtype=np.float32)
+                ramp=min(int(0.12*R),(s1-s0)//2)
+                if ramp>0:
+                    env[:ramp]=np.linspace(1.0,0.55,ramp,dtype=np.float32)
+                    env[-ramp:]=np.linspace(0.55,1.0,ramp,dtype=np.float32)
+                mix[s0:s1]*=env[:,None]
+            put(t+.24,a*.92)
             put(t+.37,a*.028,.32)
         t+=dur
     mix[-2*R:]*=np.linspace(1,0,2*R)[:,None]

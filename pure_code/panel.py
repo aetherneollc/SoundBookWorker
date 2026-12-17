@@ -224,7 +224,7 @@ def worker():
                             log.write(line);log.flush()
                             with lock:
                                 if path.name in cancelled:continue
-                            if re.match(r'\d+/\d+ |MOSS |检查成片|合成对白',line):status(path,'running',line.strip())
+                            if re.match(r'\d+/\d+ |MOSS |检查成片|合成对白|合成配乐',line):status(path,'running',line.strip())
                         rc=proc.wait()
                     finally:
                         timer.cancel()

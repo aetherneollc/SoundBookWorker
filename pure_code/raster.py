@@ -26,6 +26,7 @@ move=floats('glTranslatef',3)
 rotate=floats('glRotatef',4)
 scale=floats('glScalef',3)
 rgb=floats('glColor3f',3)
+rgba=floats('glColor4f',4)
 normal=floats('glNormal3f',3)
 vertex=floats('glVertex3f',3)
 pop=o.glPopMatrix
@@ -38,7 +39,16 @@ Z=(0,0,1)
 @lru_cache(None)
 def col(h):
  return tuple(int(h[i:i+2],16)/255 for i in (0,2,4))
+def col4(h,a=1.0):return (*col(h),a)
 def color(h):rgb(*col(h))
+def blend(additive=False):
+ o.glEnable(3042)
+ o.glBlendFunc(770,1 if additive else 771)
+ o.glDepthMask(0)
+def end_blend():
+ o.glDepthMask(1)
+ o.glDisable(3042)
+ rgb(1,1,1)
 def list_start():
  i=o.glGenLists(1)
  o.glNewList(i,4864)
@@ -60,6 +70,8 @@ o.glEndList()
 def box(x,y,z,w,h,d,mat,mesh=cube):
  push(x,y,z);scale(w,h,d);color(mat);o.glCallList(mesh);pop()
 def ball(*args):box(*args,sphere)
+def ball_a(x,y,z,w,h,d,mat,a):
+ push(x,y,z);scale(w,h,d);rgba(*col4(mat,a));o.glCallList(sphere);pop()
 @lru_cache(None)
 def tube(ratio,sides):
  i=list_start()
@@ -71,16 +83,23 @@ def tube(ratio,sides):
  o.glEndList()
  return i
 for sides in (5,14,28,32):tube(1,sides)
-def rod(a,b,r,mat,r2=None,sides=14):
+def _rod_geom(a,b,r,r2,sides):
  x,y,z=[n-m for m,n in zip(a,b)]
  length=hypot(x,y,z)
  if length<1e-5:return
  push(*a)
  if abs(x)+abs(y)>.00001:rotate(degrees(acos(z/length)),-y,x,0)
  elif z<0:rotate(180,0,1,0)
- scale(r,r,length);color(mat);o.glCallList(tube(round((r2 or r)/r,3),sides));pop()
+ scale(r,r,length);o.glCallList(tube(round((r2 or r)/r,3),sides));pop()
+def rod(a,b,r,mat,r2=None,sides=14):
+ color(mat);_rod_geom(a,b,r,r2,sides)
+def rod_a(a,b,r,mat,alpha,r2=None,sides=14):
+ rgba(*col4(mat,alpha));_rod_geom(a,b,r,r2,sides)
 def shadow(x,z,w,d):
- ball(x,.006,z,w,.012,d,'292633')
+ blend(False)
+ ball_a(x,.005,z,w*1.35,.01,d*1.35,'1d1c27',.16)
+ ball_a(x,.007,z,w,.012,d,'15141f',.38)
+ end_blend()
 def vec(*values):return (F*4)(*values)
 for flag in (2929,2977,2896,16384,2903,2912):o.glEnable(flag)
 o.glViewport(0,0,W,H)
