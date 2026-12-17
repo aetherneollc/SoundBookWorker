@@ -82,6 +82,9 @@ def sentinel(s,x,y,lean,crouch,step,kick,target,contact,k,mode,active,dead,plant
         armor(shoulder,.208,paint)
         box(*add(shoulder,(-.034*f,.108,0)),.44,.147,.354,paint)
         box(*add(shoulder,(0,.12,.182*h)),.23,.058,.021,brass)
+        for j in (-1,0,1):
+            box(*add(shoulder,(j*.081,.12,.197*h)),.046,.035,.015,ink)
+        unlit();box(*add(shoulder,(0,.166,.182*h)),.19,.018,.014,led);lit()
         if h==1:
             guard=add(shoulder,(f*(.32-.25*active),-.277+.15*sin(10*k),-.1))
             strike=add(target,(-f*.38,-.116,.12))
@@ -105,18 +108,79 @@ def sentinel(s,x,y,lean,crouch,step,kick,target,contact,k,mode,active,dead,plant
             beam(add(hand,(0,.14,0)),add(hand,(0,-.14,0)),.038,brass)
 from siege_plan import collapse,contact,LAND,bounce,recoil
 
+@static
+def spillway_detail():
+    # Recessed service galleries and amber work lights behind the fighters.
+    for x in range(-18,19,6):
+        for h in (-5.6,-1.8,2.1,5.9):
+            box(x,h,-13,5.94,.18,1.55,ink)
+            for j in range(-3,4):
+                box(x+j*.94,h+.43,-12.29,.052,.86,.052,brass)
+            for y in (.42,.84):
+                box(x,h+y,-12.29,5.97,.045,.045,brass)
+            for side in (-1,1):
+                a=x+2.22*side
+                box(a,h-.18,-12.47,1.1,.24,.41,gun)
+                unlit();box(a,h-.21,-12.25,.9,.106,.04,'ffd393');lit()
+                beam((a,h,-12.36),(a,h-1.22,-13.53),.076,gun)
+    rng=Random(442)
+    for j in range(340):
+        x,z=rng.uniform(-9,9),rng.uniform(-12,3)
+        if abs(x)<3 and abs(z)<.7:continue
+        r=rng.uniform(.03,.34)
+        ball(x,-8.02,z,r*2,r*.62,r*1.2,rng.choice(('55433d','93725b','433d41')))
+    for x in (-2.5,2.5):
+        box(x,-6.08,-1.7,.25,3.94,.36,gun)
+        box(x,-4.13,-1.7,.92,.14,.78,ink)
+        for side in (-1,1):
+            beam((x,-5.22,-1.7),(x+.85*side,-4.1,-1.7),.072,brass)
+        unlit();box(x,-4.14,-1.29,.63,.061,.04,ice);lit()
+
+@static
+def leaf_detail(s,occupied):
+    for j in range(6):
+        z=j*1.92-4.8
+        for x in (-.13,-2.87):
+            for dz in (-.79,.79):
+                rod((x*s,0,z+dz),(x*s,.012,z+dz),.041,ink,sides=6)
+        box(-1.5*s,.003,z-.88,2.54,.006,.024,'96918a')
+    for side in (-1,1):
+        box(-1.5*s,.006,side*2.77,2.91,.012,.32,ink)
+        for i in range(12):
+            push(-s*(.21+i*.235),.015,side*2.77,32*s)
+            box(0,0,0,.104,.008,.31,brass);pop()
+        box(-1.5*s,.12,side*5.56,2.98,.24,.49,ink)
+        for i in range(5):
+            unlit();box(-s*(.31+i*.59),.21,side*5.3,.34,.058,.04,'ffbe63');lit()
+    if occupied:shadow(-1.94*s,0,1.52,.84)
+
 def bridge_split(opening):
+    spillway_detail()
     # Each leaf pivots on a fixed abutment. The independent pipe stays intact.
     for s in (-1,1):
         box(10*s,-.52,0,14,1,11.8,gun)
+        for span in range(4):
+            push((6+3*span)*s,0,0)
+            for j in range(6):
+                box(-1.5*s,-.07,j*1.92-4.8,2.98,.14,1.89,gun if j%2 else '67656a')
+            for z in (-4.8,4.8):box(-1.5*s,.012,z,2.94,.024,.09,brass)
+            leaf_detail(s,False)
+            pop()
         push(3*s,0,0,s*opening*84,Z)
         box(-1.5*s,-.4,0,2.99,.73,11.8,ink)
         for j in range(6):
             box(-1.5*s,-.07,j*1.92-4.8,2.98,.14,1.89,gun if j%2 else '67656a')
         for z in (-4.8,4.8):box(-1.5*s,.012,z,2.94,.024,.09,brass)
+        leaf_detail(s,True)
         pop()
     rod((-11,-3.7,-1.7),(11,-3.7,-1.7),.33,'309fa8',sides=32)
+    for side in (-1,1):
+        rod((-10,-3.7+side*.19,-1.427),(10,-3.7+side*.19,-1.427),.022,shell,sides=8)
     for i in range(-6,7):
+        for j in range(8):
+            a=j*pi/4
+            y,z=-3.7+.377*cos(a),-1.7+.377*sin(a)
+            rod((i-.09,y,z),(i+.09,y,z),.037,ink,sides=6)
         rod((i-.07,-3.7,-1.7),(i+.07,-3.7,-1.7),.382,brass,sides=24)
 
 def duel(mode,zone,index,t,dur):
@@ -169,6 +233,19 @@ def duel(mode,zone,index,t,dur):
         world(zone,False)
         bridge_split(opening)
     else:world(zone,True)
+    # Limit specular and strike lighting to the two rigs.
+    o.glPushAttrib(0x40)
+    o.glMaterialfv(1032,4610,vec(.34,.38,.46,1))
+    o.glMaterialf(1032,5633,F(26))
+    o.glEnable(16385)
+    o.glLightfv(16385,4611,vec(.8,.55,.46,0))
+    o.glLightfv(16385,4609,vec(.32,.43,.57,1))
+    o.glLightfv(16385,4610,vec(.62,.83,1,1))
+    if impact>.005:
+        o.glEnable(16386)
+        o.glLightfv(16386,4611,vec(*target,1))
+        o.glLightfv(16386,4609,vec(2*impact,1.1*impact,.32*impact,1))
+        o.glLightf(16386,4617,F(1.55))
     for s in (-1,1):
         moving=running or mode in ('recoil','stand')
         response=sum(recoil(t-at) for j,at in enumerate(hits) if (-1 if (j+seed)%2 else 1)!=s)
@@ -203,6 +280,7 @@ def duel(mode,zone,index,t,dur):
 
         sentinel(s,s*d,y,lean,low,t*10+s if moving else 0,boot,target,reach,k,mode,windup if s==attack else 0,mode=='silence' and s==1,plant=s*1.06 if mode in ('cross','counter','kick','block','combo','slash','duck') else None)
         if mode=='drift':pop()
+    o.glPopAttrib()
     if mode=='drift' and age>=0:
         for s in (-1,1):
             push(s*1.51,-8,0);shadow(0,0,2.45,1.16);pop()
