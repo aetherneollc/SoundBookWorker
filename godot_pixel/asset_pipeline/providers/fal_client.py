@@ -389,7 +389,7 @@ def _ensure_budget(quote: Decimal) -> None:
         )
 
 
-def _append_spend(*, model, tag, size, megapixels, cost, digest) -> None:
+def _append_spend(*, model, tag, size, megapixels, cost, digest, status="COMPLETED") -> None:
     entry = {
         "time": _now(),
         "model": model,
@@ -398,7 +398,7 @@ def _append_spend(*, model, tag, size, megapixels, cost, digest) -> None:
         "megapixels": float(megapixels),
         "estimated_cost_usd": float(cost),
         "input_hash": digest,
-        "status": "COMPLETED",
+        "status": status,
     }
     path = ledger_path()
 
@@ -406,6 +406,26 @@ def _append_spend(*, model, tag, size, megapixels, cost, digest) -> None:
         book.setdefault("entries", []).append(entry)
 
     _update_ledger(path, add)
+
+
+# A job in one of these states can still be picked up by a later run and finish.
+_OPEN_STATES = ("SUBMITTED", "TIMED_OUT", "DOWNLOAD_FAILED")
+
+
+def mark_spend(digest: str, status: str) -> None:
+    """Move this request's newest unfinished entry on to how the job ended."""
+    path = ledger_path()
+    if not path.exists():
+        return
+
+    def move(book: dict) -> None:
+        for entry in reversed(book.get("entries", [])):
+            if isinstance(entry, dict) and entry.get("input_hash") == digest and entry.get("status") in _OPEN_STATES:
+                entry["status"] = status
+                entry["finished"] = _now()
+                return
+
+    _update_ledger(path, move)
 
 
 def _update_ledger(path: Path, mutator) -> dict:
@@ -441,8 +461,9 @@ def _spent(entries) -> Decimal:
     for entry in entries:
         if not isinstance(entry, dict):
             continue
-        status = entry.get("status", "COMPLETED")
-        if status not in (None, "", "COMPLETED"):
+        # Money counts from the moment a job is submitted: fal bills a queued job whether or not
+        # its result is fetched. Only an entry reconciled as not charged is left out.
+        if entry.get("status") == "NOT_CHARGED":
             continue
         total += _money(entry.get("estimated_cost_usd") or 0)
     return total

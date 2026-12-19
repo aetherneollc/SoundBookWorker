@@ -6,6 +6,9 @@
 A request that was already paid for (same model, prompt, image, length and options) is copied
 from the cache. The price is read from fal before anything is submitted and checked against the
 budget; only models billed per second are accepted, so the quote is exact.
+
+The ledger follows the job: SUBMITTED when fal accepts it (the money is committed from then on),
+then COMPLETED once the whole clip is in the cache, or FAILED, TIMED_OUT or DOWNLOAD_FAILED.
 """
 
 from __future__ import annotations
@@ -14,6 +17,7 @@ import base64
 import hashlib
 import io
 import json
+import os
 import shutil
 import time
 from decimal import Decimal
@@ -69,9 +73,12 @@ def image_to_video(model: str, prompt: str, image, *, seconds: int = 5, out, tag
     sidecar = {"model": model, "prompt": prompt, "seconds": int(seconds), "options": options,
                "request_hash": digest, "tag": tag}
     if cached.is_file():
-        shutil.copyfile(cached, out)
-        _write_sidecar(out, {**sidecar, "cost_usd": "0", "cached": True})
-        return out
+        if _is_video(cached):
+            shutil.copyfile(cached, out)
+            _write_sidecar(out, {**sidecar, "cost_usd": "0", "cached": True})
+            return out
+        # What a download that was cut off used to leave behind. It is not a clip.
+        cached.unlink()
 
     key = fal_client.load_fal_key()
     # A queued job is billed whether or not its result is fetched, so its URLs are written down
@@ -93,7 +100,8 @@ def image_to_video(model: str, prompt: str, image, *, seconds: int = 5, out, tag
             raise fal_client.FalClientError("fal queue did not return status and response URLs")
         job_file.parent.mkdir(parents=True, exist_ok=True)
         job_file.write_text(json.dumps(job, indent=2) + "\n", encoding="utf-8")
-        fal_client._append_spend(model=model, tag=tag, size=(0, 0), megapixels=Decimal("0"), cost=quote, digest=digest)
+        fal_client._append_spend(model=model, tag=tag, size=(0, 0), megapixels=Decimal("0"), cost=quote, digest=digest,
+                                 status="SUBMITTED")
     deadline = time.monotonic() + TIMEOUT_SECONDS
     failures = 0
     while True:
@@ -111,25 +119,78 @@ def image_to_video(model: str, prompt: str, image, *, seconds: int = 5, out, tag
         if status == "COMPLETED":
             break
         if status not in {"IN_QUEUE", "IN_PROGRESS"}:
+            fal_client.mark_spend(digest, "FAILED")
             raise fal_client.FalClientError(f"fal video job ended as {status or 'unknown'}")
         if time.monotonic() > deadline:
+            fal_client.mark_spend(digest, "TIMED_OUT")
             raise fal_client.FalClientError("fal video job timed out")
         time.sleep(POLL_SECONDS)
     result = _fetch_json(job["response_url"], key)
     video = result.get("video") if isinstance(result, dict) else None
     url = video.get("url") if isinstance(video, dict) else None
     if not url:
+        fal_client.mark_spend(digest, "FAILED")
         raise fal_client.FalClientError("fal video result has no video url")
-    with httpx.stream("GET", url, timeout=httpx.Timeout(300.0, connect=20.0), follow_redirects=True) as stream:
-        if stream.status_code >= 400:
-            raise fal_client.FalClientError(f"video download failed: HTTP {stream.status_code}")
-        cached.parent.mkdir(parents=True, exist_ok=True)
-        with open(cached, "wb") as handle:
-            for chunk in stream.iter_bytes():
-                handle.write(chunk)
+    try:
+        _download(url, cached)
+    except fal_client.FalClientError:
+        # The job file stays: the next run fetches the same paid clip instead of buying another.
+        fal_client.mark_spend(digest, "DOWNLOAD_FAILED")
+        raise
+    fal_client.mark_spend(digest, "COMPLETED")
     shutil.copyfile(cached, out)
     _write_sidecar(out, {**sidecar, "cost_usd": str(quote), "cached": False})
     return out
+
+
+def _is_video(path: Path) -> bool:
+    """An mp4 or mov file starts with its `ftyp` box."""
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(12)
+    except OSError:
+        return False
+    return len(head) == 12 and head[4:8] == b"ftyp"
+
+
+def _download(url: str, target: Path, attempts: int = 4) -> None:
+    """Save the clip at `target` only when all of it has arrived.
+
+    It is written beside the target first, so a transfer that is cut off never leaves a file the
+    cache would take for a finished clip.
+    """
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_name(target.name + ".part")
+    problem = "not tried"
+    for attempt in range(attempts):
+        if attempt:
+            time.sleep(POLL_SECONDS)
+        try:
+            with httpx.stream("GET", url, timeout=httpx.Timeout(300.0, connect=20.0), follow_redirects=True) as stream:
+                if stream.status_code >= 400:
+                    problem = f"HTTP {stream.status_code}"
+                    if stream.status_code < 500 and stream.status_code != 429:
+                        break  # asking again will not change a refusal
+                    continue
+                written = 0
+                with open(partial, "wb") as handle:
+                    for chunk in stream.iter_bytes():
+                        handle.write(chunk)
+                        written += len(chunk)
+                expected = str(stream.headers.get("content-length") or "")
+                arrived = int(getattr(stream, "num_bytes_downloaded", written))
+                if expected.isdigit() and arrived != int(expected):
+                    problem = f"{arrived} of {expected} bytes arrived"
+                elif not _is_video(partial):
+                    problem = "what arrived is not a video"
+                else:
+                    os.replace(partial, target)
+                    return
+        except (httpx.HTTPError, OSError) as exc:
+            problem = type(exc).__name__
+        finally:
+            partial.unlink(missing_ok=True)
+    raise fal_client.FalClientError(f"video download failed: {problem}")
 
 
 def _fetch_json(url: str, key: str, attempts: int = 6):
