@@ -105,9 +105,167 @@ static func _redraw(cell: Dictionary, original: Image, donor: Image, walk: Array
 	cell.image = out
 	cell.flip = flip
 
+# Only correct a static, close-footed side row. Dynamic authored actions keep
+# every pose, as do custom sheets without measured ground and side metadata.
+static func _sole(img: Image, ground: int) -> Rect2i:
+	var bottom := img.get_used_rect().end.y - 1
+	if absi(bottom - ground) > 2:
+		return Rect2i()
+	var band := img.get_region(Rect2i(0, bottom - 5, img.get_width(), 6)).get_used_rect()
+	return Rect2i(band.position.x, bottom, band.size.x, 1)
+
+static func _belt(img: Image, row: int) -> Vector2i:
+	# Only join one contiguous strip. Loose accessories at this height
+	# must never be transferred to another pose along with the legs.
+	var strip := img.get_region(Rect2i(0, row, img.get_width(), 1)).get_used_rect()
+	if strip.size.x < 8 or strip.size.x > 34:
+		return Vector2i.ZERO
+	for x in range(strip.position.x, strip.end.x):
+		if img.get_pixel(x, row).a8 < 128:
+			return Vector2i.ZERO
+	return Vector2i(strip.get_center().x, strip.size.x)
+
+static func _steps(actor: Dictionary, source: String) -> Array:
+	var steps := []
+	if not actor.frames.has(source) or not actor.actions.get(source, {}).get("directions", {}).has("side"):
+		return steps
+	var walk: Array = actor.frames[source].get("side", [])
+	var grounded = actor.actions[source].get("grounded_frames")
+	if not grounded is Array:
+		return steps
+	var ground := int(actor.foot.y)
+	var height := int(actor.height_px)
+	for i in walk.size():
+		if not grounded.has(i) and not grounded.has(float(i)):
+			continue
+		var donor: Image = walk[i].image
+		var sole := _sole(donor, ground)
+		var span := sole.size.x
+		if span < height * 0.35 or span > height * 0.6 or absi(sole.get_center().x - actor.foot.x) > height * 0.25:
+			continue
+		var supported := true
+		for edge in [sole.position.x, sole.end.x - 8]:
+			var toe := donor.get_region(Rect2i(edge, sole.position.y - 2, 8, 3))
+			if toe.get_used_rect().size.x < 2:
+				supported = false
+		if supported:
+			steps.append({"index": i, "width": span, "dy": ground - sole.position.y, "source": source,
+						"left": sole.position.x, "right": sole.end.x})
+	return steps
+
+static func _matching_step(actor: Dictionary, cells: Array, steps: Array) -> Dictionary:
+	if cells.size() < 2 or steps.is_empty():
+		return {}
+	var height := int(actor.height_px)
+	var ground := int(actor.foot.y)
+	var sole := _sole(cells[0].image, ground)
+	if sole.size.x < 6 or sole.size.x > height * 0.42:
+		return {}
+	for cell in cells:
+		var other := _sole(cell.image, ground)
+		if absi(other.size.x - sole.size.x) > 2 or absi(other.position.x - sole.position.x) > 2:
+			return {}
+	var best := {}
+	var score := 1000.0
+	# Look below the belt, but above the separation between the knees.
+	# One offset per sequence keeps the feet planted through upper-body motion.
+	for row in range(ground - roundi(height * 0.40), ground - roundi(height * 0.25)):
+		var waist := _belt(cells[0].image, row - 1)
+		if waist.y == 0 or absi(waist.x - actor.foot.x) > 12:
+			continue
+		for step in steps:
+			if step.width < sole.size.x + 4:
+				continue
+			var donor: Image = actor.frames[step.source].side[step.index].image
+			var hip := _belt(donor, row - step.dy)
+			var dx: int = waist.x - hip.x
+			if hip.y == 0 or absi(hip.y - waist.y) > 4 or absi(dx) > 16:
+				continue
+			var cost := absi(hip.y - waist.y) * 2.0 + absi(dx) * 0.3 + absf(step.width - 0.46 * height)
+			if cost >= score:
+				continue
+			# A hanging object may cross the belt before extending past a foot.
+			# Reject that donor instead of duplicating the object on the new row.
+			var low := donor.get_region(Rect2i(0, row - step.dy, donor.get_width(),
+					donor.get_height() - row + step.dy)).get_used_rect()
+			if low.position.x < step.left - 3 or low.end.x > step.right + 3:
+				continue
+			if low.position.x + dx < 0 or low.end.x + dx > donor.get_width():
+				continue
+			var fits := true
+			for cell in cells:
+				var seam := _belt(cell.image, row - 1)
+				if absi(seam.x - waist.x) > 2 or absi(seam.y - hip.y) > 4:
+					fits = false
+					break
+			if fits:
+				best = {"join": row, "dx": dx, "dy": step.dy, "step": step.index, "width": step.width,
+						"source": step.source}
+				score = cost
+	return best
+
+static func _auto_prepare(actor: Dictionary, data: Dictionary) -> void:
+	if data.get("style_tier") != "traced_v1" or not data.has("foot") or not data.has("height_px"):
+		return
+	if actor.height_px < 48 or actor.foot.y < actor.height_px or actor.foot.y >= actor.cell.y:
+		return
+	if not actor.actions.get("walk", {}).get("directions", {}).has("side"):
+		return
+	var steps := _steps(actor, "walk")
+	var alternate := _steps(actor, "slash")
+	var fitted := {}
+	for action in ["aim", "aim_rifle", "shoot_rifle", "parry", "slash"]:
+		var spec: Dictionary = actor.actions.get(action, {})
+		if not spec.get("directions", {}).has("side") or not actor.frames.has(action):
+			continue
+		var base: Array = actor.frames[action].get("side", [])
+		var grounded = spec.get("grounded_frames")
+		if not grounded is Array or grounded.size() != base.size():
+			continue
+		if not grounded.all(func(i): return (i is int or i is float) and i >= 0 and i < base.size()):
+			continue
+		if PackedInt32Array(grounded) != PackedInt32Array(range(base.size())):
+			continue
+		var plan := _matching_step(actor, base, steps)
+		if plan.is_empty() and action != "slash":
+			plan = _matching_step(actor, base, alternate)
+		if plan.is_empty():
+			continue
+		var donor: Image = actor.frames[plan.source].side[plan.step].image
+		var lower := Rect2i(0, plan.join - plan.dy, donor.get_width(), donor.get_height() - plan.join + plan.dy)
+		var rows := [base]
+		for variant in actor.variant_frames:
+			if action in actor.variant_actions.get(variant, []):
+				rows.push_front(actor.variant_frames[variant][action].side)
+		for cells in rows:
+			# Preserve any alternate costume or carried object below the seam.
+			if cells != base:
+				var safe := true
+				for i in cells.size():
+					var rect := Rect2i(0, plan.join, actor.cell.x, actor.cell.y - plan.join)
+					if cells[i].image.get_region(rect).get_data() != base[i].image.get_region(rect).get_data():
+						safe = false
+						break
+				if not safe:
+					continue
+			for cell in cells:
+				var out: Image = cell.image.duplicate()
+				out.fill_rect(Rect2i(0, plan.join, actor.cell.x, actor.cell.y - plan.join), Color.TRANSPARENT)
+				out.blit_rect(donor, lower, Vector2i(plan.dx, plan.join))
+				cell.image = out
+				cell.flip = out.duplicate()
+				cell.flip.flip_x()
+		fitted[action] = plan
+	actor.combat_fit = fitted
+
 static func prepare(actor: Dictionary, data: Dictionary) -> void:
+	if not actor.frames.has("walk"):
+		return
+	if not data.has("combat_pose") and not PROFILES.has(actor.id):
+		_auto_prepare(actor, data)
+		return
 	var profile: Dictionary = data.get("combat_pose", PROFILES.get(actor.id, {}))
-	if profile.is_empty() or not actor.frames.has("walk"):
+	if profile.is_empty():
 		return
 	if not data.has("combat_pose") and (data.get("style_tier") != "traced_v1" or actor.cell.y != 96):
 		return

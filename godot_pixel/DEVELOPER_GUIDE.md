@@ -138,3 +138,18 @@ python qc/vision_qc.py
 - `v2/combat_pose.gd` 使用同一角色图集的步幅、衣摆和袖口。内置参数仅为本集三名角色校准。扩充角色时先确认侧身行走和动作行的腰线与脚底对齐，在 character.json 配置 `combat_pose`，用 join 指定腰线，wide 与 brace 指定行走行中的迈步帧和支撑帧。逐帧检查手部重影、鞋底和衣摆边缘。
 - 雨夜街道用 `wet_ground_y` 指定湿路起点。玻璃用 `glass_panels` 指定世界坐标矩形数组，每项为左、上、宽、高。闪避时弧线扫过标记区域才触发碎裂，碎片落点取 `glass_base_y`。切镜后保留破损，切换场景段后清空。
 - `scene_interactions.py` 编排落水、碎裂和爆燃。每个事件记录绝对帧与世界坐标，画面和拟音共用事件。重新编译 stage 后渲染才能带入新增事件，旧 stage 不会自动补齐。像素版场景反馈在逻辑画布绘制。
+
+### V7 长片编排与特写
+
+- 在 godot_pixel 目录运行 `python make_stage7_10min_voiced.py --out output/screenplays/north_new --voice moss --render-mode pixel`。导出器先分配 120 个 5 秒镜头。实际片长由录音、走位和事件时长决定。只编译会得到配音剪辑前的时间线。
+- `opening=bridge_escape` 使用废土驾驶素材制作闪回。需要已有同车种的驾驶段。设置 `edit_to_voice` 可控制是否按台词缩短空白，保留上车、下车及片尾卡等已编排事件。
+- `insert_style=wasteland` 在最终帧号确定后启用 `story_inserts.py`。中文台词触发电台、路线、门锁和公路特写。其他故事默认不插入。新题材要单独定义触发条件和美术，避免沿用本集地标。镜头锁定或有非字幕卡事件时保留原构图。
+- 特写以镜头局部帧运行。灯光与声音使用同一组 `pulses`。片头电台沿用刹车段原有信号，避免重复混音。增改画面脚本时记得注册到 `PLAYER_FILES_V2`，保证打包和缓存失效同步。
+- 大地图使用 `map_direction.py` 计算全图构图和单位走位。检查人物身高相对车辆和路宽的比例，并确认特写前后角色没有跳位。质检读到的是场景轨迹，仍应抽看实际特写画面。
+- 运行 `python -m pytest -q test_story_inserts.py test_voice_edit.py test_map_direction.py test_manifest_direction.py test_manifest_drive.py` 检查剪辑、音效时点、移动和驾驶前提。
+
+### V8 废土据点
+
+- `map_direction.activate_settlement` 对废土大地图启用据点调度。底图使用 `library/scenes/iso_wasteland_stronghold/oasis.png`，640×360，原创新生成的聚落。该媒体按项目规则在本地管理，换机器前需同时带上底图。缺少底图、人物或车辆精灵时使用原来的地图。
+- `v2/settlement.gd` 按相对第一镜的时间绘制集市、诊所搬运工、车队和飞鸟。每 624 帧为一个调度周期。车队在周期第 172 至 352 帧停靠。调整时同步更新 `settlement_audio` 的到站和搬运时间。
+- 玩家视角为横屏像素模式时，`render_pixel_story._map_project` 单独用 640×360 绘制据点，其他镜头维持原分辨率。最终统一最近邻放大至 1280×720。改图后需要重新编译并检查队伍是否在路面上，角色、居民和建筑的坐标依赖该图布局。

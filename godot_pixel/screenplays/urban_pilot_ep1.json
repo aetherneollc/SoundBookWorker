@@ -106,7 +106,7 @@
           "pace": "walk",
           "mood": "tense",
           "meanwhile": {"clerk_yao": "look"},
-          "text": "雨夜三点十七，霓虹灯忽明忽暗。林默看着手里亮着的手机走出来。"
+          "text": "林默收到了自己的死讯。"
         },
         {
           "do": "use",
@@ -114,7 +114,7 @@
           "thing": "phone",
           "state": "lit",
           "then": "look",
-          "text": "手机屏亮着——今夜排班，只有他一个人。"
+          "text": "发信人，正穿着他的工服。"
         },
         {
           "do": "place",

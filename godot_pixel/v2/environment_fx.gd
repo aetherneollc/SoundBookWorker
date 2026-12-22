@@ -86,9 +86,23 @@ static func foreground(dst: Image, shot: Dictionary, frame: int) -> void:
 		if age < 0 or age > 19:
 			continue
 		var center := Vector2i(int(cue.x), int(cue.y))
-		if cue.kind == "splash":
-			var scale := 1.45 if cue.heavy else 1.0
-			for i in range(40):
+		if cue.kind == "grit":
+			# A short spray of dull, heavy fragments, with no glass glints or rings.
+			for i in range(22):
+				var t := age - i%3
+				if t < 0:
+					continue
+				var h := t*(1.4+sin(i*4.1)*1.3-0.32*t)
+				if h < 0:
+					continue
+				var p := center + Vector2i(roundi(t*sin(i*7.2)*2.5), -roundi(h))
+				pixel(dst, p, Color8(192,151,114), 0.82-age*0.07)
+		elif cue.kind == "splash":
+			var light := bool(cue.get("light", false))
+			var scale := 0.38 if light else (1.45 if cue.heavy else 1.0)
+			if light and age > 9:
+				continue
+			for i in range(13 if light else 40):
 				var t := age - i%4
 				if t < 0:
 					continue
@@ -102,8 +116,8 @@ static func foreground(dst: Image, shot: Dictionary, frame: int) -> void:
 					pixel(dst, p+Vector2i(0,1), Color8(92,162,225),0.75)
 			for j in range(40):
 				var d := Vector2.from_angle(j*TAU/40)
-				var p := center + Vector2i(d.x*(age+2)*2.2*scale,d.y*(age+2)*0.28)
-				pixel(dst, p, Color8(120,191,242), 0.76-age*0.038)
+				var p := center + Vector2i(d.x*(age+2)*2.2*scale,d.y*(age+2)*0.28*scale)
+				pixel(dst, p, Color8(120,191,242), 0.76-age*(0.08 if light else 0.038))
 		elif cue.kind == "flare":
 			for i in range(42):
 				var d := Vector2.from_angle(i*2.39996)

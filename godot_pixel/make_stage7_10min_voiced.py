@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A ten-minute pixel episode with a voice, a score and burned-in subtitles.
+"""A voice-timed pixel episode with a voice, a score and burned-in subtitles.
 
 The panel writes the story as a manifest of shots (export_stage7_10min_manifest.mjs). This
 script takes that manifest and turns it into a film a person can watch and hear:
@@ -71,6 +71,9 @@ def compile_stage(manifest_path: Path, stage_path: Path) -> dict:
     started = time.perf_counter()
     stage = build_pixel_stage(doc, manifest_path.resolve().parent, None, stage_path)
 
+    for member in doc.get("pixel_cast", []):
+        if member.get("name") and member.get("id") in stage["cast"]:
+            stage["cast"][member["id"]]["display_name"] = member["name"]
     captions = []
     lines = []
     for index, (shot, raw) in enumerate(zip(stage.get("shots") or [], doc.get("shots") or [])):
@@ -88,19 +91,20 @@ def compile_stage(manifest_path: Path, stage_path: Path) -> dict:
             "text": text,
             "start_frame": shot["start_frame"],
             "end_frame": shot["end_frame"],
-            # The narrator reads the story; a few lines are somebody speaking to him.
-            "voice": NARRATOR if index % 4 else SPEAKERS[index % len(SPEAKERS)],
+            # Keep one narrator across cuts.
+            "voice": NARRATOR,
             "speaker": "旁白" if index % 4 else "",
         })
     stage["captions"] = captions
     stage["title"] = doc.get("title")
+    stage["opening"] = doc.get("opening")
     stage_path.write_text(json.dumps(stage, ensure_ascii=False), encoding="utf-8")
     print(f"[compile] {time.perf_counter() - started:.1f}s frames={stage.get('total_frames')} "
           f"shots={len(stage.get('shots') or [])} captions={len(captions)}", flush=True)
     return stage
 
 
-def speak_lines(lines: list[dict], voice_dir: Path, engine: str = "edge") -> list[dict]:
+def speak_lines(lines: list[dict], voice_dir: Path, engine: str = "moss") -> list[dict]:
     """Give every line a voice, in parallel: the TTS is a network call, and a hundred and
     twenty of them one after another would take longer than the film itself.
 
@@ -125,7 +129,14 @@ def speak_lines(lines: list[dict], voice_dir: Path, engine: str = "edge") -> lis
 
     for number, item in enumerate(results):
         target = voice_dir / f"line_{number:03d}.wav"
-        shutil.copyfile(item["file"], target)
+        from render_night_stop import find_ffmpeg
+        seconds = wav_seconds(Path(item["file"]))
+        slot = (item["end_frame"] - item["start_frame"]) / FPS
+        if seconds <= 0 or slot <= .35:
+            raise ValueError(f"Invalid recording or slot for line {number}")
+        tempo = ["-af",f"atempo={seconds/(slot-.35)}"] if seconds>slot-.27 else []
+        subprocess.run([find_ffmpeg(),"-v","error","-y","-i",str(item["file"]),*tempo,
+                        "-ar","48000","-ac","1",str(target)],check=True)
         item["file"] = target
         # Measure the WAV used in the mix, after any synthesizer trimming.
         item["seconds"] = wav_seconds(target)
@@ -211,9 +222,12 @@ def build_audio(stage: dict, manifest: dict, lines: list[dict], voice_dir: Path,
     # for, so the music changes with the story. The manifest does not carry a cue of its own;
     # what it carries is what each shot is for, and that is what the cue follows from.
     shot_cues = []
-    for shot, raw in zip(stage.get("shots") or [], manifest.get("shots") or []):
-        cue = cue_for(raw.get("pixel") or {})
+    from story_inserts import story_cues
+    for shot, raw, mood in zip(stage.get("shots") or [], manifest.get("shots") or [], story_cues(manifest)):
+        cue = "chase" if shot.get("drive_fpv") else mood or cue_for(raw.get("pixel") or {})
         place = str((raw.get("pixel") or {}).get("scene_id") or "")
+        if mood == "tension" and shot.get("map_scale_applied"):
+            place = "radio_room"
         shot_cues.append((int(shot["start_frame"]), int(shot["end_frame"]), cue, place))
     score_path = stage_dir / "music.wav"
     written = music_module.write(
@@ -273,8 +287,8 @@ def contact_sheet(video: Path, target: Path, total_frames: int) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=OUT)
-    parser.add_argument("--render-mode", choices=("native_720p", "realism", "pixel"), default="native_720p")
-    parser.add_argument("--voice", choices=("edge", "moss"), default="edge")
+    parser.add_argument("--render-mode", choices=("native_720p", "realism", "pixel"), default="pixel")
+    parser.add_argument("--voice", choices=("edge", "moss"), default="moss")
     parser.add_argument("--compile-only", action="store_true", help="Validate and prepare the stage without TTS or rendering.")
     args = parser.parse_args()
 
@@ -295,10 +309,32 @@ def main() -> None:
 
     lines = compile_lines(manifest, stage)
     voiced = speak_lines(lines, voice_dir, args.voice)
+    from manifest_direction import direct_manifest
+    report = direct_manifest(stage, stage_path.parent / stage["library"])
+    if not report["ok"]:
+        raise ValueError(report["blockers"])
+    from voice_edit import install_opening, cut_to_voice, add_road_audio
+    install_opening(stage)
+    if manifest.get("edit_to_voice", True):
+        total = cut_to_voice(stage, voiced)
+    from performance_gate import repair_stage
+    report = repair_stage(stage, {}, stage_path.parent / stage["library"])
+    if not report["ok"]:
+        raise ValueError(report["blockers"])
+    stage["voice_engine"] = args.voice
     audio = build_audio(stage, manifest, voiced, voice_dir, stage_path.parent)
+    add_road_audio(stage, stage_path.parent)
+    from story_inserts import direct_inserts, cue_inserts
+    direct_inserts(stage,manifest)
+    cue_inserts(stage,stage_path.parent)
+    from map_direction import settlement_audio
+    settlement_audio(stage,stage_path.parent)
+    from story_inserts import radio_reply
+    from render_night_stop import find_ffmpeg
+    radio_reply(stage,stage_path.parent,find_ffmpeg())
     stage_path.write_text(json.dumps(stage, ensure_ascii=False), encoding="utf-8")
 
-    video = out / "apocalypse_10min.mp4"
+    video = out / "apocalypse_voice_cut.mp4" if total != 14400 else out / "apocalypse_10min.mp4"
     wall, report = render(stage_path, video, cache, out / "render_qc.json", args.render_mode)
     contact_sheet(video, out / "contact_16.png", total)
     print(json.dumps({
@@ -326,7 +362,7 @@ def compile_lines(manifest: dict, stage: dict) -> list[dict]:
             "text": text,
             "start_frame": int(shot["start_frame"]),
             "end_frame": int(shot["end_frame"]),
-            "voice": NARRATOR if index % 4 else SPEAKERS[index % len(SPEAKERS)],
+            "voice": NARRATOR,
         })
     return lines
 

@@ -741,7 +741,7 @@ def _check_sprite_crispness(stage, library, cache, qc_report, shots, found) -> N
         if vdir.is_dir():
             for vpng in sorted(vdir.glob("*.png")):
                 vname = vpng.stem
-                if used_props and vname not in used_props:
+                if vname not in used_props:
                     continue
                 vsemi = _alpha_semi_count(vpng)
                 if vsemi > 0:
@@ -895,6 +895,19 @@ def _explains(shot: dict, prop_id: str) -> bool:
     return False
 
 
+def _carried_into_vehicle(previous, shot, slot):
+    holder = next((p.get("holder") for p in previous.get("props", [])
+                   if isinstance(p, dict) and p.get("id") == slot), None)
+    if not holder or any(a.get("id") == holder for a in shot.get("actors", [])):
+        return False
+    if not all(((shot.get(key) or {}).get("actors") or {}).get(holder, {}).get("held_prop") == slot
+               for key in ("input_world_snapshot", "exit_world_snapshot")):
+        return False
+    doors = {p.get("id") for p in shot.get("props", []) if p.get("state") == "door_open"}
+    return any(e.get("op") == "prop_state" and e.get("state") == "enter_seq"
+               and e.get("prop") in doors for e in shot.get("events", []))
+
+
 def _check_prop_uniqueness(stage, library, cache, shots, found) -> None:
     tracked = _tracked_ids(stage, library, cache, shots)
     if not tracked:
@@ -940,7 +953,7 @@ def _check_prop_uniqueness(stage, library, cache, shots, found) -> None:
         before = {str(prop.get("id") or "") for prop in (previous.get("props") or []) if isinstance(prop, dict)}
         after = {str(prop.get("id") or "") for prop in (shot.get("props") or []) if isinstance(prop, dict)}
         for slot in sorted(tracked & before - after):
-            if _explains(previous, slot) or _explains(shot, slot):
+            if _explains(previous, slot) or _explains(shot, slot) or _carried_into_vehicle(previous, shot, slot):
                 continue
             _add(
                 found, shot, ordinal, "prop_uniqueness",
@@ -1108,6 +1121,9 @@ def _event_present(shots, token: str, lo: int, hi: int) -> bool:
         span = _shot_span(shot)
         if span is None or not _ranges_overlap(window_lo, window_hi + 1, span[0], span[1]):
             continue
+        if (folded in {"vista", "tableau"} and shot.get("view_kind") == folded
+                and shot.get("camera", {}).get("landscape", {}).get("fit") and shot.get("scene_id")):
+            return True
         shot_lo, shot_hi = min(window_lo, span[0]), max(window_hi, span[1] - 1)
         for event in shot.get("events") or []:
             if not isinstance(event, dict) or not _event_frame_in(event, shot, shot_lo, shot_hi):
@@ -1194,6 +1210,14 @@ def _check_caption_claims(stage, library, cache, shots, captions, found) -> None
                     for actor_id, prop_id in held.items():
                         actor_key, prop_key = str(actor_id).strip(), str(prop_id).strip()
                         if not actor_key or not prop_key or not held_ok.get(actor_key, False):
+                            continue
+                        # A pickup is visible on the ground before contact. Only
+                        # the post-contact frames can establish possession.
+                        if event_name == "prop_take" and any(
+                            e.get("op") == "prop_take" and e.get("actor") == actor_key
+                            and e.get("prop") == prop_key and frame < e["frame"] < cue["end_frame"]
+                            for e in shot.get("events", []) if type(e.get("frame")) is int
+                        ):
                             continue
                         if not _held_ok(actor_key, prop_key, actors, props, poses, metas, prop_metas, shot, frame):
                             held_ok[actor_key] = False

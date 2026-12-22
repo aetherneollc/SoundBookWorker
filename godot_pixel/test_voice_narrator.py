@@ -101,7 +101,7 @@ def test_none_stays_none_and_missing_moss_can_still_be_forced_silent(monkeypatch
 
     monkeypatch.delenv("PIXEL_VOICE_FALLBACK", raising=False)
     monkeypatch.setattr(voice_lines, "_edge_tts_importable", lambda: True)
-    assert voice_lines.resolve_speak_engine("moss") == "edge"
+    assert voice_lines.resolve_speak_engine("moss") == "none"
 
     monkeypatch.setattr(voice_lines, "_edge_tts_importable", lambda: False)
     assert voice_lines.resolve_speak_engine("moss") == "none"

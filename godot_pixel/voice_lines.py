@@ -6,8 +6,7 @@ anything is staged. Synthesis is the worker's own renderer/synthesize.py (local 
 Edge), run on a throwaway manifest; finished lines are cached by engine, voice and text.
 
     engine "moss"  local MOSS-TTS-Nano. Needs MOSS_REPO, or a moss-tts-nano folder next to the repos.
-                   If those weights are missing, Edge is used when it can be imported.
-                   SOUNDBOOK_OFFLINE_VOICE=1 or PIXEL_VOICE_FALLBACK=none keeps the silent timing path.
+                   Missing weights never trigger online speech synthesis.
     engine "edge"  Microsoft Edge neural voices over the network.
     engine "none"  no audio: lengths are estimated from the text, for layout runs and tests.
 """
@@ -21,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import wave
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -89,22 +89,11 @@ def _edge_tts_importable() -> bool:
 
 
 def resolve_speak_engine(engine: str) -> str:
-    """Return the engine ``speak`` will actually run.
-
-    A manifest with no ``tts_engine`` is already ``"none"`` before this runs
-    (``stage_from_manifest`` in screenplay.py, which ``test_screenplay.py`` asserts).
-    Asking for ``moss`` when the weights are not installed used to drop every line
-    to silence. Edge is used instead when ``edge_tts`` imports, unless
-    ``SOUNDBOOK_OFFLINE_VOICE`` is set or ``PIXEL_VOICE_FALLBACK`` is ``none``.
-    """
-    if engine != "moss" or _moss_repo() is not None:
-        return engine
-    fallback = os.environ.get("PIXEL_VOICE_FALLBACK", "edge").strip().lower() or "edge"
-    if _offline_voice() or fallback == "none" or not _edge_tts_importable():
-        print("voice: MOSS-TTS-Nano was not found (set MOSS_REPO); lines are timed without audio", file=sys.stderr)
+    """Never replace a local MOSS request with a network voice."""
+    if engine == "moss" and _moss_repo() is None:
+        print("voice: local MOSS missing, no online fallback", file=sys.stderr)
         return "none"
-    print("voice: MOSS-TTS-Nano was not found (set MOSS_REPO); using Edge neural voices", file=sys.stderr)
-    return "edge"
+    return engine
 
 
 def speak(lines: list[dict], *, language: str = "zh", engine: str = "moss") -> str:
@@ -129,28 +118,32 @@ def speak(lines: list[dict], *, language: str = "zh", engine: str = "moss") -> s
         else:
             missing.append((line, cached))
     if missing:
-        work = CACHE / "_work"
-        work.mkdir(parents=True, exist_ok=True)
-        manifest = work / "manifest.json"
-        manifest.write_text(json.dumps({
-            "language": language,
-            "tts_engine": engine,
-            "audio_tracks": [{"tts_text": line["text"], "tts_voice": line["voice"],
-                              "speaker": line.get("speaker", "")} for line, _ in missing],
-        }, ensure_ascii=False), encoding="utf-8")
-        env = dict(os.environ, SOUNDBOOK_TTS_ENGINE=engine, PYTHONIOENCODING="utf-8")
-        if engine == "moss":
-            env["MOSS_REPO"] = str(_moss_repo())
-        done = subprocess.run([sys.executable, str(WORKER / "renderer" / "synthesize.py"), str(manifest)],
-                              cwd=str(work), env=env, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace")
-        if done.returncode:
-            raise RuntimeError(f"voice synthesis ({engine}) failed:\n{done.stdout[-1500:]}\n{done.stderr[-1500:]}")
-        tracks = json.loads(manifest.read_text(encoding="utf-8"))["audio_tracks"]
-        for (line, cached), track in zip(missing, tracks):
-            made = work / str(track.get("file") or "")
-            if not track.get("file") or not made.is_file():
-                raise RuntimeError(f"voice synthesis ({engine}) returned no audio for: {line['text']}")
-            shutil.copyfile(made, cached)
-            line["file"], line["seconds"] = cached, wav_seconds(cached)
+        with tempfile.TemporaryDirectory(dir=CACHE, prefix="synthesis-") as folder:
+            work = Path(folder)
+            manifest = work / "manifest.json"
+            manifest.write_text(json.dumps({
+                "language": language,
+                "tts_engine": engine,
+                "audio_tracks": [{"tts_text": line["text"], "tts_voice": line["voice"],
+                                  "speaker": line.get("speaker", "")} for line, _ in missing],
+            }, ensure_ascii=False), encoding="utf-8")
+            env = dict(os.environ, SOUNDBOOK_TTS_ENGINE=engine, PYTHONIOENCODING="utf-8")
+            if engine == "moss":
+                env.update(MOSS_REPO=str(_moss_repo()), HF_HUB_OFFLINE="1",
+                           TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1",
+                           SOUNDBOOK_OFFLINE_VOICE="1")
+            done = subprocess.run([sys.executable, str(WORKER / "renderer" / "synthesize.py"), str(manifest)],
+                                  cwd=str(work), env=env, capture_output=True, text=True, encoding="utf-8",
+                                  errors="replace")
+            if done.returncode:
+                raise RuntimeError(f"voice synthesis ({engine}) failed:\n{done.stdout[-1500:]}\n{done.stderr[-1500:]}")
+            tracks = json.loads(manifest.read_text(encoding="utf-8"))["audio_tracks"]
+            for (line, cached), track in zip(missing, tracks):
+                made = work / str(track.get("file") or "")
+                if not track.get("file") or not made.is_file():
+                    raise RuntimeError(f"voice synthesis ({engine}) returned no audio for: {line['text']}")
+                staged = work / cached.name
+                shutil.copyfile(made, staged)
+                staged.replace(cached)
+                line["file"], line["seconds"] = cached, wav_seconds(cached)
     return engine

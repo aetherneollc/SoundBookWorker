@@ -8,7 +8,8 @@ import numpy as np
 
 SR = 48_000
 # Duration, mix gain and noise seed. Keep the ignition below the existing impact layer.
-_CUES = {"glass_break": (1.32, .86, 137), "splash": (.72, .74, 319), "flare": (.94, .66, 571)}
+_CUES = {"glass_break": (1.32, .86, 137), "splash": (.72, .74, 319), "flare": (.94, .66, 571),
+         "grit": (.38, .39, 721)}
 
 
 def _noise(rng, n, low, high):
@@ -53,6 +54,12 @@ def _synthesize(kind, seed, pan):
             f = rng.uniform(410, 2550)
             drop = np.sin(2*np.pi*f*(u+4*u*u)) * np.exp(-u*rng.uniform(76, 180))
             layer(drop * rng.uniform(.07, .32) * np.exp(-3*delay), delay, rng.uniform(-.5, .5))
+    elif kind == "grit":
+        layer(.43 * _noise(rng, n, 90, 860) * np.exp(-26*t))
+        for _ in range(26):
+            delay = .008 + .28 * rng.random()**2
+            grain = _noise(rng, 1100, 900, 4800) * np.exp(-t[:1100]*210)
+            layer(grain * .32 * np.exp(-6*delay), delay, rng.uniform(-.36, .36))
     else:
         # Snap of paper, expanding flame front, then small isolated ember pops.
         layer(.64 * _noise(rng, n, 900, 7500) * np.exp(-93*t))
@@ -83,6 +90,8 @@ def add_environment_audio(stage, out_dir):
             if kind not in _CUES or not isinstance(frame, int) or not 0 <= frame < stage["total_frames"]:
                 continue
             _, volume, seed = _CUES[kind]
+            if event.get("light"):
+                volume *= .23
             pan = 0.
             if "x" in event:
                 from qc.stage_visibility import _pose, _window

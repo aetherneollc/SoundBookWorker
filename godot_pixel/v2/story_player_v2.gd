@@ -178,6 +178,45 @@ func _exit_tree() -> void:
 		_held_log.close()
 		_held_log = null
 
+const Settlement = preload("res://settlement.gd")
+var town_assets := {}
+
+const INSERTS := {
+	"radio": preload("res://radio_insert.gd"),
+	"route": preload("res://route_insert.gd"),
+	"clinic": preload("res://clinic_insert.gd"),
+}
+
+func _draw_insert(shot: Dictionary) -> bool:
+	if aspect != "landscape" or not shot.has("insert"):
+		return false
+	var spec: Dictionary = shot.insert
+	var painter = INSERTS.get(str(spec.get("kind", "")))
+	if painter == null and spec.kind != "road":
+		return false
+	var local_frame := frame - int(shot.start_frame)
+	var first := int(spec.get("first", 0))
+	var last := int(spec.get("last", int(shot.end_frame)-int(shot.start_frame)))
+	if local_frame < first or local_frame >= last:
+		return false
+	if spec.kind == "road":
+		var drive: Dictionary = spec.drive
+		var vehicle := _prepare_vehicle(str(drive.vehicle_id))
+		_drive_fx().paint(master,drive,local_frame-first+int(spec.offset),aspect,vehicle,_prepare_traffic())
+	else:
+		painter.paint(master, local_frame-first, last-first, spec)
+	var plate := master.get_region(Rect2i(0,120,320,180))
+	if draw_scale != 1:
+		plate.resize(view_w, view_h, Image.INTERPOLATE_NEAREST)
+	if world_tex == null:
+		world_tex = ImageTexture.create_from_image(plate)
+	else:
+		world_tex.set_image(plate)
+	draw_texture(world_tex, Vector2.ZERO)
+	_paint_cards(shot,frame)
+	return true
+
+
 func _draw() -> void:
 	if not loaded or frame < 0:
 		return
@@ -188,6 +227,8 @@ func _draw() -> void:
 	actor_ops.clear()
 	_door_cover.clear()
 	var shot := _shot_for(frame)
+	if _draw_insert(shot):
+		return
 	var anim_frame := JuiceFX.effective_frame(shot, frame)
 	var actors := _actor_samples(shot, anim_frame)
 	var prop_items := _prop_runtime(shot, anim_frame)
@@ -587,6 +628,7 @@ func _prepare_character(char_id: String) -> Dictionary:
 		"actions": actions,
 		"frames": frames,
 		"variant_frames": variant_frames,
+		"carry_actions": data.get("carry_actions", {}),
 		"natural_weapons": natural_weapons,
 		"variant_actions": variant_actions,
 		"grip_anchors": grip_anchors,
@@ -730,7 +772,11 @@ func _prepare_iso_units() -> Dictionary:
 	for kind in ["tank", "humvee"]:
 		var p := library.path_join("vehicles/iso_units").path_join(kind + "_sheet.png").replace("\\", "/")
 		if FileAccess.file_exists(p):
-			iso_units[kind] = _load_image(p, false)
+			var sheet := _load_image(p, false)
+			if sheet.get_width() % 6 == 0 and sheet.get_height() < 40:
+				var cell_w := int(sheet.get_width() / 6.0)
+				sheet.resize(6 * roundi(cell_w * 42.0 / sheet.get_height()), 42, Image.INTERPOLATE_NEAREST)
+			iso_units[kind] = sheet
 	return iso_units
 
 func _cell(sheet: Image, rect: Rect2i) -> Image:
@@ -2504,7 +2550,14 @@ func _paint_world(scene: Dictionary, states: Dictionary, actors: Dictionary, pro
 			if str(fpv_spec.get("mode", "")) == "car_fpv":
 				_overlay_hi_hands(vpack)
 	elif scene.data.has("iso_battlefield"):
-		IsoBattlefield.paint(master, scene.data.iso_battlefield, frame, _prepare_iso_units())
+		if shot.has("settlement_start") and aspect=="landscape":
+			if town_assets.is_empty():
+				town_assets = {"town":_load_image(library.path_join("scenes/iso_wasteland_stronghold/oasis.png"),true),
+					"walkers":_load_image(library.path_join("characters/apoc_survivor_v3/sheet.png"),true),
+					"humvee":_prepare_iso_units().humvee}
+			Settlement.paint(master,frame-int(shot.settlement_start),town_assets)
+		else:
+			IsoBattlefield.paint(master, scene.data.iso_battlefield, frame, _prepare_iso_units())
 	elif scene.data.has("road_perspective"):
 		_paint_road_perspective(scene.data.road_perspective)
 		if scene.data.has("vehicle_interior"):
@@ -2617,7 +2670,9 @@ func _draw_actor(scene: Dictionary, sample: Dictionary, actor_id: String, prop_i
 	if dir_name != "front" and dir_name != "side" and dir_name != "back":
 		dir_name = "front"
 	var divisor := int(sample.get("scale", 1))
-	if divisor != 2:
+	if bool(shot.get("map_scale_applied", false)) and aspect == "landscape":
+		divisor = 4 if shot.has("settlement_start") else 3
+	elif divisor != 2:
 		divisor = 1
 	var riding := false
 	var side_vehicle := false
@@ -2696,10 +2751,10 @@ func _draw_actor(scene: Dictionary, sample: Dictionary, actor_id: String, prop_i
 	var wounds: Array = sample.get("wounds", [])
 	if not wounds.is_empty():
 		image = _with_wounds(image, wounds, anchor_x, -1 if flip_side else 1)
-	if divisor == 2:
-		image = _nearest_half(image)
-		anchor_x = int(anchor_x / 2.0)
-		anchor_y = int(anchor_y / 2.0)
+	if divisor > 1:
+		image = _unit_sprite(image, divisor)
+		anchor_x = int(anchor_x / float(divisor))
+		anchor_y = int(anchor_y / float(divisor))
 	var view: Dictionary = directions.get(dir_name, {})
 	var saddles: Array = view.get("saddle", [])
 	if saddle and not saddles.is_empty():
@@ -2717,8 +2772,8 @@ func _draw_actor(scene: Dictionary, sample: Dictionary, actor_id: String, prop_i
 	var bias := _nearest_light_bias(top, image.get_size(), lights)
 	image = _shade_actor_point_light(image, bias)
 	var shadow_w := int(actor.shadow_w)
-	if divisor == 2:
-		shadow_w = int(shadow_w / 2.0)
+	if divisor > 1:
+		shadow_w = int(shadow_w / float(divisor))
 	var shadow_dx := 0
 	if not bias.is_empty():
 		shadow_dx = int(bias.get("shadow_dx", 0))
@@ -2765,9 +2820,9 @@ func _draw_actor(scene: Dictionary, sample: Dictionary, actor_id: String, prop_i
 	if hand.x >= 0 and hand.y >= 0:
 		var hx := hand.x
 		var hy := hand.y
-		if divisor == 2:
-			hx = int(float(hx) / 2.0)
-			hy = int(float(hy) / 2.0)
+		if divisor > 1:
+			hx = int(float(hx) / float(divisor))
+			hy = int(float(hy) / float(divisor))
 		focus = top + Vector2i(hx, hy)
 	for item in prop_items:
 		if str(item.get("holder", "")) != actor_id or bool(item.get("mounted", false)):
@@ -2802,9 +2857,9 @@ func _draw_actor(scene: Dictionary, sample: Dictionary, actor_id: String, prop_i
 			var gy := int(anchor[1])
 			if flip_side:
 				gx = cell.x - 1 - gx
-			if divisor == 2:
-				gx = int(float(gx) / 2.0)
-				gy = int(float(gy) / 2.0)
+			if divisor > 1:
+				gx = int(float(gx) / float(divisor))
+				gy = int(float(gy) / float(divisor))
 			var grip_world := top + Vector2i(gx, gy)
 			var grip_local := Vector2i(gx, gy)
 			var placed := _composite_posed_prop(item, prop, grip_world, divisor, flip_side, image, grip_local, top)
@@ -3215,6 +3270,11 @@ func _baked_prop_id(actor: Dictionary, actor_id: String, prop_items: Array, acti
 		var pid := _prop_id(str(item.get("id", "")))
 		if pid != "" and variants.has(pid):
 			found.append(pid)
+	# Carry sheets include the arms and the object as a single drawing.
+	var carry: Dictionary = actor.get("carry_actions", {})
+	for pid in found:
+		if action in carry.get(pid, []) and _variant_frames_have(actor, str(pid), action):
+			return str(pid)
 	if _is_combat_action(action):
 		for pid in found:
 			var name := str(pid)
@@ -3473,6 +3533,9 @@ func _is_natural_weapon(actor: Dictionary, prop_id: String) -> bool:
 
 
 func _held_log_dir() -> String:
+	# Each movie job has a private Godot project, even when stages share a folder.
+	if FileAccess.file_exists("res://isolated_held_log"):
+		return ProjectSettings.globalize_path("res://")
 	var args := OS.get_cmdline_args()
 	var i := 0
 	while i < args.size():
@@ -3636,9 +3699,9 @@ func _composite_posed_prop(item: Dictionary, prop: Dictionary, grip_world: Vecto
 	var scaled: Array = _scale_handheld(image, anchor, prop_id, limit)
 	image = scaled[0]
 	anchor = Vector2i(int(scaled[1].x), int(scaled[1].y))
-	if divisor == 2:
-		image = _nearest_half(image)
-		anchor = Vector2i(int(float(anchor.x) / 2.0), int(float(anchor.y) / 2.0))
+	if divisor > 1:
+		image = _unit_sprite(image, divisor)
+		anchor = Vector2i(int(float(anchor.x) / float(divisor)), int(float(anchor.y) / float(divisor)))
 	anchor.x = clampi(anchor.x, 0, image.get_width() - 1)
 	anchor.y = clampi(anchor.y, 0, image.get_height() - 1)
 	var prop_top := grip_world - anchor
@@ -3667,9 +3730,9 @@ func _variant_prop_center(view: Dictionary, index: int, cell_w: int, flip_side: 
 			var my := int(pair[1])
 			if flip_side:
 				mx = cell_w - 1 - mx
-			if divisor == 2:
-				mx = int(float(mx) / 2.0)
-				my = int(float(my) / 2.0)
+			if divisor > 1:
+				mx = int(float(mx) / float(divisor))
+				my = int(float(my) / float(divisor))
 			return top + Vector2i(mx, my)
 	return hand_world
 
@@ -4092,6 +4155,9 @@ func _fitted_region(cam: Dictionary) -> Image:
 	fw = mini(fw, master.get_width() - src_x)
 	fh = mini(fh, master.get_height() - src_y)
 	var piece: Image = master
+	if draw_scale>1 and _shot_for(frame).has("settlement_start"):
+		for op in sprite_ops:
+			master.blend_rect(op.image, Rect2i(0,0,op.w,op.h),Vector2i(op.x,op.y))
 	if src_x > 0 or src_y > 0 or fw < master.get_width() or fh < master.get_height():
 		piece = master.get_region(Rect2i(src_x, src_y, maxi(1, fw), maxi(1, fh)))
 	piece = piece.duplicate()
@@ -4921,3 +4987,11 @@ func _parse_color(hex: String, fallback: Color) -> Color:
 	if hex.begins_with("#") and (hex.length() == 7 or hex.length() == 9):
 		return Color.html(hex)
 	return fallback
+
+
+func _unit_sprite(image: Image, divisor: int) -> Image:
+	if divisor == 2:
+		return _nearest_half(image)
+	var unit := image.duplicate() as Image
+	unit.resize(maxi(1, roundi(float(image.get_width()) / divisor)), maxi(1, roundi(float(image.get_height()) / divisor)), Image.INTERPOLATE_BILINEAR)
+	return unit

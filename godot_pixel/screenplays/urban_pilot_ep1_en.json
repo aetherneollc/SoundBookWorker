@@ -4,7 +4,8 @@
   "subtitle": "3:17 AM in the Rain · Corner Store",
   "end_card": {
     "title": "The Faceless Clerk",
-    "text": "To Be Continued"
+    "text": "To Be Continued",
+    "delay_frames": 52
   },
   "theme": "urban",
   "language": "en",
@@ -35,7 +36,9 @@
       "gender": "m",
       "voice": "Nathan",
       "weapon": "peachwood_sword",
-      "weapons": ["peachwood_sword"],
+      "weapons": [
+        "peachwood_sword"
+      ],
       "casting": {
         "appearance": "42-year-old wiry Chinese Daoist scholar-exorcist, dark slate-blue modern Daoist robe-coat over dark stand-collar tunic with subtle brass bagua buckle, wire-rimmed glasses, neat short dark hair with a small wooden hairpin at the crown",
         "gender": "m",
@@ -54,7 +57,9 @@
       "gender": "m",
       "material": "apparition",
       "weapon": "yao_claw",
-      "weapons": ["yao_claw"],
+      "weapons": [
+        "yao_claw"
+      ],
       "casting": {
         "appearance": "tall lanky eerie urban legend monster wearing a crooked green-and-white striped convenience store clerk vest over pale grey shirt and dark slacks, completely smooth blank pale faceless head with zero facial features",
         "gender": "m",
@@ -84,7 +89,7 @@
         {
           "do": "present",
           "who": "linmo",
-          "at": 0.20,
+          "at": 0.2,
           "facing": "right"
         },
         {
@@ -99,7 +104,9 @@
           "to": 0.36,
           "pace": "walk",
           "mood": "tense",
-          "meanwhile": {"clerk_yao": "look"},
+          "meanwhile": {
+            "clerk_yao": "look"
+          },
           "text": "3:17 AM. Neon flickers as Lin Mo walks out, lit phone in hand."
         },
         {
@@ -123,18 +130,20 @@
           "thing": "lamp",
           "state": "on",
           "pocket": "phone",
-          "at": 0.50,
+          "at": 0.5,
           "pace": "walk",
           "mood": "tense",
           "then": "look",
           "sound": "whoosh.wav",
-          "text": "He pockets the phone, clicks the light, and edges toward the figure."
+          "text": "He pockets the phone, clicks the light, and edges toward the figure.",
+          "narrate": false
         },
         {
           "do": "turn",
           "who": "clerk_yao",
           "mood": "threat",
-          "text": "The figure turns. Smooth, blank skin where a face should be."
+          "text": "The figure turns. Smooth, blank skin where a face should be.",
+          "narrate": false
         },
         {
           "do": "walk",
@@ -142,7 +151,8 @@
           "to": 0.62,
           "pace": "walk",
           "mood": "threat",
-          "text": "The faceless clerk hunches and stalks slowly closer."
+          "text": "The faceless clerk hunches and stalks slowly closer.",
+          "narrate": false
         },
         {
           "do": "strike",
@@ -154,10 +164,12 @@
         {
           "do": "walk",
           "who": "linmo",
-          "to": 0.20,
+          "to": 0.2,
           "pace": "run",
           "mood": "urgent",
-          "meanwhile": {"clerk_yao": "stalk"},
+          "meanwhile": {
+            "clerk_yao": "stalk"
+          },
           "line": "Those claws are real—my eyes aren't playing tricks!"
         },
         {
@@ -174,14 +186,21 @@
           "to": 0.36,
           "pace": "run",
           "mood": "fight",
-          "meanwhile": {"clerk_yao": "stalk", "linmo": "step_back"},
-          "text": "Tao Xuanqing sprints through the rain and cuts in front of Lin Mo."
+          "meanwhile": {
+            "clerk_yao": "stalk",
+            "linmo": "step_back"
+          },
+          "text": "Tao Xuanqing sprints through the rain and cuts in front of Lin Mo.",
+          "narrate": false
         },
         {
           "do": "say",
           "who": "daoist",
           "wide": true,
-          "meanwhile": {"linmo": "look", "clerk_yao": "stalk"},
+          "meanwhile": {
+            "linmo": "look",
+            "clerk_yao": "stalk"
+          },
           "line": "Step back. A husk bound to the night shift."
         },
         {
@@ -197,7 +216,9 @@
           "thing": "talisman",
           "state": "burning",
           "sound": "talisman_ignite.wav",
-          "meanwhile": {"clerk_yao": "stalk"},
+          "meanwhile": {
+            "clerk_yao": "stalk"
+          },
           "line": "Cinnabar talisman—ignite and reveal its core!"
         },
         {
@@ -206,8 +227,11 @@
           "throw_at": "clerk_yao",
           "thing": "talisman",
           "mood": "fight",
-          "meanwhile": {"linmo": "step_back"},
-          "text": "The burning yellow talisman bursts gold across its chest!"
+          "meanwhile": {
+            "linmo": "step_back"
+          },
+          "text": "The burning yellow talisman bursts gold across its chest!",
+          "narrate": false
         },
         {
           "do": "draw_blade",
@@ -241,14 +265,50 @@
           "do": "hold",
           "wide": true,
           "mood": "aftermath",
-          "text": "Rain keeps falling as Tao lowers the peachwood blade."
+          "text": "Rain keeps falling as Tao lowers the peachwood blade.",
+          "narrate": false
         },
         {
           "do": "say",
           "who": "daoist",
           "line": "The resentment is still warm. Its source is across the street."
         }
-      ]
+      ],
+      "atmosphere": "rain_neon",
+      "glass_panels": [
+        [
+          119,
+          194,
+          49,
+          68
+        ],
+        [
+          174,
+          194,
+          41,
+          68
+        ],
+        [
+          225,
+          216,
+          34,
+          39
+        ],
+        [
+          269,
+          194,
+          42,
+          68
+        ],
+        [
+          318,
+          194,
+          42,
+          68
+        ]
+      ],
+      "glass_base_y": 278,
+      "wet_ground_y": 279
     },
     {
       "type": "scene",
@@ -259,7 +319,7 @@
           "do": "enter",
           "who": "daoist",
           "from": "left",
-          "to": 0.60,
+          "to": 0.63,
           "facing": "left",
           "pace": "walk",
           "mood": "tense",
@@ -269,7 +329,7 @@
           "do": "enter",
           "who": "linmo",
           "from": "left",
-          "to": 0.36,
+          "to": 0.45,
           "facing": "back",
           "pace": "walk",
           "text": "They walk the hall toward the closed elevator."
@@ -289,13 +349,15 @@
         {
           "do": "say",
           "who": "linmo",
-          "meanwhile": {"daoist": "look"},
+          "meanwhile": {
+            "daoist": "look"
+          },
           "line": "Then the real thing is upstairs?"
         },
         {
           "do": "use",
           "who": "daoist",
-          "at": 0.60,
+          "at": 0.63,
           "lane": "far",
           "facing": "left",
           "pace": "walk",
@@ -307,10 +369,12 @@
         {
           "do": "walk",
           "who": "linmo",
-          "to": 0.36,
+          "to": 0.45,
           "facing": "back",
           "pace": "walk",
-          "meanwhile": {"daoist": "guard"},
+          "meanwhile": {
+            "daoist": "guard"
+          },
           "text": "Lin Mo closes up. Both of them settle into a ready stance."
         },
         {
@@ -321,10 +385,25 @@
         {
           "do": "draw_blade",
           "who": "daoist",
-          "meanwhile": {"linmo": "guard"},
-          "text": "Above the shut doors, the floor light flashes red."
+          "meanwhile": {
+            "linmo": "guard"
+          },
+          "text": "Above the shut doors, the floor light flashes red.",
+          "narrate": true,
+          "scene_state": {
+            "indicator": "alert"
+          },
+          "pulse_state": {
+            "target": "indicator",
+            "off": "normal",
+            "period": 18
+          },
+          "wide": true
         }
-      ]
+      ],
+      "atmosphere": "cold_interior",
+      "wide_y": 80
     }
-  ]
+  ],
+  "narration": "selective"
 }

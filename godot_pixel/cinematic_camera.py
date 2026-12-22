@@ -86,8 +86,82 @@ def _track_pair(shot, actors, subjects, size, ground):
             "follow": anchor, "follow_from": list(origin)}
 
 
-def direct_shot(shot: dict, play: dict, size: tuple[int, int]) -> None:
-    """Preserve authored pans, establishing views, static dialogue and special cameras."""
+def _wide_move(shot, actors, size, subjects, purpose, delta, wide_y=None):
+    """Find the interval in which a wide pan keeps the original ensemble intact.
+
+    Bounding both endpoints bounds every intermediate frame of a linear pan.
+    Entrances may begin offscreen, but the end mark must be readable.
+    """
+    cam = shot["camera"]["landscape"]
+    width, height = size
+    lo, hi = 0, width - 320
+    for name, tracks in actors.items():
+        (left, right), _ = _bounds(tracks)
+        if purpose == "entrance" and name in subjects:
+            left = right = tracks[-1]["to"][0]
+        if name in subjects or (left >= cam["x"] and right <= cam["x"] + 320):
+            pad = 44 if purpose == "entrance" and name in subjects else 24
+            lo, hi = max(lo, right - 320 + pad), min(hi, left - pad)
+        # Don't let a pan expose half a bystander at a frame edge.
+        elif right < cam["x"]:
+            lo = max(lo, right + 28)
+        elif left > cam["x"] + 320:
+            hi = min(hi, left - 348)
+    # Keep room for a placed object, especially at the edge of an entrance.
+    for prop in shot.get("props", []):
+        at = prop.get("at")
+        if at and cam["x"] - 12 <= at[0] <= cam["x"] + 332:
+            lo, hi = max(lo, at[0] - 280), min(hi, at[0] - 40)
+    if lo > hi:
+        return
+    if abs(delta) < 10:
+        return
+    y = _clamp(cam["y"] if wide_y is None else wide_y, 0, height - 180)
+    start = _clamp(cam["x"] - delta / 2, lo, hi)
+    end = _clamp(start + delta, lo, hi)
+    if abs(end - start) < 10:
+        start = _clamp(end - delta, lo, hi)
+    if abs(end - start) < 10:
+        return
+    cam.update(x=start, y=y, pan_from=[start, y], pan_to=[end, y])
+    shot["coverage"] = {"purpose": purpose, "subjects": subjects}
+
+
+def _dialogue(shot, actors, size, lead, lines, wide, wide_y):
+    """Reframe toward the reply without losing either voice in a merged shot."""
+    speakers = list(dict.fromkeys(line["speaker_id"] for line in lines if line.get("speaker_id")))
+    if not speakers:
+        speakers = [lead] + [name for name, tracks in actors.items()
+                             if name != lead and any(t["action"] == "talk" for t in tracks)]
+    if not all(name in actors for name in speakers):
+        return
+    duration = shot["end_frame"] - shot["start_frame"]
+    if duration < 48:
+        return
+    first, last = (actors[name][0]["from"][0] for name in (speakers[0], speakers[-1]))
+    direction = (last - first) or (last - shot["camera"]["landscape"]["x"] - 160)
+    sign = 1 if direction >= 0 else -1
+    (left, right), (top, bottom) = _bounds([t for name in speakers for t in actors[name]])
+    # A close two-shot needs two distinct silhouettes and room for gestures.
+    if not wide and len(speakers) == 2 and 44 <= right - left <= 102 and bottom - top <= 4:
+        lo, hi = max(0, right - 136), min(left - 24, size[0] - 160)
+        if lo <= hi and 79 <= bottom <= size[1] - 10:
+            mid = (left + right) / 2 - 80
+            start = _clamp(mid - 11 * sign, lo, hi)
+            end = _clamp(mid + 11 * sign, lo, hi)
+            y = bottom - 79
+            spec = {"zoom": 2, "x": start, "y": y}
+            if abs(end - start) >= 8:
+                spec.update(pan_from=[start, y], pan_to=[end, y])
+            shot["camera"]["landscape"] = spec
+            shot["shot_type"] = "closeup_focus"
+            shot["coverage"] = {"purpose": "dialogue_pair", "subjects": speakers}
+            return
+    _wide_move(shot, actors, size, speakers, "dialogue", sign * min(36, duration // 4), wide_y)
+
+
+def direct_shot(shot: dict, play: dict, size: tuple[int, int], *, lines: list | None = None) -> None:
+    """Respect authored pans, titles, wide framing and special cameras."""
     camera = shot.get("camera", {}).get("landscape", {})
     seq = shot.get("scene_index", -1)
     idx = shot.get("beat_index", -1)
@@ -102,8 +176,36 @@ def direct_shot(shot: dict, play: dict, size: tuple[int, int]) -> None:
     if not 0 <= idx < len(beats):
         return
     beat = beats[idx]
-    verb, lead = beat.get("do"), beat.get("who")
+    verb, lead = beat.get("act") or beat.get("do"), beat.get("who")
     actors = {a["id"]: a["tracks"] for a in shot["actors"] if a.get("tracks")}
+    duration = shot["end_frame"] - shot["start_frame"]
+    wide_y = scenes[seq].get("wide_y")
+    if verb == "say" and lead in actors:
+        # A third reply at the same scale needs a settled frame, not a
+        # third reversal of the same pan.
+        if beat.get("wide") and idx >= 2 and all(
+            b.get("do") == "say" and b.get("wide") for b in beats[idx - 2:idx]
+        ):
+            return
+        indices = (line.get("beat_index") for line in lines or [])
+        wide = beat.get("wide") or any(beats[i].get("wide") for i in indices
+                                       if isinstance(i, int) and 0 <= i < len(beats))
+        _dialogue(shot, actors, size, lead, lines or [], wide, wide_y)
+        return
+    if verb == "hold" and actors and duration >= 72:
+        # For an aftermath, settle on the survivor or the last active mark.
+        visible = [name for name, ts in actors.items()
+                   if camera["x"] + 16 <= ts[-1]["to"][0] <= camera["x"] + 304]
+        if visible:
+            subject = lead if lead in visible else visible[-1]
+            toward = actors[subject][-1]["to"][0] - camera["x"] - 160
+            if not lead:
+                marks = [p["at"][0] for p in shot.get("props", []) if p.get("at")]
+                if len(marks) == 1:
+                    toward = marks[0] - camera["x"] - 160
+            if abs(toward) >= 24:
+                _wide_move(shot, actors, size, visible, "aftermath", _clamp(toward, -30, 30), wide_y)
+        return
     if not lead or lead not in actors or beat.get("wide"):
         return
     width, height = size
@@ -123,22 +225,22 @@ def direct_shot(shot: dict, play: dict, size: tuple[int, int]) -> None:
         if right - left > 116:
             pair_camera = _track_pair(shot, actors, subjects, size, bottom)
             if pair_camera is None:
+                if duration >= 72:
+                    motion = sum(actors[n][-1]["to"][0] - actors[n][0]["from"][0] for n in subjects)
+                    _wide_move(shot, actors, size, subjects, "exchange_wide", _clamp(motion / 3, -64, 64), wide_y)
                 return
         reason = "exchange"
     elif verb == "turn" and beat.get("mood") in {"threat", "tense", "alarm"}:
         reason = "reveal"
-    elif verb in {"use", "draw_blade"} and right - left < 24:
+    elif verb in {"use", "draw_blade", "pickup", "take", "work"} and right - left < 24:
         reason = "gesture"
     elif verb == "walk" and beat.get("line") and beat.get("mood") in {"urgent", "alarm"}:
         reason = "reaction"
-    elif verb == "walk" and beat.get("mood") in {"tense", "threat", "urgent"}:
-        # Lead a moving subject into the empty part of the wide frame.
+    elif verb in {"walk", "enter", "use", "work", "pickup"}:
         dx = tracks[-1]["to"][0] - tracks[0]["from"][0]
-        end = _clamp(camera["x"] + dx * .55, 0, width - 320)
-        if abs(end - camera["x"]) >= 12:
-            camera["pan_from"] = [camera["x"], camera["y"]]
-            camera["pan_to"] = [end, camera["y"]]
-            shot["coverage"] = {"purpose": "approach", "subjects": subjects}
+        purpose = "entrance" if verb == "enter" else "approach"
+        limit = min(76, duration * .8)
+        _wide_move(shot, actors, size, subjects, purpose, _clamp(dx * .55, -limit, limit), wide_y)
         return
     else:
         return

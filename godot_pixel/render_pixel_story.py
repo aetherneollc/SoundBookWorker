@@ -1824,7 +1824,7 @@ textures/canvas_textures/default_texture_filter=0
 
 
 # The player: the scripts a v2 project is made of.
-PLAYER_FILES_V2 = ("story_player_v2.gd", "story_player_v2.tscn", "road_art.gd", "juice_fx.gd", "drive_fpv.gd", "iso_battlefield.gd", "environment_fx.gd", "combat_pose.gd")
+PLAYER_FILES_V2 = ("story_player_v2.gd", "story_player_v2.tscn", "road_art.gd", "juice_fx.gd", "drive_fpv.gd", "iso_battlefield.gd", "environment_fx.gd", "combat_pose.gd", "clinic_insert.gd", "radio_insert.gd", "route_insert.gd", "settlement.gd")
 _PLAYER_CODE: dict[tuple, str] = {}
 
 
@@ -2025,7 +2025,56 @@ def _cfr_video_args(frame_count: int) -> list[str]:
     ]
 
 
+def _map_project(work, stage, aspect, profile):
+    """Only settlement spans need a 640x360 world pass, including on cached runs."""
+    if aspect!="landscape" or profile["render_mode"]!="pixel":
+        return
+    ranges=[]
+    for q in stage["shots"]:
+        if "settlement_start" not in q:
+            continue
+        a,b=q["start_frame"],q["end_frame"]
+        if ranges and ranges[-1][1]==a:
+            ranges[-1][1]=b
+        else:
+            ranges.append([a,b])
+    if not ranges:
+        return
+    sub=work/"settlement_pass"
+    sub.mkdir(exist_ok=True)
+    high=resolve_render_profile("native_720p",aspect,{"integer_scale":True,"draw_scale":2})
+    make_project_v2(sub,*high["viewport"],high)
+    for name in ("runtime.txt","episode.zh.srt","isolated_held_log"):
+        if (work/name).is_file():
+            shutil.copyfile(work/name,sub/name)
+    (sub/"ranges.json").write_text(json.dumps(ranges),encoding="utf8")
+
+
+def _map_spans(start,count,ranges):
+    end=start+count
+    cuts=sorted({start,end}|{v for pair in ranges for v in pair if start<v<end})
+    return [(a,b-a,any(x<=a<y for x,y in ranges)) for a,b in zip(cuts,cuts[1:])]
+
+
 def _encode_span(stage_file, work, aspect, start, count, godot, ffmpeg, video_filter, burn_captions, output_mode, segment_name):
+    sub=work/"settlement_pass"
+    marker=sub/"ranges.json"
+    ranges=json.loads(marker.read_text(encoding="utf8")) if marker.is_file() else []
+    spans=_map_spans(start,count,ranges)
+    parts=[]
+    for i,(a,n,high) in enumerate(spans):
+        folder=sub if high else work
+        name=segment_name if len(spans)==1 else f"map-{i}-{segment_name}"
+        _encode_project_span(stage_file,folder,aspect,a,n,godot,ffmpeg,video_filter,burn_captions,output_mode,name)
+        if high:
+            (folder/name).replace(work/name)
+        parts.append(name)
+    if len(parts)>1:
+        _concat_segments(ffmpeg,work,parts,segment_name)
+    return segment_name
+
+
+def _encode_project_span(stage_file, work, aspect, start, count, godot, ffmpeg, video_filter, burn_captions, output_mode, segment_name):
     stage_arg = stage_file.resolve().as_posix()
     command = [godot, "--path", str(work), "--audio-driver", "Dummy", "--write-movie", str(work / "frame.png"),
                "--fixed-fps", str(FPS)]
@@ -2232,6 +2281,9 @@ def _asset_file_hashes(stage: dict, shot: dict, source_root: Path) -> list[dict]
         scene_dir = library / "scenes" / scene_id
         _queue_asset_folder(folders, seen_folders, scene_dir)
         scene_meta = _read_json_dict(scene_dir / "scene.json")
+    if "settlement_start" in shot:
+        _queue_asset_folder(folders, seen_folders, library / "vehicles" / "iso_units")
+        _queue_asset_folder(folders, seen_folders, library / "characters" / "apoc_survivor_v3")
     cast = stage.get("cast") if isinstance(stage.get("cast"), dict) else {}
     stage_props = stage.get("props") if isinstance(stage.get("props"), dict) else {}
     seen_chars = set()
@@ -2645,6 +2697,7 @@ def render_v2(stage: dict, stage_file: Path, source_root: Path, output: Path, as
         work = Path(directory)
         view_w, view_h = profile["viewport"]
         make_project_v2(work, view_w, view_h, profile)
+        (work / "isolated_held_log").touch()
         (work / "runtime.txt").write_text(stage_file.resolve().as_posix(), encoding="utf-8")
         frame_count = stage["total_frames"]
         subtitles = work / "episode.zh.srt"
@@ -2658,6 +2711,7 @@ def render_v2(stage: dict, stage_file: Path, source_root: Path, output: Path, as
             captions=visible_captions,
             language=str(stage.get("language") or ""),
         )
+        _map_project(work, stage, aspect, profile)
         inputs, mix = audio_mix(stage, source_root, stream_delays=True)
         movie = work / "output.mp4"
         reused: list[str] = []
@@ -2698,7 +2752,10 @@ def render_v2(stage: dict, stage_file: Path, source_root: Path, output: Path, as
                   "cache_hits": len(reused), "cache_misses": len(rerendered),
                   "rerendered_shots": rerendered, "reused_shots": reused,
                   "ok": True, "physics_qc": physics_qc}
-        _enforce_held_prop_qc(output, work, source_root)
+        _enforce_held_prop_qc(work,work/"settlement_pass")
+        job_log = work / "held_props.jsonl"
+        if job_log.is_file():
+            shutil.copyfile(job_log, output.with_suffix(".held_props.jsonl"))
         if qc:
             qc = Path(qc).resolve()
             qc.parent.mkdir(parents=True, exist_ok=True)
@@ -2742,10 +2799,21 @@ def render(stage_file: Path, output: Path, aspect: str, godot: str, ffmpeg: str,
         if stage.get("asset_profile") in {"wasteland_v7", "ming_adult_cast"}:
             apply_era_gate(stage, stage.get("theme_id") or "apocalypse", _stage_library(stage, source_root), mode)
         profile = resolve_render_profile(render_mode, aspect, merge_realism_style(stage, style, render_mode))
+        gated = mode == "production" and aspect == "landscape" and render_mode == "pixel" and "performance_gate" in stage
+        if gated and not stage["performance_gate"]["ok"]:
+            raise RuntimeError(f"Unresolved framing issues: {stage['performance_gate']['blockers'][:4]}")
         render_v2(
             stage, stage_file, source_root, output, aspect, godot, ffmpeg, qc,
             output_mode=mode, shot_cache_dir=shot_cache_dir, render_profile=profile,
         )
+        if gated:
+            from performance_gate import audit_and_retry
+            def retry(failed):
+                if shot_cache_dir is not None:
+                    _invalidate_cached_shots(Path(shot_cache_dir), failed)
+                render_v2(stage, stage_file, source_root, output, aspect, godot, ffmpeg, qc,
+                          output_mode=mode, shot_cache_dir=shot_cache_dir, render_profile=profile)
+            audit_and_retry(stage, output, shot_cache_dir, retry)
         return
     validate_stage(stage, source_root)
     width, height = DIMENSIONS[aspect]

@@ -12,16 +12,16 @@
     "keeper": {"char": "apoc_raider_v3", "name": "关卡守卫"}
   },
   "sequences": [
-    {"type": "scene", "place": "apoc_highway_outpost", "scene_seconds": 34, "beats": [
+    {"type": "scene", "place": "apoc_highway_outpost", "scene_seconds": 25, "beats": [
       {"do": "present", "who": "hero", "at": 0.42, "facing": "right",
        "parked": true, "car_at": "rusted_fuel_pump"},
       {"do": "present", "who": "keeper", "at": 0.57, "facing": "left"},
       {"do": "place", "thing": "cargo", "asset": "wasteland_filter_case", "at": 0.46},
       {"do": "act", "who": "hero", "act": "use", "thing": "cargo",
-       "text": "西巷的净水泵停了。这箱里是备用滤芯。"},
-      {"do": "say", "who": "keeper", "wide": true, "line": "正门被落下的铁梁堵死了，车过不去。"},
-      {"do": "say", "who": "hero", "wide": true, "line": "西边以前有条维修道，入口还在吗？"},
-      {"do": "say", "who": "keeper", "wide": true, "line": "还在。认准路边那盏红灯，沿墙往下走。"},
+       "text": "西巷断水了。只剩这一箱滤芯。"},
+      {"do": "say", "who": "keeper", "wide": true, "line": "正门塌了！车过不去！"},
+      {"do": "say", "who": "hero", "wide": true, "line": "维修道呢？"},
+      {"do": "say", "who": "keeper", "wide": true, "line": "跟着红灯，贴墙走！"},
       {"do": "act", "who": "hero", "act": "pickup", "thing": "cargo", "carry": true,
        "text": "沈砾抱起滤芯箱。得赶在西巷的人断水之前送到。"},
       {"do": "leave", "who": "hero", "text": ["滤芯得赶在天黑前送到。", "车沿着旧公路向西开。"]}

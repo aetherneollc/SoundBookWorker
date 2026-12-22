@@ -58,6 +58,72 @@ def test_preserve_wide_or_authored_shots(reason):
     assert shot == before
 
 
+def test_merged_silent_poses_follow_both_speakers_and_respect_second_wide():
+    shot, play = _scene()
+    for actor in shot["actors"]:
+        track = actor["tracks"][0]
+        track.update(action="idle", to=track["from"])
+    beats = [{"do": "say", "who": name} for name in ("first", "second")]
+    play["sequences"][0]["beats"] = beats
+    lines = [{"speaker_id": b["who"], "beat_index": i} for i, b in enumerate(beats)]
+    wide = copy.deepcopy(shot)
+    direct_shot(shot, play, (480, 320), lines=lines)
+    assert shot["coverage"] == {"purpose": "dialogue_pair", "subjects": ["first", "second"]}
+    cam = shot["camera"]["landscape"]
+    assert cam["zoom"] == 2 and cam["pan_from"][0] < cam["pan_to"][0]
+    beats[1]["wide"] = True
+    direct_shot(wide, play, (480, 320), lines=lines)
+    assert wide["camera"]["landscape"]["zoom"] == 1
+
+
+def test_long_hold_moves_toward_the_only_ground_object():
+    shot, play = _scene()
+    play["sequences"][0]["beats"] = [{"do": "hold", "wide": True}]
+    shot["end_frame"] = 130
+    for actor in shot["actors"]:
+        track = actor["tracks"][0]
+        track.update(action="idle", to=track["from"], end_frame=130)
+    shot["props"] = [{"id": "case", "at": [298, 298]}]
+    direct_shot(shot, play, (480, 320))
+    cam = shot["camera"]["landscape"]
+    assert shot["coverage"]["purpose"] == "aftermath"
+    assert cam["zoom"] == 1 and cam["pan_from"][0] < cam["pan_to"][0]
+    assert cam["pan_to"][0] + 24 <= 120
+
+
+@pytest.mark.parametrize("name", ["apocalypse_ch1", "ming_ch1", "urban_pilot_ep1"])
+def test_production_coverage_keeps_the_subject_inside_each_frame(name, tmp_path):
+    import screenplay
+
+    source = Path(__file__).parent / "screenplays" / f"{name}.json"
+    play = json.loads(source.read_text(encoding="utf-8"))
+    play["music"] = "none"
+    stage_path, _ = screenplay.direct(play, tmp_path, voice="none")
+    stage = json.loads(stage_path.read_text(encoding="utf-8"))
+    directed = [s for s in stage["shots"] if s.get("coverage")]
+    assert any(s["coverage"]["purpose"].startswith("dialogue") for s in directed)
+    assert any(s["camera"]["landscape"]["zoom"] == 2 for s in directed)
+    for shot in directed:
+        place = screenplay.Place(shot["scene_id"])
+        coverage = shot["coverage"]
+        start = shot["start_frame"]
+        if coverage["purpose"] == "entrance":
+            # The subject comes from offstage and must reach a readable mark.
+            start = shot["end_frame"] - 1
+        for frame in range(start, shot["end_frame"]):
+            poses = {actor["id"]: _pose(actor, frame, shot) for actor in shot["actors"]}
+            x, y, w, h = _window(shot, frame, (place.width, place.height), poses)
+            for subject in coverage["subjects"]:
+                ax, ay = poses[subject][:2]
+                assert x + 16 <= ax <= x + w - 16, (shot["id"], frame, subject)
+                if h == 45:
+                    # The upper-body insert intentionally cuts below the chest.
+                    assert coverage["purpose"] == "reveal"
+                    assert y + 4 <= ay - 68 <= y + h - 8
+                else:
+                    assert y + 68 <= ay <= y + h - 5, (shot["id"], frame, subject)
+
+
 def test_urban_cut_has_motivated_closeups_and_visible_subjects(tmp_path):
     import screenplay
 

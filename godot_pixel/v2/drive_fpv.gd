@@ -1895,6 +1895,8 @@ static func paint(
 
 	var lane := _lane_state(frame_index)
 	var veh_x_m := float(lane["veh_x_m"])
+	if spec.has("lateral_keys"):
+		veh_x_m = _keyframes_value(spec.lateral_keys, frame_index, veh_x_m)
 	var lane_steer := float(lane["steer"])
 	var signal_dir := int(lane["signal"])
 	var cyc := float(lane["cyc"])
@@ -1939,6 +1941,8 @@ static func paint(
 			cam_x_m = float(pose_cam["x_m"]) - 3.4
 
 	var steer_deg := _smooth_steer_return(frame_index, k, lane_steer)
+	if spec.has("steering_keys"):
+		steer_deg = _keyframes_value(spec.steering_keys, frame_index, steer_deg)
 	var lean_deg := clampf((-k * 2200.0) + lane_steer * 11.0, -10.0, 10.0)
 	if mode == "moto_chase" or mode == "moto_fpv":
 		# Positive k (road curves right) and positive lane_steer (move right) lean clockwise.
@@ -1991,6 +1995,8 @@ static func paint(
 	_paint_sky(world, wvx, wvy, wvw, whorizon, k, desert, roundi(far_dx))
 	if whorizon + 1 < wmax_y:
 		_paint_road(world, wvx, wvw, wmax_y, whorizon, road_vp, cam_x_m, proj_cam_h, proj_focal, k, s_ego, desert, road_flow)
+	if spec.has("deck_break_m"):
+		_paint_deck_break(world, whorizon, road_vp, cam_x_m, proj_focal, proj_cam_h, float(spec.deck_break_m)-s_ego)
 	_paint_guardrails(world, wvx, wvw, wmax_y, whorizon, road_vp, cam_x_m, proj_focal, proj_cam_h, k, s_ego, desert)
 	_paint_poles(world, wvx, wvw, wmax_y, whorizon, road_vp, cam_x_m, proj_focal, proj_cam_h, k, s_ego, desert)
 	_paint_traffic(world, wmax_y, whorizon, road_vp, cam_x_m, proj_focal, proj_cam_h, k, s_ego, cyc, desert, traffic_pack, spec)
@@ -2078,3 +2084,45 @@ static func paint(
 		return
 
 	_paint_fallback_cockpit(im, vx, vw, max_y, dash_screen, frame_index, signal_dir, steer_deg, rpm_norm, speed_norm, portrait)
+
+
+# The inner lanes have fallen away. The broken lip, rubble and striped marker
+# share road coordinates with the cockpit so their parallax follows the swerve.
+static func _paint_deck_break(im: Image, horizon: int, vp: float, eye: float, focal: float, height: float, d: float) -> void:
+	if d < -19.0 or d > 180.0:
+		return
+	for dy in range(2, 82):
+		var z := height * focal / float(dy)
+		var run := z - d
+		if run < -1.0 or run > 18.0:
+			continue
+		var px := focal / z
+		var left := roundi(vp + (-7.0-eye)*px)
+		var lip := 5.7 + 0.26*sin(run*3.0) + 0.12*sin(run*11.0)
+		var right := roundi(vp + (lip-eye)*px)
+		var y := horizon+dy
+		var shade := Color8(33,24,36) if run < 13.0 else Color8(67,45,45)
+		if run < 0.35:
+			shade = Color8(161,110,81)
+		_rect(im,left,y,right-left,1,shade)
+		_rect(im,right,y,maxi(1,roundi(px*0.16)),1,Color8(220,158,106))
+		for j in range(4):
+			var slab := roundi(vp + (lip-eye-0.4-j*1.34+0.18*sin(run*2.0+j))*px)
+			if run < 2.0+j or run > 14.0:
+				_rect(im,slab,y,maxi(1,roundi(px*0.25)),1,Color8(100,70,61))
+	if d < 2.5:
+		return
+	var scale := focal/d
+	var bottom := horizon+roundi(height*scale)
+	var mid := roundi(vp+(3.0-eye)*scale)
+	var span := maxi(3,roundi(2.15*scale))
+	var top := bottom-maxi(3,roundi(1.16*scale))
+	var h := maxi(2,roundi(0.42*scale))
+	for side in [-1,1]:
+		var x := mid+roundi(side*span*0.8)
+		_rect(im,x,top,maxi(1,roundi(0.11*scale)),bottom-top,Color8(60,43,40))
+	_rect(im,mid-span-1,top-1,2*span+2,h+2,Color8(45,32,33))
+	for xx in range(-span,span):
+		for yy in range(h):
+			var light := posmod(xx+yy,2*h)<h
+			_rect(im,mid+xx,top+yy,1,1,Color8(248,217,157) if light else Color8(198,52,31))

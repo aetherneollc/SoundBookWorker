@@ -1456,6 +1456,13 @@ class Director:
                 action_only = beat_do in {"strike", "duel", "throw_prop", "draw_blade", "dodge", "fight"}
                 if beat.get("narrate", not (action_only and self.play.get("narration") == "selective")) is False:
                     texts = None
+                # Auto only trims redundant prose. Preserve multi-line story
+                # beats, narrative reveals, and any explicit author decision.
+                if (self.play.get("narration", "auto") == "auto" and "narrate" not in beat
+                        and isinstance(texts, str) and action_only and not beat.get("line")
+                        and len(texts) <= 24 and not any(mark in texts for mark in "：:？！?！“「")
+                        and any(word in texts for word in ("闪开", "撞上", "格出", "扑了", "急退", "躲开", "掣出"))):
+                    texts = None
                 for text in ([texts] if isinstance(texts, str) else list(texts or [])):
                     found.append({
                         "text": text, "kind": "narration", "voice": narrator,
@@ -2966,6 +2973,12 @@ class Director:
             shot.effect(start, "dust_puff", 8, rect=takeoff, facing=-push)
             measured = abs(target.end_shift("dodge_back")) * 3 if target.has("dodge_back") else 0
             dodge_dist = max(42, measured)
+            # Reserve space for onlookers behind the retreating actor. The
+            # scripted landing and its VFX must share the same endpoint.
+            for other in shot.actors.values():
+                gap = (other.x - victim.x) * push
+                if other is not victim and 0 < gap and abs(other.y - victim.y) < 15:
+                    dodge_dist = min(dodge_dist, max(0, gap - 68))
             blocked = self._utility_blocks(target, "dodge_back")
             # dodge_back stays in the hand once the grip sheet includes it. Until then a lamp or
             # a phone has no measured fist on that pose, so he hops on the grip pose instead.
@@ -3079,6 +3092,10 @@ class Director:
         rest, extra = self._rest(target, pose, victim.holding)
         victim.until(at, rest, **extra)
         spot = self._cover_spot(victim.x) if how in {"auto", "cover"} else None
+        if how == "auto" and any(other is not victim and abs(other.y-victim.y)<15
+                                 and 0 < (victim.x-other.x)*toward < ARMED_STANDOFF for other in shot.actors.values()):
+            victim.turn(toward)
+            return
         if spot is not None:
             victim.go(spot, "run", y=place.ground + COVER_DY).turn(toward)
             shot.poses[target.id] = "cover"
@@ -5061,6 +5078,8 @@ def finish_stage(stage_path: Path, shots: list[Shot], engine: str, play: dict | 
     captions, voices = [], []
     voice_dir = stage_path.parent / "voice"
     for compiled, shot in zip(stage["shots"], shots):
+        if shot.kind in {"vista", "tableau"}:
+            compiled["view_kind"] = shot.kind
         compiled["scene_index"] = int(shot.scene_index)
         compiled["beat_index"] = int(shot.beat_index)
         sequences = play.get("sequences", [])
@@ -5088,8 +5107,10 @@ def finish_stage(stage_path: Path, shots: list[Shot], engine: str, play: dict | 
                 center_x = cam_spec[1] + VIEW_W // 4
                 cam_spec = ("fixed", shot.place.camera_x(center_x))
             compiled["camera"] = _camera(cam_spec, shot.place.ground, shot.portrait_x)
+            if "pan_to" in compiled["camera"]["landscape"] and shot.kind in {"calm", "fight"}:
+                compiled["generated_pan"] = True
             if shot.kind in {"calm", "fight"}:
-                direct_shot(compiled, play, (shot.place.width, shot.place.height))
+                direct_shot(compiled, play, (shot.place.width, shot.place.height), lines=shot.lines)
         if 0 <= shot.scene_index < len(sequences) and not compiled.get("is_credits"):
             beats = seq.get("beats", [])
             if 0 <= shot.beat_index < len(beats):
@@ -5150,6 +5171,13 @@ def finish_stage(stage_path: Path, shots: list[Shot], engine: str, play: dict | 
     stage["audio_tracks"] = stage["audio_tracks"] + voices
     from scene_interactions import compile_interactions
     compile_interactions(stage, play)
+    from performance_gate import repair_stage, stage_foreground
+    packed = stage_path.parent / stage["library"]
+    from map_direction import apply_map_scale
+    apply_map_scale(stage, packed)
+    layout = stage_foreground(stage, packed)
+    report = repair_stage(stage, play, packed)
+    report["foreground"] = layout
     from environment_audio import add_environment_audio
     add_environment_audio(stage, stage_path.parent)
     stage["voice_engine"] = engine
@@ -5477,6 +5505,8 @@ def direct(play: dict, out_dir: Path, *, voice: str = "moss", only: tuple[int, i
     manifest's lines before the stage is prepared); lines found there are not synthesized again.
     """
     out_dir = Path(out_dir).resolve()
+    from scene_interactions import prepare_scenes
+    play = prepare_scenes(play)
     director = Director(play)
     spoken = director.collect_lines()
     language = str(play.get("language", "zh"))
