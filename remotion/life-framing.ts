@@ -186,11 +186,15 @@ function directedFlavor(input: {
   motion: LifeMotionKind;
   frame: number;
   fps: number;
+  span: number;
+  scale: number;
   lead: number;
   width: number;
   height: number;
   index: number;
   actionFrame: number;
+  focusX?: number;
+  focusY?: number;
 }): Pick<LifeCamera, 'panX' | 'panY' | 'blurPx' | 'flash'> {
   if (input.motion === 'whip') {
     const whipFrames = Math.max(3, Math.round(input.fps * 0.28));
@@ -214,6 +218,29 @@ function directedFlavor(input: {
         flash: 0.24 * fall,
       };
     }
+    return {panX: 0, panY: 0, blurPx: 0, flash: 0};
+  }
+  if (input.motion === 'establishing' || input.motion === 'push' || input.motion === 'punch') {
+    const fx = clamp01(input.focusX ?? 0.5);
+    const fy = clamp01(input.focusY ?? 0.46);
+    const maxPanX = Math.max(0, (input.scale - 1) * Math.min(fx, 1 - fx) * input.width * 0.8);
+    const maxPanY = Math.max(0, (input.scale - 1) * Math.min(fy, 1 - fy) * input.height * 0.8);
+    const progress = clamp01(input.frame / Math.max(1, input.span));
+    const eased = easeInOutSin(progress);
+    const dir = input.index % 2 === 0 ? 1 : -1;
+    const vdir = input.index % 3 === 0 ? -1 : 1;
+    const rawX =
+      dir * (-0.45 + 0.9 * eased) * maxPanX +
+      Math.sin(input.frame / (input.fps * 1.8) + input.index * 1.7) * maxPanX * 0.16;
+    const rawY =
+      vdir * (0.38 - 0.76 * eased) * maxPanY +
+      Math.cos(input.frame / (input.fps * 2.2) + input.index * 1.3) * maxPanY * 0.16;
+    return {
+      panX: between(rawX, -maxPanX, maxPanX),
+      panY: between(rawY, -maxPanY, maxPanY),
+      blurPx: 0,
+      flash: 0,
+    };
   }
   return {panX: 0, panY: 0, blurPx: 0, flash: 0};
 }
@@ -235,16 +262,18 @@ export function lifeCamera(input: {
   zoomFrom?: number;
   zoomTo?: number;
   virtualCamera?: boolean;
+  focusX?: number;
+  focusY?: number;
 }): LifeCamera {
   const {
     motion, frame, fps, duration, lead, width, height, index, phase, framing, actionFrame, portrait,
-    virtualZoom, zoomFrom, zoomTo, virtualCamera,
+    virtualZoom, zoomFrom, zoomTo, virtualCamera, focusX, focusY,
   } = input;
   const span = Math.max(1, duration + Math.max(0, lead) - 1);
   const directed = lifeZoomRange({motion, phase, zoomFrom, zoomTo, virtualCamera});
   if (directed) {
     const scale = lifeEasedZoom(directed.from, directed.to, frame, lifeZoomEndFrame(span, fps, motion, phase));
-    return {scale, ...directedFlavor({motion, frame, fps, lead, width, height, index, actionFrame})};
+    return {scale, ...directedFlavor({motion, frame, fps, span, scale, lead, width, height, index, actionFrame, focusX, focusY})};
   }
   const p = easeInOutSin(frame / span);
   const base = virtualPhaseZoom(phase, virtualZoom);
@@ -323,6 +352,18 @@ export function lifePreserveStyle(
   focus: LifeFrameFocus,
 ) {
   return lifePlateStyle(camera, focus);
+}
+
+export function lifeStatePulse(localFrame: number, fps: number): {scale: number; glow: number} {
+  const windowFrames = Math.max(4, Math.round(fps * 0.28));
+  if (localFrame < 0 || localFrame >= windowFrames) {
+    return {scale: 1, glow: 0};
+  }
+  const t = localFrame / windowFrames;
+  return {
+    scale: 1 + 0.028 * Math.sin(Math.PI * t) * (1 - t * 0.4),
+    glow: 0.18 * (1 - easeOutCubic(t)),
+  };
 }
 
 export function lifeHookProgress(frame: number, fps: number) {

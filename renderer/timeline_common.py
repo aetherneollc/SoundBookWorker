@@ -52,6 +52,10 @@ _VIRTUAL_PHASES = (
         'virtual_phase': 'punch', 'motion': 'punch', 'framing': 'close',
         'focus_dx': 0.10, 'focus_dy': -0.06, 'zoom_from': 1.14, 'zoom_to': 1.24,
     },
+    {
+        'virtual_phase': 'push', 'motion': 'whip', 'framing': 'medium',
+        'focus_dx': -0.06, 'focus_dy': -0.04, 'zoom_from': 1.05, 'zoom_to': 1.13,
+    },
 )
 
 

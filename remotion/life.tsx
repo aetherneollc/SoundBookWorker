@@ -11,6 +11,7 @@ import {
   lifePlateStyle,
   lifePreserveStyle,
   lifeShotFocus,
+  lifeStatePulse,
   lifeUsesAuthoredFocus,
   lifeVirtualPhase,
   plateAspect,
@@ -106,14 +107,56 @@ const PortraitPlate = ({src, plate, focus, width, height, preserve}: {src: strin
   </AbsoluteFill>;
 };
 
-const PortraitLabel = ({text, width, height, low = false}: {text: string; width: number; height: number; low?: boolean}) =>
-  <div style={{position: 'absolute', left: width * .073, right: width * .19, top: height * (low ? .206 : .133),
-    fontFamily: portraitFont, pointerEvents: 'none'}}>
+const PortraitLabel = ({text, width, height, low = false, frame = 0, fps = 24}: {text: string; width: number; height: number; low?: boolean; frame?: number; fps?: number}) => {
+  const enter = spring({frame, fps, config: {damping: 16, stiffness: 150, mass: 0.7}});
+  const floatY = Math.sin(frame / (fps * 1.4)) * 1.5;
+  return <div style={{position: 'absolute', left: width * .073, right: width * .19, top: height * (low ? .206 : .133),
+    fontFamily: portraitFont, pointerEvents: 'none', opacity: clamp01Local(enter),
+    transform: `translateY(${(1 - enter) * 16 + floatY}px) scale(${0.95 + 0.05 * enter})`, transformOrigin: 'left top'}}>
     <div style={{display: 'inline-block', maxWidth: '100%', boxSizing: 'border-box', color: '#fffaf2', background: '#101827cc',
       padding: `${Math.round(width * .013)}px ${Math.round(width * .023)}px`, borderRadius: Math.round(width * .015),
       borderLeft: `${Math.round(width * .004)}px solid #fed58d`, fontSize: Math.round(width * .036), fontWeight: 720,
       lineHeight: 1.25, overflowWrap: 'anywhere', textWrap: 'balance'}}>{text}</div>
   </div>;
+};
+
+const clamp01Local = (value: number) => Math.min(1, Math.max(0, value));
+
+const coolAtmosphereMoods = new Set(['sad', 'melancholy', 'tense']);
+
+const LifeAtmosphere = ({width, height, frame, fps, mood, index}: {width: number; height: number; frame: number; fps: number; mood?: string; index: number}) => {
+  const cool = coolAtmosphereMoods.has((mood || '').toLowerCase());
+  const beamShift = ((frame / Math.max(1, fps)) * 22 + index * 27) % 160 - 30;
+  const beamColor = cool ? 'rgba(186, 214, 255, 0.10)' : 'rgba(255, 236, 200, 0.12)';
+  return <div style={{position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden', mixBlendMode: 'screen'}}>
+    <div style={{position: 'absolute', top: '-10%', bottom: '-10%', left: `${beamShift - 20}%`, width: '58%',
+      background: `linear-gradient(125deg, transparent 18%, ${beamColor} 48%, transparent 78%)`,
+      opacity: 0.72 + 0.18 * Math.sin(frame / (fps * 2.2) + index)}} />
+    {Array.from({length: 14}, (_, i) => {
+      const seed = (index + 1) * 37 + i * 19;
+      const depth = i % 2 === 0 ? 1 : 0.58;
+      if (cool) {
+        const x = ((seed * 131 + i * 73) % width) - (frame * (2.6 * depth)) % (width * 0.25);
+        const wrappedX = ((x % width) + width) % width;
+        const y = ((seed * 89 + frame * 11 * depth) % (height + 80)) - 40;
+        return <div key={i} style={{position: 'absolute', left: wrappedX, top: y,
+          width: i % 2 === 0 ? 2 : 1.5, height: i % 2 === 0 ? 34 : 20, borderRadius: 2,
+          transform: 'rotate(14deg)',
+          background: 'linear-gradient(to bottom, transparent, rgba(196, 220, 255, 0.32))',
+          opacity: 0.25 + 0.22 * depth}} />;
+      }
+      const baseX = (seed * 157 + i * 61) % width;
+      const sway = Math.sin(frame / (fps * (1.8 + (i % 3) * 0.55)) + seed) * (14 * depth);
+      const y = height - (((seed * 97 + frame * (0.9 + 0.7 * depth)) % (height + 70)) - 20);
+      const size = i % 4 === 0 ? 7 : i % 2 === 0 ? 4.5 : 3;
+      return <div key={i} style={{position: 'absolute', left: baseX + sway, top: y,
+        width: size, height: size, borderRadius: '50%',
+        background: i % 3 === 0 ? 'rgba(255, 240, 206, 0.62)' : 'rgba(255, 220, 168, 0.48)',
+        filter: size >= 6 ? 'blur(1px)' : undefined,
+        opacity: (0.22 + 0.26 * Math.abs(Math.sin(frame / (fps * 1.6) + i))) * (0.65 + 0.35 * depth)}} />;
+    })}
+  </div>;
+};
 
 const LifeGrade = ({width, height}: {width: number; height: number}) =>
   <>
@@ -197,12 +240,16 @@ const DisclosureChip = ({label, width, height, editorial}: {label: string; width
 
 // Centered in the upper half of the middle third. A vertical frame keeps the block
 // inside the central 80% width, which ends well above the caption safe area.
-const TextLayer = ({text, width, height, top}: {text: string; width: number; height: number; top?: number}) => {
+const TextLayer = ({text, width, height, top, frame = 0, fps = 24}: {text: string; width: number; height: number; top?: number; frame?: number; fps?: number}) => {
   const vertical = height > width;
   const side = vertical ? width * 0.1 : width * 0.14;
   const fontSize = Math.max(vertical ? 22 : 28, Math.round(height * (vertical ? 0.044 : 0.05)));
+  const enter = spring({frame, fps, config: {damping: 16, stiffness: 150, mass: 0.7}});
+  const floatY = Math.sin(frame / (fps * 1.4)) * 1.5;
   return <div style={{position: 'absolute', left: side, right: side, top: top ?? height / 3, height: height / 6,
-    display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none'}}>
+    display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none',
+    opacity: clamp01Local(enter), transform: `translateY(${(1 - enter) * 16 + floatY}px) scale(${0.95 + 0.05 * enter})`,
+    transformOrigin: 'center center'}}>
     <div style={{width: '100%', maxWidth: '100%', padding: `${Math.round(fontSize * 0.28)}px ${Math.round(fontSize * 0.7)}px`,
       borderRadius: 16, color: '#3a2416', fontFamily: lifeFont, fontWeight: 700, fontSize, lineHeight: 1.28,
       textAlign: 'center', letterSpacing: 0.2, background: 'rgba(255, 248, 236, 0.92)',
@@ -250,12 +297,20 @@ export const LifeShot = ({shot, prevShot, lead, width, height, language, editori
   const shotSpan = Math.max(1, shot.duration - 1);
   const changeAt = Math.min(0.92, Math.max(0.08, life?.change_at ?? 0.45));
   const actionFrame = Math.round(changeAt * shotSpan);
-  const impactAt = afterSrc || stateCard ? actionFrame : 0;
+  const hasStateSwap = Boolean(afterSrc || stateCard);
+  const impactAt = hasStateSwap ? actionFrame : 0;
+  const focus = lifeShotFocus(
+    {x: lifeFocusCoordinate(life?.focus_x, .5), y: lifeFocusCoordinate(life?.focus_y, .46)},
+    phase,
+    lifeUsesAuthoredFocus(life),
+  );
   const camera = lifeCamera({
     motion, frame, fps, duration: shot.duration, lead, width, height, index: shot.index,
     phase, framing: life?.framing, actionFrame: impactAt, portrait, virtualZoom: life?.virtual_zoom,
     zoomFrom: life?.zoom_from, zoomTo: life?.zoom_to, virtualCamera: life?.virtual_camera,
+    focusX: focus.x, focusY: focus.y,
   });
+  const pulse = hasStateSwap ? lifeStatePulse(frame - lead - actionFrame, fps) : {scale: 1, glow: 0};
   const dissolveHalf = Math.max(1, Math.round(fps * .075));
   const afterOpacity = !afterSrc ? 0
     : life?.transition === 'dissolve'
@@ -273,11 +328,6 @@ export const LifeShot = ({shot, prevShot, lead, width, height, language, editori
   const hookText = life?.hook_text?.trim() || '';
   const hook = lifeHookProgress(badgeFrame, fps);
   const stateText = stateCard ? (frame - lead < actionFrame ? stateBefore : stateAfter) : '';
-  const focus = lifeShotFocus(
-    {x: lifeFocusCoordinate(life?.focus_x, .5), y: lifeFocusCoordinate(life?.focus_y, .46)},
-    phase,
-    lifeUsesAuthoredFocus(life),
-  );
   const canvasRatio = width / height;
   const losesContext = (plate?: LifePlateBounds) => plate && Math.min(plateAspect(plate) / canvasRatio, canvasRatio / plateAspect(plate)) < .72;
   const preserve = Boolean(portrait && lifeLetterboxKind(life?.shot_kind) && (losesContext(life?.plate) || (afterSrc && losesContext(life?.after_plate))));
@@ -287,21 +337,27 @@ export const LifeShot = ({shot, prevShot, lead, width, height, language, editori
     width: '100%', height: '100%', objectFit: 'cover' as const,
     ...plateMove,
   };
+  const pulseStyle = pulse.scale !== 1 ? {transform: `scale(${pulse.scale})`, transformOrigin: `${focus.x * 100}% ${focus.y * 100}%`} : undefined;
   return <AbsoluteFill style={{overflow: 'hidden'}}>
     <AbsoluteFill style={{opacity: fade}}>
-      {portrait ? <AbsoluteFill style={portraitStyle}>
-        <PortraitPlate src={shot.src} plate={life?.plate} focus={focus} width={width} height={height} preserve={preserve} />
-        {afterSrc && <AbsoluteFill style={{opacity: afterOpacity}}>
-          <PortraitPlate src={afterSrc} plate={life?.after_plate} focus={focus} width={width} height={height} preserve={preserve} />
-        </AbsoluteFill>}
-      </AbsoluteFill> : <>
-        <Img src={staticFile(shot.src)} style={framed} />
-        {afterSrc && <Img src={staticFile(afterSrc)} style={{...framed, position: 'absolute', inset: 0, opacity: afterOpacity}} />}
-      </>}
+      <AbsoluteFill style={pulseStyle}>
+        {portrait ? <AbsoluteFill style={portraitStyle}>
+          <PortraitPlate src={shot.src} plate={life?.plate} focus={focus} width={width} height={height} preserve={preserve} />
+          {afterSrc && <AbsoluteFill style={{opacity: afterOpacity}}>
+            <PortraitPlate src={afterSrc} plate={life?.after_plate} focus={focus} width={width} height={height} preserve={preserve} />
+          </AbsoluteFill>}
+        </AbsoluteFill> : <>
+          <Img src={staticFile(shot.src)} style={framed} />
+          {afterSrc && <Img src={staticFile(afterSrc)} style={{...framed, position: 'absolute', inset: 0, opacity: afterOpacity}} />}
+        </>}
+      </AbsoluteFill>
+      {life?.shot_kind !== 'diagram' && <LifeAtmosphere width={width} height={height} frame={frame} fps={fps} mood={life?.mood} index={shot.index} />}
       <LifeGrade width={width} height={height} />
       <div style={{position: 'absolute', left: 0, right: 0, bottom: 0, height: '34%', pointerEvents: 'none',
         background: portrait ? 'linear-gradient(to top, #13192425 0%, #13192438 42%, transparent 100%)'
           : 'linear-gradient(to top, rgba(42, 22, 12, 0.5) 0%, rgba(42, 22, 12, 0.14) 46%, rgba(42, 22, 12, 0) 100%)'}} />
+      {pulse.glow > 0 && <div style={{position: 'absolute', inset: 0, pointerEvents: 'none',
+        background: `rgba(255, 244, 222, ${pulse.glow})`}} />}
       {camera.flash > 0 && <div style={{position: 'absolute', inset: 0, pointerEvents: 'none', background: '#fff',
         opacity: camera.flash}} />}
     </AbsoluteFill>
@@ -312,9 +368,9 @@ export const LifeShot = ({shot, prevShot, lead, width, height, language, editori
     {hookText && frame >= lead && hook.visible &&
       <HookText text={hookText} width={width} height={height} frame={badgeFrame} fps={fps} />}
     {textLayer && frame >= lead && (!hookText || badgeFrame > fps * LIFE_HOOK_SECONDS) &&
-      (editorial ? <PortraitLabel text={textLayer} width={width} height={height} />
-        : <TextLayer text={textLayer} width={width} height={height} />)}
-    {stateText && frame >= lead && (editorial ? <PortraitLabel text={stateText} width={width} height={height} low={Boolean(textLayer || hookText)} />
-      : <TextLayer text={stateText} width={width} height={height} top={textLayer || hookText ? height * 0.5 : height / 3} />)}
+      (editorial ? <PortraitLabel text={textLayer} width={width} height={height} frame={badgeFrame} fps={fps} />
+        : <TextLayer text={textLayer} width={width} height={height} frame={badgeFrame} fps={fps} />)}
+    {stateText && frame >= lead && (editorial ? <PortraitLabel text={stateText} width={width} height={height} low={Boolean(textLayer || hookText)} frame={badgeFrame} fps={fps} />
+      : <TextLayer text={stateText} width={width} height={height} top={textLayer || hookText ? height * 0.5 : height / 3} frame={badgeFrame} fps={fps} />)}
   </AbsoluteFill>;
 };

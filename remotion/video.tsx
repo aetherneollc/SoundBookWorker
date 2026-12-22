@@ -342,6 +342,17 @@ const MotionShot = ({shot, width, height, speech, robotRig}: {shot: Shot; width:
       speaking={Boolean(speaking)} width={width * .50} height={height * .60} />}
     <div style={{position: 'absolute', inset: 0,
       background: 'linear-gradient(90deg,#0814268a,transparent 35%,transparent 70%,#07121e45),linear-gradient(0deg,#07111dc7,transparent 29%)'}} />
+    <div style={{position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden'}}>
+      {Array.from({length: 10}, (_, i) => {
+        const seed = (shot.index + 1) * 41 + i * 23;
+        const x = (seed * 137 + i * 79) % width + Math.sin(frame / (fps * 1.9) + i) * 14;
+        const y = height - (((seed * 83 + frame * (0.9 + (i % 3) * 0.45)) % (height + 60)) - 20);
+        const size = i % 3 === 0 ? 5 : 3;
+        return <div key={i} style={{position: 'absolute', left: x, top: y, width: size, height: size,
+          borderRadius: '50%', background: accent,
+          opacity: 0.14 + 0.18 * Math.abs(Math.sin(frame / (fps * 1.4) + i))}} />;
+      })}
+    </div>
     {/* A scanning beam, technical grid and connected markers animate as part of the world. */}
     {shot.technical_overlay !== false && <div style={{position: 'absolute', left: `${lerp(p, 0, 1, -20, 110)}%`, top: 0,
       height: '100%', width: width * .12, transform: 'skewX(-16deg)',
@@ -364,7 +375,7 @@ const MotionShot = ({shot, width, height, speech, robotRig}: {shot: Shot; width:
     {shot.fact_card && <div style={{position: 'absolute', left: width * .08, right: width * .08,
       bottom: height * .19, padding: '16px 26px', borderLeft: `5px solid ${accent}`,
       background: '#08192bc9', borderRadius: 8, fontSize: 24, fontWeight: 700,
-      transform: `translateY(${(1-settle)*45}px)`, opacity: settle}}>{shot.fact_card}</div>}
+      transform: `translateY(${(1-settle)*45}px) scale(${0.96 + settle * 0.04})`, opacity: settle}}>{shot.fact_card}</div>}
     <div style={{position: 'absolute', inset: 0, background: `white`, opacity: flash}} />
     <div style={{position: 'absolute', inset: 0, background: '#07101f', opacity: 1-exit}} />
   </AbsoluteFill>;
@@ -633,21 +644,28 @@ const EndCard = ({card, frames, variant}: {card: Card; frames: number; variant?:
   const frame = useCurrentFrame(), {fps, width, height} = useVideoConfig();
   const appear = spring({fps, frame, config: {damping: 17, stiffness: 110}});
   if (variant === 'life') {
+    const portrait = height > width;
+    const base = Math.min(width, height);
+    const qrSize = portrait ? Math.round(width * 0.34) : Math.round(height * 0.28);
     return <AbsoluteFill style={{overflow: 'hidden', fontFamily: font, background: '#f3eadf', color: '#3a271c'}}>
       <div style={{position: 'absolute', inset: 0, background: 'radial-gradient(circle at 50% 18%, #fffaf3 0%, #f3eadf 46%, #e7d7c4 100%)'}} />
       <div style={{position: 'absolute', left: width * .08, right: width * .08, top: height * .1, bottom: height * .1,
-        border: '1px solid #c9b39a', borderRadius: 28, display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        padding: `0 ${width * .05}px`, gap: 36, transform: `translateY(${(1 - appear) * 28}px)`, opacity: appear}}>
-        <div style={{flex: 1, minWidth: 0}}>
-          <div style={{fontSize: height * .028, letterSpacing: 4, color: '#8a623c', fontWeight: 800}}>SURRENDER</div>
-          <div style={{fontSize: height * .078, fontWeight: 800, lineHeight: 1.05, marginTop: 10}}>{card.name}</div>
-          {card.tagline && <div style={{fontSize: height * .04, color: '#6d4b32', marginTop: 12}}>{card.tagline}</div>}
-          {card.detail && <div style={{fontSize: height * .032, lineHeight: 1.45, marginTop: 18, maxWidth: width * .52}}>{card.detail}</div>}
-          <div style={{fontSize: height * .026, color: '#8a623c', marginTop: 22}}>{card.footnote || 'surrender.aetherneo.com'}</div>
+        border: '1px solid #c9b39a', borderRadius: 28, display: 'flex',
+        flexDirection: portrait ? 'column' : 'row',
+        alignItems: 'center', justifyContent: portrait ? 'center' : 'space-between',
+        textAlign: portrait ? 'center' : 'left',
+        padding: portrait ? `${height * .05}px ${width * .06}px` : `0 ${width * .05}px`, gap: portrait ? 32 : 36,
+        transform: `translateY(${(1 - appear) * 28}px)`, opacity: appear}}>
+        <div style={{flex: portrait ? undefined : 1, minWidth: 0, width: portrait ? '100%' : undefined}}>
+          <div style={{fontSize: Math.round(base * (portrait ? .028 : .028)), letterSpacing: 4, color: '#8a623c', fontWeight: 800}}>SURRENDER</div>
+          <div style={{fontSize: Math.round(base * (portrait ? .072 : .078)), fontWeight: 800, lineHeight: 1.08, marginTop: 10}}>{card.name}</div>
+          {card.tagline && <div style={{fontSize: Math.round(base * (portrait ? .038 : .04)), color: '#6d4b32', marginTop: 12}}>{card.tagline}</div>}
+          {card.detail && <div style={{fontSize: Math.round(base * (portrait ? .031 : .032)), lineHeight: 1.45, marginTop: 18, maxWidth: portrait ? '100%' : width * .52, marginLeft: portrait ? 'auto' : undefined, marginRight: portrait ? 'auto' : undefined}}>{card.detail}</div>}
+          <div style={{fontSize: Math.round(base * (portrait ? .026 : .026)), color: '#8a623c', marginTop: 22}}>{card.footnote || 'surrender.aetherneo.com'}</div>
         </div>
         {card.qr && <div style={{textAlign: 'center'}}>
-          <Img src={staticFile(card.qr)} style={{width: height * .28, height: height * .28, borderRadius: 12, background: '#fff'}} />
-          {card.url && <div style={{fontSize: height * .02, color: '#8a623c', marginTop: 8, maxWidth: height * .32, wordBreak: 'break-all'}}>{card.url.replace(/^https:\/\//, '')}</div>}
+          <Img src={staticFile(card.qr)} style={{width: qrSize, height: qrSize, borderRadius: 12, background: '#fff'}} />
+          {card.url && <div style={{fontSize: Math.round(base * .022), color: '#8a623c', marginTop: 10, maxWidth: portrait ? width * .72 : height * .32, wordBreak: 'break-all'}}>{card.url.replace(/^https:\/\//, '')}</div>}
         </div>}
       </div>
     </AbsoluteFill>;

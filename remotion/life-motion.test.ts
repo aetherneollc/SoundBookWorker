@@ -12,6 +12,7 @@ import {
   lifePlateStyle,
   lifePreserveStyle,
   lifeShotFocus,
+  lifeStatePulse,
   lifeUsesAuthoredFocus,
   lifeVirtualPhase,
   lifeZoomEndFrame,
@@ -236,6 +237,42 @@ check(preserved.transform === `translate(${preservedCamera.panX}px, ${preservedC
   'preserve keeps virtual zoom and pan');
 check(preserved.transformOrigin === '32% 40%', `preserve composes around focus, got ${preserved.transformOrigin}`);
 check(preserved.transform.includes('scale(') && preservedCamera.scale > 1.1, 'preserve is not a static filter');
+
+const openerFrame0 = lifeCamera({
+  motion: 'establishing', frame: 0, fps, duration: 48, lead: 0, width: 1080, height: 1920,
+  index: 0, phase: 'establishing', actionFrame: 0, portrait: true, zoomFrom: 1, zoomTo: 1.06,
+  virtualCamera: true, focusX: 0.4, focusY: 0.45,
+});
+check(openerFrame0.panX === 0 && openerFrame0.panY === 0, 'establishing at scale 1.00 has zero pan');
+
+const pushMid = lifeCamera({
+  motion: 'push', frame: 24, fps, duration: 48, lead: 0, width: 1080, height: 1920,
+  index: 1, phase: 'push', actionFrame: 0, portrait: true, zoomFrom: 1.06, zoomTo: 1.16,
+  virtualCamera: true, focusX: 0.35, focusY: 0.42,
+});
+const pushBoundX = (pushMid.scale - 1) * Math.min(0.35, 0.65) * 1080;
+const pushBoundY = (pushMid.scale - 1) * Math.min(0.42, 0.58) * 1920;
+check(Math.abs(pushMid.panX) > 0.5 || Math.abs(pushMid.panY) > 0.5, 'virtual push adds subtle pan drift');
+check(Math.abs(pushMid.panX) <= pushBoundX && Math.abs(pushMid.panY) <= pushBoundY, 'virtual push pan stays inside overscan bounds');
+
+const heldMid = lifeCamera({
+  motion: 'establishing', frame: 36, fps, duration: 72, lead: 0, width: 1080, height: 1920,
+  index: 2, phase: 'establishing', actionFrame: 0, portrait: true, zoomFrom: 1, zoomTo: 1.06,
+  virtualCamera: true, focusX: 0.5, focusY: 0.46,
+});
+const heldBoundX = (heldMid.scale - 1) * 0.5 * 1080;
+const heldBoundY = (heldMid.scale - 1) * 0.46 * 1920;
+check(Math.abs(heldMid.panX) > 0.5 || Math.abs(heldMid.panY) > 0.5, 'held establishing stays alive with subtle drift');
+check(Math.abs(heldMid.panX) <= heldBoundX && Math.abs(heldMid.panY) <= heldBoundY, 'held establishing pan stays inside overscan bounds');
+
+const pulseBefore = lifeStatePulse(-1, fps);
+const pulseHit = lifeStatePulse(0, fps);
+const pulsePeak = lifeStatePulse(2, fps);
+const pulseAfter = lifeStatePulse(Math.round(fps * 0.4), fps);
+check(pulseBefore.scale === 1 && pulseBefore.glow === 0, 'state pulse inactive before switch');
+check(pulseHit.glow > 0.1, `state pulse glow peaks at switch, got glow=${pulseHit.glow}`);
+check(pulsePeak.scale > 1.015 && pulsePeak.glow > 0 && pulsePeak.glow < pulseHit.glow, `state pulse bounces and decays after switch, got scale=${pulsePeak.scale} glow=${pulsePeak.glow}`);
+check(pulseAfter.scale === 1 && pulseAfter.glow === 0, 'state pulse settles after window');
 
 if (failures.length) {
   throw new Error(failures.map(item => `FAIL ${item}`).join('\n'));

@@ -864,6 +864,88 @@ class EdgeManifestTimingTests(unittest.TestCase):
         self.assertEqual(type(caught.exception).__name__, 'NoAudioReceived')
         self.assertEqual(saved, [])
 
+    def test_stream_connection_closed_before_audio_is_not_replaced_by_save(self):
+        class ConnectionClosedBeforeAudio(Exception):
+            pass
+
+        saved = []
+
+        class Communicate:
+            def __init__(self, text, voice, rate='+0%', boundary='SentenceBoundary'):
+                self.boundary = boundary
+
+            async def stream(self):
+                raise ConnectionClosedBeforeAudio(
+                    'The service closed the connection before sending any audio (close code 1006, received: turn.start, response).'
+                )
+                yield {}
+
+            async def save(self, path):
+                saved.append(path)
+                Path(path).write_bytes(b'ID3' + bytes(180))
+
+        module = mock.Mock()
+        module.Communicate = Communicate
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / 'line.mp3'
+            with mock.patch.dict(sys.modules, {'edge_tts': module}):
+                with self.assertRaises(ConnectionClosedBeforeAudio):
+                    write_edge_mp3('Hello there.', 'en-US-AvaMultilingualNeural', '+14%', destination)
+        self.assertEqual(saved, [])
+
+    def test_connection_closed_falls_back_through_chain_and_remembers_degraded_voice(self):
+        class ConnectionClosedBeforeAudio(Exception):
+            pass
+
+        seen = []
+        drop_message = (
+            'The service closed the connection before sending any audio (close code 1006, received: turn.start, response).'
+        )
+
+        def fake_write(text, voice, rate, destination):
+            seen.append((text, voice))
+            if voice in {'en-US-AvaMultilingualNeural', 'en-US-AriaNeural'}:
+                raise ConnectionClosedBeforeAudio(drop_message)
+            destination.write_bytes(b'ID3' + bytes(180))
+            return [], None
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'tts_engine': 'edge', 'language': 'en',
+                'audio_tracks': [
+                    {'tts_text': 'Line one.', 'tts_voice': 'Ava'},
+                    {'tts_text': 'Line two.', 'tts_voice': 'Ava'},
+                ],
+            }), encoding='utf-8')
+            original = Path.cwd()
+            try:
+                os.chdir(root)
+                with mock.patch('renderer.synthesize.edge_voice_names', return_value=None), \
+                     mock.patch('renderer.synthesize.write_edge_mp3', side_effect=fake_write), \
+                     mock.patch('renderer.synthesize.convert_speech_wav', side_effect=self._convert), \
+                     mock.patch('renderer.synthesize.time.sleep'):
+                    synthesize(manifest)
+            finally:
+                os.chdir(original)
+            linked = json.loads(manifest.read_text(encoding='utf-8'))
+
+        self.assertEqual(seen, [
+            ('Line one.', 'en-US-AvaMultilingualNeural'),
+            ('Line one.', 'en-US-AvaMultilingualNeural'),
+            ('Line one.', 'en-US-AvaMultilingualNeural'),
+            ('Line one.', 'en-US-AriaNeural'),
+            ('Line one.', 'en-US-AriaNeural'),
+            ('Line one.', 'en-US-AriaNeural'),
+            ('Line one.', 'en-US-AvaNeural'),
+            ('Line two.', 'en-US-AvaNeural'),
+        ])
+        expected_one = root / 'media' / 'tts' / f"line-{speech_cache_id('edge:en', 'en-US-AvaNeural', 'Line one.')}.wav"
+        expected_two = root / 'media' / 'tts' / f"line-{speech_cache_id('edge:en', 'en-US-AvaNeural', 'Line two.')}.wav"
+        self.assertEqual(Path(linked['audio_tracks'][0]['file']), expected_one.relative_to(root))
+        self.assertEqual(Path(linked['audio_tracks'][1]['file']), expected_two.relative_to(root))
+
 
 if __name__ == '__main__':
     unittest.main()

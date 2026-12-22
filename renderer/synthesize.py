@@ -28,6 +28,36 @@ from pathlib import Path
 DEFAULT_VOICE = {"zh": "Weiguo", "en": "Nathan", "ja": "Saki", "ko": "Junhao"}
 MIN_WAV_BYTES = 4096
 EDGE_ATTEMPTS = 3
+EDGE_PACE_SECONDS = 0.28
+_LAST_EDGE_REQUEST_AT = 0.0
+
+_EDGE_TRANSIENT_DROP_MARKERS = (
+    "connectionclosedbeforeaudio",
+    "closed the connection before sending any audio",
+    "close code 1006",
+    "websocketerror",
+    "unexpectedresponse",
+    "skewadjustmenterror",
+)
+
+_EDGE_FALLBACK_CHAIN: dict[str, tuple[str, ...]] = {
+    "en-US-AndrewMultilingualNeural": ("en-US-AndrewNeural", "en-US-GuyNeural", "en-US-ChristopherNeural"),
+    "en-US-AvaMultilingualNeural": ("en-US-AriaNeural", "en-US-AvaNeural", "en-US-JennyNeural"),
+    "en-US-AndrewNeural": ("en-US-GuyNeural", "en-US-ChristopherNeural"),
+    "en-US-AriaNeural": ("en-US-JennyNeural", "en-US-AvaNeural"),
+    "en-US-BrianNeural": ("en-US-GuyNeural", "en-US-AndrewNeural"),
+    "en-US-JennyNeural": ("en-US-AriaNeural", "en-US-AvaNeural"),
+    "zh-CN-XiaoxiaoNeural": ("zh-CN-XiaoyiNeural", "zh-CN-XiaochenNeural", "zh-CN-YunxiNeural"),
+    "zh-CN-XiaoyiNeural": ("zh-CN-XiaoxiaoNeural", "zh-CN-XiaochenNeural"),
+    "zh-CN-XiaochenNeural": ("zh-CN-XiaoxiaoNeural", "zh-CN-XiaoyiNeural"),
+    "zh-CN-YunxiNeural": ("zh-CN-YunyangNeural", "zh-CN-YunjianNeural"),
+    "zh-CN-YunyangNeural": ("zh-CN-YunxiNeural", "zh-CN-YunjianNeural"),
+    "zh-CN-YunjianNeural": ("zh-CN-YunyangNeural", "zh-CN-YunxiNeural"),
+    "ja-JP-NanamiNeural": ("ja-JP-KeitaNeural",),
+    "ja-JP-KeitaNeural": ("ja-JP-NanamiNeural",),
+    "ko-KR-SunHiNeural": ("ko-KR-InJoonNeural",),
+    "ko-KR-InJoonNeural": ("ko-KR-SunHiNeural",),
+}
 
 _ZH_DIGITS = "零一二三四五六七八九"
 _STAGE_DIRECTION_RE = re.compile(
@@ -877,7 +907,11 @@ def _exception_text(exc: BaseException) -> str:
 
 def _no_audio_received(exc: BaseException) -> bool:
     text = _exception_text(exc)
-    return "noaudioreceived" in text or "no audio was received" in text
+    return (
+        "noaudioreceived" in text
+        or "no audio was received" in text
+        or any(marker in text for marker in _EDGE_TRANSIENT_DROP_MARKERS)
+    )
 
 
 def _voice_unsupported(exc: BaseException) -> bool:
@@ -892,6 +926,7 @@ def _voice_unsupported(exc: BaseException) -> bool:
         "cannot find voice",
         "noaudioreceived",
         "no audio was received",
+        *_EDGE_TRANSIENT_DROP_MARKERS,
     )
     return any(marker in text for marker in markers)
 
@@ -971,16 +1006,24 @@ def synthesize_edge_file(
     forwarded only when it is not Edge's default, so Xiaoyu and Weiguo still
     call ``write_edge_mp3(text, voice, rate, path)`` with four arguments.
     """
+    global _LAST_EDGE_REQUEST_AT
     last_error: Exception | None = None
     mp3 = destination.with_suffix(".mp3")
     for attempt in range(1, EDGE_ATTEMPTS + 1):
         try:
             if mp3.exists():
                 mp3.unlink()
-            if _uses_custom_pitch(pitch):
-                produced = write_edge_mp3(text, voice, rate, mp3, pitch=pitch)
-            else:
-                produced = write_edge_mp3(text, voice, rate, mp3)
+            if _LAST_EDGE_REQUEST_AT > 0:
+                elapsed = time.monotonic() - _LAST_EDGE_REQUEST_AT
+                if 0 <= elapsed < EDGE_PACE_SECONDS:
+                    time.sleep(EDGE_PACE_SECONDS - elapsed)
+            try:
+                if _uses_custom_pitch(pitch):
+                    produced = write_edge_mp3(text, voice, rate, mp3, pitch=pitch)
+                else:
+                    produced = write_edge_mp3(text, voice, rate, mp3)
+            finally:
+                _LAST_EDGE_REQUEST_AT = time.monotonic()
             words, raw_duration = _coerce_edge_result(produced)
             if not mp3.is_file() or mp3.stat().st_size < 128:
                 raise RuntimeError("edge-tts returned an empty audio file")
@@ -996,7 +1039,8 @@ def synthesize_edge_file(
                 destination.unlink()
             if attempt >= EDGE_ATTEMPTS:
                 break
-            time.sleep(0.4 * attempt)
+            cooldown = (1.5 * (2 ** (attempt - 1))) if _no_audio_received(exc) else (0.5 * attempt)
+            time.sleep(cooldown)
         finally:
             if mp3.exists():
                 mp3.unlink()
@@ -1145,6 +1189,8 @@ def moss_synthesize(runtime, **kwargs):
 
 
 def load_moss_runtime():
+    import onnxruntime as ort
+    ort.disable_telemetry_events()
     moss_dir = Path(os.environ.get("MOSS_REPO", "moss-tts-nano")).resolve()
     sys.path.insert(0, str(moss_dir))
     from onnx_tts_runtime import OnnxTtsRuntime  # type: ignore
@@ -1164,15 +1210,18 @@ def _edge_cache_path(output_dir: Path, language: str, voice: str, text: str) -> 
 
 
 def _edge_fallbacks(voice: str, pitch: str | None = None) -> list[str]:
-    """Classic neural names to try after a multilingual voice produces no audio.
+    """Classic and secondary neural names to try after a voice fails or drops.
 
-    Ava Multilingual still falls back to Aria first. A sultry English line may
-    continue to ``en-US-AvaNeural`` when Aria is missing too.
+    Ava Multilingual still falls back to Aria first. A sultry English line
+    continues to ``en-US-AvaNeural`` when Aria is missing too.
     """
     found: list[str] = []
     primary = _MULTILINGUAL_FALLBACK.get(voice)
     if primary and primary != voice:
         found.append(primary)
+    for extra in _EDGE_FALLBACK_CHAIN.get(voice, ()):
+        if extra != voice and extra not in found:
+            found.append(extra)
     if _uses_custom_pitch(pitch) and voice == "en-US-AvaMultilingualNeural":
         for extra in ("en-US-AriaNeural", "en-US-AvaNeural"):
             if extra not in found:
@@ -1233,6 +1282,7 @@ def render_edge_line(
             output = _edge_cache_path(output_dir, language, cache_name, text)
             if _usable(output):
                 return voice, output, None, None, None
+            time.sleep(1.5)
             try:
                 words, raw_duration = synthesize_edge_file(text, voice, rate, output, speaker, pitch=pitch)
                 rendered = True
@@ -1323,11 +1373,23 @@ def synthesize_edge(manifest_path: Path, doc: dict) -> None:
         output = _edge_cache_path(output_dir, language, cache_voice, text)
         return neural, line_rate, pitch, cache_voice, output
 
+    degraded_voices: dict[str, str] = {}
+
+    def apply_degraded(voice: str, cache_voice: str) -> tuple[str, str]:
+        replacement = degraded_voices.get(voice)
+        if not replacement:
+            return voice, cache_voice
+        return replacement, _retarget_cache_voice(cache_voice, voice, replacement)
+
     def bind_intro(voice: str, text: str, line_rate: str, pitch: str | None, cache_voice: str) -> str:
+        requested_voice = voice
+        voice, cache_voice = apply_degraded(voice, cache_voice)
         used, output, fresh_words, raw_duration, source = render_edge_line(
             output_dir, language, voice, text, line_rate, "片头",
             pitch=pitch, cache_voice=cache_voice,
         )
+        if used != requested_voice:
+            degraded_voices[requested_voice] = used
         _store_line_timing(
             doc, file_key="intro_voice_file", pointer_key="intro_word_timings_file",
             words_key="intro_word_timings", audio=output, text=text, voice=used,
@@ -1345,10 +1407,14 @@ def synthesize_edge(manifest_path: Path, doc: dict) -> None:
         pitch: str | None,
         cache_voice: str,
     ) -> tuple[str, Path]:
+        requested_voice = voice
+        voice, cache_voice = apply_degraded(voice, cache_voice)
         used, output, fresh_words, raw_duration, source = render_edge_line(
             output_dir, language, voice, text, line_rate, speaker,
             pitch=pitch, cache_voice=cache_voice,
         )
+        if used != requested_voice:
+            degraded_voices[requested_voice] = used
         _store_line_timing(
             track, file_key="file", pointer_key="word_timings_file", words_key="word_timings",
             audio=output, text=text, voice=used, language=language, rate=line_rate,
