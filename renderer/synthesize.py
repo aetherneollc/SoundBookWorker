@@ -25,7 +25,7 @@ import time
 from pathlib import Path
 
 
-DEFAULT_VOICE = {"zh": "Weiguo", "en": "Nathan", "ja": "Saki", "ko": "Junhao"}
+DEFAULT_VOICE = {"zh": "Meiyin", "en": "Siren", "ja": "Meiyin", "ko": "Meiyin"}
 MIN_WAV_BYTES = 4096
 EDGE_ATTEMPTS = 3
 EDGE_PACE_SECONDS = 0.28
@@ -1463,29 +1463,113 @@ def synthesize_edge(manifest_path: Path, doc: dict) -> None:
     _write_manifest(manifest_path, doc)
 
 
+_SULTRY_MOSS_CHAIN: dict[str, tuple[str, ...]] = {
+    "zh": ("Lingyu", "Xiaoyu", "Yuewen"),
+    "en": ("Ava", "Bella"),
+    "ja": ("Mortis", "Saki", "Soyo", "Umiri"),
+    "ko": ("Lingyu", "Xiaoyu", "Yuewen"),
+}
+_MOSS_CANONICAL_VOICES = {
+    "Junhao", "Zhiming", "Weiguo", "Xiaoyu", "Yuewen", "Lingyu",
+    "Ava", "Bella", "Adam", "Nathan",
+    "Soyo", "Saki", "Mortis", "Umiri", "Mei", "Anon", "Arisa",
+}
+_MOSS_ALIASES: dict[str, dict[str, tuple[str, ...]]] = {
+    "en": {
+        "longxiaochun": ("Ava", "Bella"),
+        "longanyang": ("Bella", "Ava"),
+        "lingyu": ("Ava", "Bella"),
+        "xiaoyu": ("Ava", "Bella"),
+        "yuewen": ("Bella", "Ava"),
+        "longcheng": ("Nathan", "Adam"),
+        "junhao": ("Nathan", "Adam"),
+        "longhua": ("Adam", "Nathan"),
+        "weiguo": ("Adam", "Nathan"),
+        "longshu": ("Nathan", "Adam"),
+        "zhiming": ("Nathan", "Adam"),
+    },
+    "ja": {
+        "longxiaochun": ("Mortis", "Saki"),
+        "lingyu": ("Mortis", "Saki"),
+        "xiaoyu": ("Saki", "Soyo"),
+        "ava": ("Mortis", "Saki"),
+    },
+    "zh": {
+        "longxiaochun": ("Lingyu", "Xiaoyu"),
+        "longanyang": ("Yuewen", "Xiaoyu"),
+        "ava": ("Lingyu", "Xiaoyu"),
+        "bella": ("Yuewen", "Xiaoyu"),
+        "longcheng": ("Junhao", "Weiguo"),
+        "longhua": ("Weiguo", "Junhao"),
+        "longshu": ("Zhiming", "Junhao"),
+        "nathan": ("Junhao", "Weiguo"),
+        "adam": ("Weiguo", "Junhao"),
+    },
+    "ko": {
+        "longxiaochun": ("Lingyu", "Xiaoyu"),
+        "longanyang": ("Yuewen", "Xiaoyu"),
+        "ava": ("Lingyu", "Xiaoyu"),
+        "bella": ("Yuewen", "Xiaoyu"),
+        "longcheng": ("Junhao", "Weiguo"),
+        "longhua": ("Weiguo", "Junhao"),
+        "longshu": ("Zhiming", "Junhao"),
+        "nathan": ("Junhao", "Weiguo"),
+        "adam": ("Weiguo", "Junhao"),
+    },
+}
+
+
+def resolve_moss_voice(voice: str, language: str, available: set[str] | None = None) -> str:
+    """Resolve persona names (including Meiyin/Siren) and aliases to a built-in MOSS 0.1B voice."""
+    lang = (language or "zh").split("-")[0].lower()
+    sultry_chain = _SULTRY_MOSS_CHAIN.get(lang, _SULTRY_MOSS_CHAIN["zh"])
+    requested = (voice or "").strip()
+    key = _voice_key(requested)
+    aliases = _MOSS_ALIASES.get(lang, _MOSS_ALIASES["zh"])
+    if not requested or _is_sultry(requested):
+        candidates: tuple[str, ...] = sultry_chain
+    elif key in aliases:
+        candidates = (*aliases[key], *sultry_chain)
+    elif available is not None and requested in available:
+        return requested
+    elif requested in _MOSS_CANONICAL_VOICES:
+        candidates = (requested, *sultry_chain)
+    else:
+        candidates = sultry_chain
+    if available is None:
+        return candidates[0]
+    for candidate in candidates:
+        if candidate in available:
+            return candidate
+    if available:
+        return sorted(available)[0]
+    return candidates[0]
+
+
 def synthesize_moss(manifest_path: Path, doc: dict) -> None:
     language = str(doc.get("language") or "zh")
-    default_voice = DEFAULT_VOICE.get(language, "Weiguo")
+    default_voice = DEFAULT_VOICE.get(language, "Meiyin")
     output_dir = Path("media/moss")
     output_dir.mkdir(parents=True, exist_ok=True)
     intro_text = normalize_tts_text(str(doc.get("intro_tts_text") or ""), language)
-    intro_voice = str(doc.get("intro_tts_voice") or default_voice)
+    intro_raw_voice = str(doc.get("intro_tts_voice") or default_voice)
     intro_output = output_dir / "intro.wav"
     tracks = []
     for track in doc.get("audio_tracks", []):
         text = normalize_tts_text(str(track.get("tts_text") or ""), language)
         if not text:
             continue
-        voice = str(track.get("tts_voice") or default_voice)
-        tracks.append((track, voice, text))
+        raw_voice = str(track.get("tts_voice") or default_voice)
+        pre_voice = resolve_moss_voice(raw_voice, language)
+        tracks.append((track, raw_voice, pre_voice, text))
     cached_paths = [
-        (track, output_dir / f"line-{speech_cache_id(f'moss-v2:{language}', voice, text)}.wav")
-        for track, voice, text in tracks
+        (track, output_dir / f"line-{speech_cache_id(f'moss-v2:{language}', pre_voice, text)}.wav")
+        for track, _raw_voice, pre_voice, text in tracks
     ]
     missing_intro = bool(intro_text) and not _usable(intro_output)
     missing_lines = [
-        (track, voice, text, output)
-        for (track, voice, text), (_, output) in zip(tracks, cached_paths)
+        (track, raw_voice, text, output)
+        for (track, raw_voice, _pre_voice, text), (_, output) in zip(tracks, cached_paths)
         if not _usable(output)
     ]
 
@@ -1505,8 +1589,7 @@ def synthesize_moss(manifest_path: Path, doc: dict) -> None:
     available_voices = {str(row["voice"]) for row in voice_rows}
     if not voice_rows:
         raise RuntimeError("MOSS model has no built-in voices")
-    if default_voice not in available_voices:
-        default_voice = str(voice_rows[0]["voice"])
+    fallback_voice = str(voice_rows[0]["voice"])
 
     def moss_kwargs(text: str, voice: str, output: Path) -> dict:
         return {
@@ -1522,9 +1605,9 @@ def synthesize_moss(manifest_path: Path, doc: dict) -> None:
         }
 
     if intro_text:
-        intro_voice = str(doc.get("intro_tts_voice") or default_voice)
+        intro_voice = resolve_moss_voice(intro_raw_voice, language, available_voices)
         if intro_voice not in available_voices:
-            intro_voice = default_voice
+            intro_voice = fallback_voice
         if not _usable(intro_output):
             intro_result = moss_synthesize(runtime, **moss_kwargs(intro_text, intro_voice, intro_output))
             if not _usable(intro_output) or not intro_result["text_chunks"]:
@@ -1533,9 +1616,11 @@ def synthesize_moss(manifest_path: Path, doc: dict) -> None:
         doc["intro_voice_file"] = _manifest_path(intro_output)
         print(f"MOSS intro: {len(intro_text)} characters, voice {intro_voice}", flush=True)
     count = 0
-    for track, requested_voice, text in tracks:
+    for track, raw_voice, _pre_voice, text in tracks:
         count += 1
-        voice = requested_voice if requested_voice in available_voices else default_voice
+        voice = resolve_moss_voice(raw_voice, language, available_voices)
+        if voice not in available_voices:
+            voice = fallback_voice
         cache_id = speech_cache_id(f"moss-v2:{language}", voice, text)
         output = output_dir / f"line-{cache_id}.wav"
         if not _usable(output):

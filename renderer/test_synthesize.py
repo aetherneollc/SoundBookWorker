@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from renderer.synthesize import (
+    DEFAULT_VOICE,
     align_caption_tokens,
     align_word_timings,
     boundaries_to_words,
@@ -18,6 +19,7 @@ from renderer.synthesize import (
     normalize_tts_text,
     publish_word_timings,
     resolve_edge_voice,
+    resolve_moss_voice,
     speech_cache_id,
     synthesize,
     word_timing_sidecar,
@@ -345,6 +347,52 @@ class MossCompatibilityTests(unittest.TestCase):
         self.assertEqual(calls[-1], {'text': '准备出发。', 'voice': 'Weiguo', 'output_audio_path': Path('out.wav')})
         self.assertTrue(any(call.get('enable_wetext') is True for call in calls))
         self.assertTrue(any(call.get('enable_wetext') is False for call in calls))
+
+    def test_default_and_sultry_voices_resolve_to_moss_sultry_females(self):
+        self.assertEqual(DEFAULT_VOICE, {'zh': 'Meiyin', 'en': 'Siren', 'ja': 'Meiyin', 'ko': 'Meiyin'})
+        self.assertEqual(resolve_moss_voice('Meiyin', 'zh'), 'Lingyu')
+        self.assertEqual(resolve_moss_voice('Siren', 'en'), 'Ava')
+        self.assertEqual(resolve_moss_voice('Meiyin', 'ja'), 'Mortis')
+        self.assertEqual(resolve_moss_voice('魅音', 'ko'), 'Lingyu')
+        self.assertEqual(resolve_moss_voice('longxiaochun', 'zh'), 'Lingyu')
+        self.assertEqual(resolve_moss_voice('Meiyin', 'zh', {'Weiguo', 'Xiaoyu'}), 'Xiaoyu')
+
+        voices_used = []
+
+        class Runtime:
+            def list_builtin_voices(self):
+                return [{'voice': 'Weiguo'}, {'voice': 'Lingyu'}, {'voice': 'Xiaoyu'}]
+
+            def synthesize(self, **kwargs):
+                voices_used.append(kwargs['voice'])
+                Path(kwargs['output_audio_path']).write_bytes(b'z' * 5000)
+                return {'text_chunks': ['ok']}
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = root / 'manifest.json'
+            manifest.write_text(json.dumps({
+                'tts_engine': 'moss', 'language': 'zh',
+                'audio_tracks': [
+                    {'tts_text': '深夜便利店的灯还亮着。'},
+                    {'tts_text': '门铃响了一声。', 'tts_voice': 'Meiyin'},
+                ],
+            }), encoding='utf-8')
+            original_cwd = Path.cwd()
+            try:
+                os.chdir(root)
+                with mock.patch('renderer.synthesize.load_moss_runtime', return_value=Runtime()), \
+                     mock.patch('renderer.synthesize.tighten_pacing'):
+                    synthesize(manifest)
+                self.assertEqual(voices_used, ['Lingyu', 'Lingyu'])
+                # Rerender must hit cache without importing MOSS runtime.
+                with mock.patch('renderer.synthesize.load_moss_runtime', side_effect=AssertionError('runtime imported')):
+                    synthesize(manifest)
+            finally:
+                os.chdir(original_cwd)
+            linked = json.loads(manifest.read_text(encoding='utf-8'))
+            expected_0 = root / 'media' / 'moss' / f"line-{speech_cache_id('moss-v2:zh', 'Lingyu', '深夜便利店的灯还亮着。')}.wav"
+            self.assertEqual(Path(linked['audio_tracks'][0]['file']), expected_0.relative_to(root))
 
 
 def _pcm_wav(path: Path, seconds: float = 0.5, rate: int = 24000) -> None:
