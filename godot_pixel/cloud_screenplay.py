@@ -4,9 +4,38 @@ import re
 import urllib.request
 import urllib.error
 
+import os
+from pathlib import Path
+
 from local_credentials import planner_key
 
-MODELS = {"siliconflow":"XingChenAGI/Xing4.1-Preview", "gemini":"gemini-2.5-flash"}
+DEFAULT_MODELHUB_BASE_URL = "https://modelhub.hero-30b.workers.dev/v1"
+MODELS = {"modelhub": "auto/free", "siliconflow": "auto/free", "gemini": "gemini-2.5-flash"}
+
+
+def modelhub_base_url():
+    raw = (os.getenv("MODELHUB_BASE_URL") or "").strip()
+    if not raw:
+        repo = Path(__file__).resolve().parent.parent
+        for path in (repo / ".env", repo / ".dev.vars", repo.parent / "SoundBookCF" / ".dev.vars", repo.parent / "SoundBookCF" / "studio_app" / ".env"):
+            try:
+                for line in path.read_text(encoding="utf-8-sig").splitlines():
+                    s = line.strip()
+                    if s.startswith("MODELHUB_BASE_URL="):
+                        raw = s.split("=", 1)[1].strip().strip("\"'")
+                        break
+            except OSError:
+                continue
+            if raw:
+                break
+    raw = raw.rstrip("/")
+    if not raw or "siliconflow.cn" in raw.lower():
+        return DEFAULT_MODELHUB_BASE_URL
+    if raw.endswith("/mcp"):
+        raw = raw[:-4] + "/v1"
+    if not raw.endswith("/v1"):
+        raw = raw + "/v1"
+    return raw
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -43,11 +72,11 @@ def request_script(provider, model, prompt, schema):
         raise RuntimeError("缺少对应平台凭据")
     headers = {"Content-Type":"application/json"}
     prompt += "\n输出前逐句核对亲属关系、谁亲历了事件、日期和结局。禁止角色朗读场景描述。只输出满足下列 JSON Schema 的对象。\n"+json.dumps(schema,ensure_ascii=False)
-    if provider=="siliconflow":
-        url="https://api.siliconflow.cn/v1/chat/completions"
-        headers["Authorization"]="Bearer "+key
-        body=dict(model=model,messages=[dict(role="user",content=prompt)],temperature=.35,
-                  max_tokens=4096,response_format={"type":"json_object"})
+    if provider in ("modelhub", "siliconflow"):
+        url = modelhub_base_url() + "/chat/completions"
+        headers["Authorization"] = "Bearer " + key
+        body = dict(model=model, messages=[dict(role="user", content=prompt)], temperature=.35,
+                    max_tokens=4096, response_format={"type": "json_object"})
     elif provider=="gemini":
         url=f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         headers["x-goog-api-key"]=key
@@ -59,7 +88,7 @@ def request_script(provider, model, prompt, schema):
     try:
         with urllib.request.build_opener(NoRedirect()).open(req,timeout=45) as r:
             result=json.loads(r.read(1_000_000))
-        if provider=="siliconflow":
+        if provider in ("modelhub", "siliconflow"):
             raw=result["choices"][0]["message"]["content"]
         else:
             raw=result["candidates"][0]["content"]["parts"][-1]["text"]

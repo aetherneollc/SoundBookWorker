@@ -146,10 +146,10 @@ def generate(jobs: list[dict], *, force: bool, attempt: int, dry_run: bool) -> i
             sys.path.insert(0, str(plates.STUDIO_SRC))
             from soundstorywriter.llm.openai_image_client import OpenAICompatImageClient
 
-            probe = OpenAICompatImageClient(backend="siliconflow", model=plates.MODEL)
+            probe = OpenAICompatImageClient(backend="modelhub", model=plates.MODEL)
             if not probe.available:
-                raise SystemExit("没有可用的硅基流动密钥")
-            print(f"Kolors key pool: {len(probe.api_keys)} model {plates.MODEL}", flush=True)
+                raise SystemExit("没有可用的 MODELHUB_API_KEY")
+            print(f"ModelHub key pool: {len(probe.api_keys)} model {plates.MODEL}", flush=True)
             announced = True
         raw_path = RAW / f"{job['id']}.png"
         print(f"paint {job['id']} seed {seed}", flush=True)

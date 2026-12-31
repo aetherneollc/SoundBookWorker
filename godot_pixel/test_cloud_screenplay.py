@@ -15,13 +15,16 @@ def example():
                     dict(actor=k,action="say",line=w) for k,w in zip("ABA",["灯呢？","在窗边。","找到了。"])])])
 
 
-@pytest.mark.parametrize("provider",["siliconflow","gemini"])
+@pytest.mark.parametrize("provider",["modelhub","siliconflow","gemini"])
 def test_request(provider,monkeypatch):
     def send(req,timeout):
+        assert "siliconflow.cn" not in req.full_url
+        if provider in ("modelhub","siliconflow"):
+            assert req.full_url.startswith("https://modelhub.hero-30b.workers.dev/v1/chat/completions")
         assert "dummy" not in req.full_url and b"dummy" not in req.data
         assert any("dummy" in v for _,v in req.header_items())
         raw=json.dumps(example())
-        obj=({"choices":[{"message":{"content":raw}}]} if provider=="siliconflow" else
+        obj=({"choices":[{"message":{"content":raw}}]} if provider in ("modelhub","siliconflow") else
              {"candidates":[{"content":{"parts":[{"text":raw}]}}]})
         return io.BytesIO(json.dumps(obj).encode())
     monkeypatch.setattr(cloud,"planner_key",lambda p:"dummy")
@@ -37,8 +40,11 @@ def test_invalid_schema():
 
 
 def test_no_cursor(monkeypatch):
-    monkeypatch.delenv("SILICONFLOW_API_KEY",raising=False)
+    monkeypatch.delenv("MODELHUB_API_KEY",raising=False)
+    monkeypatch.setenv("SILICONFLOW_API_KEY","sk-retired-ignored")
+    monkeypatch.setattr(vault,"_env_file_value",lambda name:None)
     monkeypatch.setattr(vault,"read_keys",lambda:dict(sf1="invalid",cursor="sk-test"))
+    assert vault.planner_key("modelhub") is None
     assert vault.planner_key("siliconflow") is None
 
 
@@ -74,12 +80,15 @@ def test_cliffhanger_rejected_and_partial_reveal_repaired():
 
 
 def test_free_pool_isolated(monkeypatch):
-    monkeypatch.setenv("SILICONFLOW_API_KEY","sk-cursor")
-    monkeypatch.setattr(vault,"read_keys",lambda:dict(sf2="sk-old",sf3="sk-cursor",sf4="sk-other",cursor="sk-cursor"))
-    assert vault.planner_key("siliconflow")=="sk-other"
+    monkeypatch.delenv("MODELHUB_API_KEY",raising=False)
+    monkeypatch.setenv("SILICONFLOW_API_KEY","sk-retired-ignored")
+    monkeypatch.setattr(vault,"_env_file_value",lambda name:None)
+    monkeypatch.setattr(vault,"read_keys",lambda:dict(sf2="sk-old",sf3="sk-cursor",sf4="sk-other",modelhub="sk-mh-vault"))
+    assert vault.planner_key("modelhub")=="sk-mh-vault"
+    assert vault.planner_key("siliconflow")=="sk-mh-vault"
 
 
-@pytest.mark.parametrize("provider,model",[("siliconflow","Pro/Qwen/Qwen2.5-7B-Instruct"),
+@pytest.mark.parametrize("provider,model",[("modelhub","Pro/Qwen/Qwen2.5-7B-Instruct"),
     ("siliconflow","Qwen/Qwen2.5-7B-Instruct"),("gemini","other"),("fal","other")])
 def test_denied_model_never_reads_key(monkeypatch,provider,model):
     monkeypatch.setattr(cloud,"planner_key",lambda p:pytest.fail("credential accessed"))

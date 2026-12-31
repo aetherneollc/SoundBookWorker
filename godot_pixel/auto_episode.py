@@ -333,7 +333,7 @@ def main():
     p.add_argument("--scenes",type=int,choices=range(2,7),default=3)
     p.add_argument("--port",type=int,default=11434)
     p.add_argument("--seed",type=int,default=38)
-    p.add_argument("--provider",choices=["local","siliconflow","gemini"],default="local")
+    p.add_argument("--provider",choices=["local","modelhub","siliconflow","gemini"],default="local")
     p.add_argument("--cloud-model")
     p.add_argument("--model",default="qwen3:4b-instruct")
     p.add_argument("--out",type=Path)

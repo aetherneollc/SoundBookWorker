@@ -142,6 +142,7 @@ def test_hybrid_times_out_into_procedural(monkeypatch, tmp_path):
         time.sleep(30)
         raise RuntimeError("too late")
 
+    monkeypatch.setattr(gen_scene, "SKY_CACHE", tmp_path / "cache")
     monkeypatch.setattr(gen_scene, "_fetch_kolors", slow)
     started = time.perf_counter()
     folder = gen_scene.build_scene("konbini_night", tmp_path / "k", backend="hybrid", ai_timeout=0.2)
@@ -154,6 +155,7 @@ def test_hybrid_times_out_into_procedural(monkeypatch, tmp_path):
 
 
 def test_hybrid_keeps_a_returned_plate(monkeypatch, tmp_path):
+    monkeypatch.setattr(gen_scene, "SKY_CACHE", tmp_path / "cache")
     monkeypatch.setattr(gen_scene, "_keys_available", lambda: True)
 
     def fake(prompt, negative, seed, dest):
@@ -165,6 +167,6 @@ def test_hybrid_keeps_a_returned_plate(monkeypatch, tmp_path):
     report = qc_scene(folder)
     assert report["ok"], report["issues"]
     source = json.loads((folder / "source.json").read_text(encoding="utf-8"))
-    assert source["provider"] == "siliconflow"
+    assert source["provider"] == "modelhub"
     assert source["cost_usd"] == 0
     assert "sk-" not in source["prompt"]

@@ -21,11 +21,12 @@ from pathlib import Path
 from PIL import Image
 
 
-ENDPOINT = "https://api.siliconflow.cn/v1/images/generations"
-FLUX_MODEL = "black-forest-labs/FLUX.1-schnell"
-KOLORS_MODEL = "Kwai-Kolors/Kolors"
-PROVIDER = "siliconflow"
-# Kolors is listed as free on the SiliconFlow price page (checked 2026-12-02): 2 images/minute, 400/day.
+DEFAULT_BASE_URL = "https://modelhub.hero-30b.workers.dev/v1"
+ENDPOINT = f"{DEFAULT_BASE_URL}/images/generations"
+FREE_IMAGE_MODEL = "auto/image-free"
+FLUX_MODEL = FREE_IMAGE_MODEL
+KOLORS_MODEL = FREE_IMAGE_MODEL
+PROVIDER = "modelhub"
 KOLORS_COST_USD = 0.0
 KOLORS_SIZES = {(1024, 1024), (960, 1280), (768, 1024), (720, 1440), (720, 1280)}
 FLUX_SIZES = {(1024, 1024), (1024, 576), (576, 1024), (960, 1280), (768, 1024)}
@@ -33,10 +34,13 @@ FLUX_SIZES = {(1024, 1024), (1024, 576), (576, 1024), (960, 1280), (768, 1024)}
 PIPELINE = Path(__file__).resolve().parent.parent
 REPO = PIPELINE.parent.parent
 CACHE_DIR = Path(os.environ.get("PIXEL_PROVIDER_CACHE") or PIPELINE / ".cache") / PROVIDER
-KEY_NAMES = ("SILICONFLOW_API_KEY", "SILICONFLOW_API_KEYS")
+KEY_NAMES = ("MODELHUB_API_KEY",)
 KEY_FILES = (
-    REPO / ".env", REPO / ".dev.vars",
-    REPO.parent / "SoundBookCF" / ".dev.vars", REPO.parent / "SoundBookCF" / ".env",
+    REPO / ".env",
+    REPO / ".dev.vars",
+    REPO.parent / "SoundBookCF" / ".dev.vars",
+    REPO.parent / "SoundBookCF" / ".env",
+    REPO.parent / "SoundBookCF" / "studio_app" / ".env",
 )
 KEY_PATTERN = re.compile(r"sk-[A-Za-z0-9_\-]{8,}")
 MAX_ATTEMPTS = 8
@@ -67,7 +71,7 @@ def _split_keys(value: str) -> list[str]:
     return [part.strip().strip("\"'") for part in re.split(r"[,\s;]+", value or "") if part.strip().strip("\"'")]
 
 
-def _file_values(path: Path) -> dict[str, str]:
+def _file_values(path: Path, allowed_names=KEY_NAMES) -> dict[str, str]:
     values: dict[str, str] = {}
     try:
         lines = path.read_text(encoding="utf-8-sig").splitlines()
@@ -75,17 +79,37 @@ def _file_values(path: Path) -> dict[str, str]:
         return values
     for line in lines:
         match = re.match(r"\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*\Z", line)
-        if match and match.group(1) in KEY_NAMES:
+        if match and match.group(1) in allowed_names:
             values[match.group(1)] = match.group(2).strip().strip("\"'")
     return values
 
 
+def load_base_url() -> str:
+    """Resolve ModelHub base URL, rewriting any retired siliconflow.cn URL."""
+    raw = (os.environ.get("MODELHUB_BASE_URL") or "").strip()
+    if not raw:
+        extra = os.environ.get("MODELHUB_KEY_FILE")
+        for path in ([Path(extra)] if extra else []) + list(KEY_FILES):
+            vals = _file_values(path, allowed_names=("MODELHUB_BASE_URL",))
+            if vals.get("MODELHUB_BASE_URL"):
+                raw = vals["MODELHUB_BASE_URL"]
+                break
+    raw = raw.rstrip("/")
+    if not raw or "siliconflow.cn" in raw.lower():
+        return DEFAULT_BASE_URL
+    if raw.endswith("/mcp"):
+        raw = raw[:-4] + "/v1"
+    if not raw.endswith("/v1"):
+        raw = raw + "/v1"
+    return raw
+
+
 def load_keys() -> list[str]:
-    """Return every configured key, environment first, without duplicates."""
+    """Return MODELHUB_API_KEY, environment first, without duplicates. Never loads SiliconFlow keys."""
     found: list[str] = []
     for name in KEY_NAMES:
         found.extend(_split_keys(os.environ.get(name, "")))
-    extra = os.environ.get("SILICONFLOW_KEY_FILE")
+    extra = os.environ.get("MODELHUB_KEY_FILE")
     for path in ([Path(extra)] if extra else []) + list(KEY_FILES):
         values = _file_values(path)
         for name in KEY_NAMES:
@@ -114,16 +138,14 @@ def _pick_key(keys: list[str], model: str = "") -> tuple[str, float]:
 
 
 def _post(payload: dict, key: str) -> dict:
+    endpoint = f"{load_base_url()}/images/generations"
     request = urllib.request.Request(
-        ENDPOINT,
+        endpoint,
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
         headers={
             "Authorization": f"Bearer {key}",
             "Content-Type": "application/json",
             "User-Agent": USER_AGENT,
-            # The picture is pixelized downstream; a visible stamp would turn into noise.
-            # Whoever publishes the final video is responsible for the "AI generated" label.
-            "X-Enable-Watermark": os.environ.get("SILICONFLOW_WATERMARK", "0"),
         },
         method="POST",
     )
@@ -148,11 +170,15 @@ def _generate(payload: dict, keys: list[str], sleep=time.sleep) -> tuple[bytes, 
         try:
             body = _post(payload, key)
             images = body.get("images") or body.get("data") or []
-            url = images[0].get("url") if images and isinstance(images[0], dict) else None
-            if not url:
-                raise SiliconFlowError("response has no image url")
-            # Space calls on the same key so the free 2-per-minute limit is rarely hit.
-            _cooldown[key] = time.monotonic() + 2.0
+            item = images[0] if images and isinstance(images[0], dict) else {}
+            url = item.get("url")
+            b64 = item.get("b64_json")
+            if not url and not b64:
+                raise SiliconFlowError("response has no image url or b64_json")
+            _cooldown[key] = time.monotonic() + 0.5
+            if b64:
+                import base64
+                return base64.b64decode(b64), body
             return _download(url), body
         except urllib.error.HTTPError as error:
             detail = redact(error.read().decode("utf-8", "replace")[:300], keys)
@@ -200,7 +226,7 @@ def kolors(prompt, *, negative="", size=(1024, 1024), seed=None, steps=20, guida
     if not hit:
         keys = load_keys()
         if not keys:
-            raise SiliconFlowError("no SiliconFlow key: set SILICONFLOW_API_KEY or SILICONFLOW_API_KEYS")
+            raise SiliconFlowError("no ModelHub key: set MODELHUB_API_KEY")
         data, _ = _generate(payload, keys)
         try:
             image = Image.open(io.BytesIO(data))
@@ -225,53 +251,15 @@ def kolors(prompt, *, negative="", size=(1024, 1024), seed=None, steps=20, guida
 
 
 def flux_or_kolors(prompt, *, negative="", size=(1024, 1024), seed=None, out) -> Path:
-    """Try FLUX.1-schnell (supports 1024x576 16:9 realistic renders), falling back to Kolors on any API error."""
-    global _flux_disabled
+    """Route image generation directly to ModelHub free route (auto/image-free)."""
     width, height = (int(part) for part in size)
-    if (width, height) not in FLUX_SIZES:
-        width, height = (1024, 576) if width > height else (1024, 1024)
-    if seed is None:
-        seed = random.SystemRandom().randrange(1, 2_000_000_000)
-    out = Path(out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    payload = {
-        "model": FLUX_MODEL,
-        "prompt": str(prompt),
-        "image_size": f"{width}x{height}",
-        "batch_size": 1,
-        "seed": int(seed),
-        "num_inference_steps": 4,
-    }
-    digest = request_hash(payload)
-    cached = CACHE_DIR / f"{digest}.png"
-    hit = cached.is_file()
-    try:
-        if _flux_disabled and not hit:
-            raise SiliconFlowError("FLUX.1-schnell disabled for current keys")
-        if not hit:
-            keys = load_keys()
-            if not keys:
-                raise SiliconFlowError("no SiliconFlow key")
-            data, _ = _generate(payload, keys)
-            image = Image.open(io.BytesIO(data))
-            image.load()
-            CACHE_DIR.mkdir(parents=True, exist_ok=True)
-            partial = cached.with_suffix(".part")
-            image.convert("RGB").save(partial, format="PNG")
-            os.replace(partial, cached)
-        with Image.open(cached) as image:
-            image.convert("RGB").save(out, format="PNG")
-        out.with_suffix(out.suffix + ".json").write_text(json.dumps({
-            "provider": PROVIDER, "model": FLUX_MODEL, "size": [width, height],
-            "seed": payload["seed"], "input_hash": digest, "cost_usd": 0.0, "cached": hit,
-        }, ensure_ascii=False, indent=2), encoding="utf-8")
-        return out
-    except Exception as exc:
-        if "401/403" in str(exc):
-            _flux_disabled = True
-        print(f"[warn] FLUX.1-schnell unavailable ({exc}); falling back to Kolors")
-        k_size = (1024, 1024) if (width, height) not in KOLORS_SIZES else (width, height)
-        return kolors(prompt, negative=negative, size=k_size, seed=seed, out=out)
+    if (width, height) not in KOLORS_SIZES:
+        k_size = (1280, 720) if width > height else ((720, 1280) if height > width else (1024, 1024))
+        if k_size not in KOLORS_SIZES:
+            k_size = (1024, 1024)
+    else:
+        k_size = (width, height)
+    return kolors(prompt, negative=negative, size=k_size, seed=seed, out=out)
 
 
 def read_sidecar(out) -> dict:

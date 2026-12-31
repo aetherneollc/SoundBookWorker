@@ -64,40 +64,44 @@ def _call_siliconflow_vlm(images: list[Path]) -> dict:
     import time
     keys = siliconflow_client.load_keys()
     if not keys:
-        raise RuntimeError("No SiliconFlow keys available for Vision QC")
+        raise RuntimeError("No ModelHub API key available for Vision QC (set MODELHUB_API_KEY)")
+    chat_url = f"{siliconflow_client.load_base_url()}/chat/completions"
     content: list[dict] = []
     for p in images:
         mime = "image/jpeg" if p.suffix.lower() in (".jpg", ".jpeg") else "image/png"
         content.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{_b64_png(p)}"}})
     content.append({"type": "text", "text": VISION_PROMPT})
     last_err: Exception | None = None
-    for model_id in ("Qwen/Qwen2.5-VL-7B-Instruct", "Qwen/Qwen3-VL-8B-Instruct", "Qwen/Qwen2.5-VL-72B-Instruct"):
-        for k_idx, key in enumerate(keys[:4]):
-            payload = {
-                "model": model_id,
-                "messages": [{"role": "user", "content": content}],
-                "temperature": 0.2,
-                "max_tokens": 512,
-            }
-            req = urllib.request.Request(
-                "https://api.siliconflow.cn/v1/chat/completions",
-                data=json.dumps(payload).encode("utf-8"),
-                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-                method="POST",
-            )
-            try:
-                with urllib.request.urlopen(req, timeout=60) as resp:
-                    body = json.loads(resp.read().decode("utf-8"))
-                raw = body["choices"][0]["message"]["content"].strip()
-                if raw.startswith("```"):
-                    raw = raw.split("\n", 1)[1].rsplit("```", 1)[0].strip()
-                result = json.loads(raw)
-                result["provider"] = model_id
-                return result
-            except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-                last_err = exc
-                time.sleep(0.5)
-    raise RuntimeError(f"Vision QC unavailable across VLM models/keys: {last_err}")
+    model_id = "auto/multimodal-free"
+    for key in keys[:2]:
+        payload = {
+            "model": model_id,
+            "messages": [{"role": "user", "content": content}],
+            "temperature": 0.2,
+            "max_tokens": 512,
+            "enable_thinking": False,
+            "response_format": {"type": "json_object"},
+        }
+        req = urllib.request.Request(
+            chat_url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                used_model = resp.headers.get("x-modelhub-model") or model_id
+                body = json.loads(resp.read().decode("utf-8"))
+            raw = body["choices"][0]["message"]["content"].strip()
+            if raw.startswith("```"):
+                raw = raw.split("\n", 1)[1].rsplit("```", 1)[0].strip()
+            result = json.loads(raw)
+            result["provider"] = used_model
+            return result
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            last_err = exc
+            time.sleep(0.5)
+    raise RuntimeError(f"Vision QC unavailable via ModelHub {model_id}: {last_err}")
 
 
 def evaluate_image(target_image: Path) -> dict:

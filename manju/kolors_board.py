@@ -103,11 +103,11 @@ def stitch(out: Path) -> tuple[Path, Path]:
 def generate(out: Path, *, force: bool = False) -> None:
     from soundstorywriter.llm.openai_image_client import OpenAICompatImageClient
 
-    client = OpenAICompatImageClient(backend="siliconflow", model="Kwai-Kolors/Kolors")
+    client = OpenAICompatImageClient(backend="modelhub", model="auto/image-free")
     if not client.available:
-        print("No SILICONFLOW_API_KEY / SILICONFLOW_API_KEYS.", flush=True)
+        print("No MODELHUB_API_KEY.", flush=True)
         raise SystemExit(2)
-    print(f"Kolors key pool: {len(client.api_keys)}", flush=True)
+    print(f"ModelHub key pool: {len(client.api_keys)}", flush=True)
     for key, expr in EXPRESSIONS.items():
         dest = out / f"{key}.png"
         if key == "talk" and _ready(out / "talk-t2i.png") and not force:

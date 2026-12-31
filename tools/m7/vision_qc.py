@@ -24,8 +24,8 @@ from typing import Any, Callable, Iterable
 ROOT = Path(__file__).resolve().parents[2]
 WORKER_ENV = ROOT / '.env'
 STUDIO_ENV = Path(r'D:\wordk\动态漫\SoundBookCF\studio_app\.env')
-DEFAULT_BASE_URL = 'https://api.siliconflow.cn/v1'
-DEFAULT_MODEL = 'Qwen/Qwen3.5-4B'
+DEFAULT_BASE_URL = 'https://modelhub.hero-30b.workers.dev/v1'
+DEFAULT_MODEL = 'auto/multimodal-free'
 DEFAULT_RPM = 1000
 DEFAULT_TPM = 80000
 IMAGE_TOKEN_ESTIMATE = 256
@@ -109,10 +109,8 @@ def _split_keys(value: str) -> list[str]:
 
 def effective_api_keys(env: dict[str, str] | None = None) -> list[str]:
     values = env or load_qc_environment()
-    candidates = _split_keys(values.get('SILICONFLOW_API_KEYS', ''))
-    candidates.extend(_split_keys(values.get('SILICONFLOW_API_KEY', '')))
-    seen: set[str] = set()
-    return [key for key in candidates if not (key in seen or seen.add(key))]
+    key = (values.get('MODELHUB_API_KEY') or '').strip()
+    return [key] if key else []
 
 
 def estimate_vision_tokens(text: str, image_count: int, max_tokens: int = 900) -> int:
@@ -313,8 +311,14 @@ class VLMClient:
     ) -> None:
         env = load_qc_environment()
         self.api_keys = list(api_keys) if api_keys is not None else effective_api_keys(env)
-        self.base_url = (base_url or env.get('QC_VLM_BASE_URL') or DEFAULT_BASE_URL).rstrip('/')
-        self.model = (model or env.get('QC_VLM_MODEL') or DEFAULT_MODEL).strip() or DEFAULT_MODEL
+        raw_base = (base_url or env.get('QC_VLM_BASE_URL') or env.get('MODELHUB_BASE_URL') or DEFAULT_BASE_URL).rstrip('/')
+        if not raw_base or 'siliconflow.cn' in raw_base.lower():
+            raw_base = DEFAULT_BASE_URL
+        self.base_url = raw_base
+        raw_model = (model or env.get('QC_VLM_MODEL') or DEFAULT_MODEL).strip() or DEFAULT_MODEL
+        if 'modelhub' in self.base_url.lower() and not (raw_model.startswith('auto/') or raw_model.startswith('siliconflow/')):
+            raw_model = DEFAULT_MODEL
+        self.model = raw_model
         self.timeout_seconds = float(timeout_seconds)
         self.http_post = http_post
         self.sleep = sleep
@@ -360,7 +364,7 @@ class VLMClient:
         json_mode: bool = True,
     ) -> str:
         if not self.api_keys:
-            raise VLMUnavailable('no SILICONFLOW_API_KEY or SILICONFLOW_API_KEYS configured')
+            raise VLMUnavailable('no MODELHUB_API_KEY configured')
         image_list = list(images)
         parts: list[dict[str, Any]] = [{'type': 'text', 'text': user}]
         parts.extend({

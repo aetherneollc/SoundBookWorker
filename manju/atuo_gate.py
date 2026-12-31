@@ -51,24 +51,28 @@ CABIN = (
 
 
 def write_dev_vars() -> None:
-    keys = ""
+    hub_key = ""
+    hub_url = "https://modelhub.hero-30b.workers.dev/v1"
     for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
-        if line.startswith("SILICONFLOW_API_KEYS="):
-            keys = line.split("=", 1)[1].strip().strip('"').strip("'")
-    if len(keys) < 20:
-        raise SystemExit("SILICONFLOW_API_KEYS is missing from the studio env")
+        if line.startswith("MODELHUB_API_KEY="):
+            hub_key = line.split("=", 1)[1].strip().strip('"').strip("'")
+        elif line.startswith("MODELHUB_BASE_URL="):
+            hub_url = line.split("=", 1)[1].strip().strip('"').strip("'") or hub_url
+    if len(hub_key) < 10:
+        raise SystemExit("MODELHUB_API_KEY is missing from the studio env")
     DEV_VARS.write_text(
         "\n".join([
             f"CONTROL_PASSWORD={PASSWORD}",
             "SSW_SESSION_SECRET=atuo-session-secret-32-bytes-min",
             "CALLBACK_TOKEN=atuo-callback",
             "GITHUB_TOKEN=atuo-local",
-            f"SILICONFLOW_API_KEYS={keys}",
+            f"MODELHUB_BASE_URL={hub_url}",
+            f"MODELHUB_API_KEY={hub_key}",
             "",
         ]),
         encoding="utf-8",
     )
-    print(f"local worker env ready, key count {keys.count(',') + keys.count(';') + 1}", flush=True)
+    print("local worker env ready (ModelHub configured)", flush=True)
 
 
 class Client:

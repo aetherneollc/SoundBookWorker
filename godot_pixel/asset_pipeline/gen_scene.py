@@ -1734,7 +1734,7 @@ def _source(spec: dict, *, used_ai: bool, meta: dict) -> dict:
         prompt = str(meta.get("prompt") or AI_PLATES[spec["scene_id"]]["prompt"])
         seed = int(meta.get("seed", AI_PLATES[spec["scene_id"]]["seed"]))
         digest = str(meta.get("input_hash") or hashlib.sha256(f"{spec['scene_id']}|kolors|{seed}".encode()).hexdigest())
-        origin, provider, model = "generated", "siliconflow", str(meta.get("model") or "Kwai-Kolors/Kolors")
+        origin, provider, model = "generated", str(meta.get("provider") or "modelhub"), str(meta.get("model") or "auto/image-free")
     else:
         prompt = f"procedural pixel scene {spec['scene_id']} palette {spec['palette']}"
         seed = int(spec["seed"])

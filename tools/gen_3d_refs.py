@@ -32,7 +32,7 @@ ROVER_SRC = ROOT / "media" / "m4_e2e_episode" / "assets" / "at1_master.png"
 OUT = ROOT / "media" / "assets3d" / "refs"
 RAW = OUT / "raw"
 MANIFEST = OUT / "manifest.json"
-MODEL = "Kwai-Kolors/Kolors"
+MODEL = "auto/image-free"
 CANVAS = 1024
 ROVER_PAD = 88
 
@@ -122,20 +122,20 @@ def _redact(text: str) -> str:
 
 
 def load_keys() -> None:
-    """Load the SiliconFlow pool from studio_app/.env. Never print the values."""
+    """Load MODELHUB_API_KEY / MODELHUB_BASE_URL from studio_app/.env. Never print the values."""
     os.environ.setdefault("IMAGE_STRICT", "true")
     os.environ["IMAGE_MAX_RETRIES"] = "0"
-    if os.environ.get("SILICONFLOW_API_KEYS") or os.environ.get("SILICONFLOW_API_KEY"):
+    if os.environ.get("MODELHUB_API_KEY"):
         return
     if not ENV_FILE.is_file():
-        raise SystemExit("找不到硅基流动密钥文件")
+        raise SystemExit("找不到 ModelHub 密钥文件")
     for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#") or "=" not in stripped:
             continue
         name, value = stripped.split("=", 1)
         name = name.strip().removeprefix("export ").strip()
-        if name not in ("SILICONFLOW_API_KEY", "SILICONFLOW_API_KEYS"):
+        if name not in ("MODELHUB_API_KEY", "MODELHUB_BASE_URL"):
             continue
         os.environ[name] = value.strip().strip('"').strip("'")
 
@@ -391,16 +391,16 @@ def paint_kolors(prompt: str, negative: str, seed: int, size: str, dest: Path) -
     from soundstorywriter.llm.image_client import ImageGenerationError
     from soundstorywriter.llm.openai_image_client import OpenAICompatImageClient
 
-    probe = OpenAICompatImageClient(backend="siliconflow", model=MODEL)
+    probe = OpenAICompatImageClient(backend="modelhub", model=MODEL)
     if not probe.available:
-        raise SystemExit("没有可用的硅基流动密钥")
+        raise SystemExit("没有可用的 MODELHUB_API_KEY")
     keys = [key for key in probe.api_keys if key not in _DEAD]
     if not keys:
-        raise SystemExit("没有可用的硅基流动密钥")
+        raise SystemExit("没有可用的 MODELHUB_API_KEY")
     last = "出图失败"
     dest.parent.mkdir(parents=True, exist_ok=True)
     for key in keys:
-        client = OpenAICompatImageClient(backend="siliconflow", model=MODEL, api_key=key)
+        client = OpenAICompatImageClient(backend="modelhub", model=MODEL, api_key=key)
         try:
             result = client.generate(
                 prompt, dest,
@@ -572,10 +572,10 @@ def generate(jobs: list[dict], *, force: bool, attempt: int, seed_override: int 
             sys.path.insert(0, str(STUDIO_SRC))
             from soundstorywriter.llm.openai_image_client import OpenAICompatImageClient
 
-            probe = OpenAICompatImageClient(backend="siliconflow", model=MODEL)
+            probe = OpenAICompatImageClient(backend="modelhub", model=MODEL)
             if not probe.available:
-                raise SystemExit("没有可用的硅基流动密钥")
-            print(f"Kolors key pool: {len(probe.api_keys)}", flush=True)
+                raise SystemExit("没有可用的 MODELHUB_API_KEY")
+            print(f"ModelHub key pool: {len(probe.api_keys)} model {MODEL}", flush=True)
             pool_announced = True
         raw_path = RAW / f"{job['id']}.png"
         print(f"paint {job['id']} seed {seed}", flush=True)

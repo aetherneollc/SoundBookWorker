@@ -26,7 +26,7 @@ def plan(brief,count,model,seed,feedback="",endpoint="http://127.0.0.1:11434"):
 严格忠于下文。禁止擅自添加死亡、病情、身世、亲属、灾难、具体时间等梗概未提及的事实。先核对人物的目的和地点。优先使用梗概原话改写为第一人称对话。避免空洞格言。时间方向、因果关系与原文逐一对应。
 梗概：{brief}
 {feedback}"""
-    if endpoint in ("siliconflow","gemini"):
+    if endpoint in ("modelhub","siliconflow","gemini"):
         prompt+="\n最后一场必须明确说出梗概里“原来”之后的完整真相，保留结局关键词，严禁改成悬念。若梗概给出收尾台词，逐字照写。"
         from cloud_screenplay import request_script
         return request_script(endpoint,model,prompt,schema(count))
