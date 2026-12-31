@@ -4,6 +4,7 @@ import {
   LIFE_HOOK_SECONDS,
   lifeCamera,
   lifeFocusCoordinate,
+  lifeHookLayout,
   lifeHookProgress,
   lifeLetterboxKind,
   lifeMotion,
@@ -116,7 +117,7 @@ const PortraitLabel = ({text, width, height, low = false, frame = 0, fps = 24}: 
     <div style={{display: 'inline-block', maxWidth: '100%', boxSizing: 'border-box', color: '#fffaf2', background: '#101827cc',
       padding: `${Math.round(width * .013)}px ${Math.round(width * .023)}px`, borderRadius: Math.round(width * .015),
       borderLeft: `${Math.round(width * .004)}px solid #fed58d`, fontSize: Math.round(width * .036), fontWeight: 720,
-      lineHeight: 1.25, overflowWrap: 'anywhere', textWrap: 'balance'}}>{text}</div>
+      lineHeight: 1.25, overflowWrap: 'break-word', wordBreak: 'normal', textWrap: 'balance'}}>{text}</div>
   </div>;
 };
 
@@ -227,6 +228,7 @@ const AgeMark = ({life, stageStart, frame, fps, width, height}: {life: LifeMeta;
 
 const DisclosureChip = ({label, width, height, editorial}: {label: string; width: number; height: number; editorial: boolean}) => {
   if (editorial) return <div style={{position: 'absolute', left: width * .073, top: height * .094,
+    maxWidth: Math.round(width * 0.74), whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
     color: '#fffaf2', background: '#101827b8', padding: `${Math.round(width * .008)}px ${Math.round(width * .014)}px`,
     fontFamily: portraitFont, fontSize: Math.round(width * .024), fontWeight: 650, borderRadius: Math.round(width * .012),
     pointerEvents: 'none'}}>{label}</div>;
@@ -261,16 +263,16 @@ const TextLayer = ({text, width, height, top, frame = 0, fps = 24}: {text: strin
 const HookText = ({text, width, height, frame, fps}: {text: string; width: number; height: number; frame: number; fps: number}) => {
   const hook = lifeHookProgress(frame, fps);
   if (!hook.visible) return null;
-  const vertical = height > width;
-  const side = vertical ? width * 0.08 : width * 0.12;
-  const top = vertical ? height * 0.18 : height * 0.16;
-  const fontSize = Math.max(vertical ? 28 : 32, Math.round(Math.min(height * 0.058, width * 0.092)));
-  return <div style={{position: 'absolute', left: side, right: side, top, height: height * 0.22,
+  const layout = lifeHookLayout(text, width, height);
+  const stroke = Math.max(2, Math.round(layout.fontSize * 0.06));
+  return <div style={{position: 'absolute', left: layout.side, right: layout.side, top: layout.top, maxHeight: layout.maxHeight,
     display: 'flex', alignItems: 'flex-start', justifyContent: 'center', pointerEvents: 'none',
     opacity: hook.opacity, transform: `scale(${hook.scale})`, transformOrigin: 'center top'}}>
-    <div style={{width: '100%', color: '#fffaf3', fontFamily: lifeFont, fontWeight: 800, fontSize, lineHeight: 1.18,
-      textAlign: 'center', letterSpacing: 0.2, textShadow: '0 2px 18px rgba(12, 8, 4, 0.72), 0 0 2px rgba(12, 8, 4, 0.9)',
-      display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden'}}>{text}</div>
+    <div style={{width: '100%', color: '#fffaf3', fontFamily: lifeFont, fontWeight: 800, fontSize: layout.fontSize, lineHeight: 1.18,
+      textAlign: 'center', letterSpacing: 0.2, textWrap: 'balance', overflowWrap: 'break-word', wordBreak: 'normal',
+      WebkitTextStroke: `${stroke}px rgba(10, 14, 22, 0.85)`, paintOrder: 'stroke fill',
+      textShadow: '0 3px 16px rgba(10, 12, 18, 0.82)',
+      display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: layout.maxLines, overflow: 'hidden'}}>{text}</div>
   </div>;
 };
 
@@ -327,6 +329,7 @@ export const LifeShot = ({shot, prevShot, lead, width, height, language, editori
   const textLayer = life?.text_layer?.trim() || '';
   const hookText = life?.hook_text?.trim() || '';
   const hook = lifeHookProgress(badgeFrame, fps);
+  const hookActive = Boolean(hookText && hook.visible);
   const stateText = stateCard ? (frame - lead < actionFrame ? stateBefore : stateAfter) : '';
   const canvasRatio = width / height;
   const losesContext = (plate?: LifePlateBounds) => plate && Math.min(plateAspect(plate) / canvasRatio, canvasRatio / plateAspect(plate)) < .72;
@@ -363,7 +366,7 @@ export const LifeShot = ({shot, prevShot, lead, width, height, language, editori
     </AbsoluteFill>
     {!editorial && life && ageLabel && frame >= lead &&
       <AgeMark life={life} stageStart={stageStart} frame={badgeFrame} fps={fps} width={width} height={height} />}
-    {frame >= lead && (editorial ? portraitChip && <DisclosureChip label={portraitChip} width={width} height={height} editorial />
+    {frame >= lead && (editorial ? (!hookActive && portraitChip && <DisclosureChip label={portraitChip} width={width} height={height} editorial />)
       : chip && <DisclosureChip label={chip} width={width} height={height} editorial={false} />)}
     {hookText && frame >= lead && hook.visible &&
       <HookText text={hookText} width={width} height={height} frame={badgeFrame} fps={fps} />}

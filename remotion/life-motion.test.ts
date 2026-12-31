@@ -6,6 +6,7 @@ import {
   LIFE_PUNCH_SCALE_MAX,
   LIFE_PUNCH_SCALE_MIN,
   lifeCamera,
+  lifeHookLayout,
   lifeHookProgress,
   lifeLetterboxKind,
   lifeMotion,
@@ -113,6 +114,20 @@ const hookGone = lifeHookProgress(Math.round(fps * LIFE_HOOK_SECONDS) + 1, fps);
 check(hookOpen.visible && hookOpen.scale > 1.02, 'hook enters with a punch scale');
 check(LIFE_HOOK_SECONDS === 1.5, 'hook lasts 1.5 seconds');
 check(!hookGone.visible, 'hook clears after 1.5 seconds');
+
+const hookLongPortrait = lifeHookLayout("One click replaced Tariq Mansour's decades of analog craft", 1080, 1920);
+const hookShortPortrait = lifeHookLayout('One click changed it all', 1080, 1920);
+const hookZhPortrait = lifeHookLayout('一键替代了他三十年手艺', 1080, 1920);
+const hookLandscape = lifeHookLayout("One click replaced Tariq Mansour's decades of analog craft", 1920, 1080);
+check(hookLongPortrait.top >= Math.round(0.09 * 1920) && hookLongPortrait.top <= Math.round(0.12 * 1920),
+  `portrait hook top ${hookLongPortrait.top} should clear search bar and head`);
+check(hookLongPortrait.fontSize < hookShortPortrait.fontSize && hookLongPortrait.fontSize <= 50,
+  `long hook font ${hookLongPortrait.fontSize} should scale below short hook ${hookShortPortrait.fontSize} and <= 50`);
+check(hookLongPortrait.maxLines >= 3, 'portrait hook allows at least 3 lines');
+check(hookZhPortrait.fontSize >= 52 && hookZhPortrait.fontSize <= 72,
+  `zh hook font ${hookZhPortrait.fontSize} should be readable (52..72)`);
+check(hookLandscape.top <= Math.round(0.12 * 1080),
+  `landscape hook top ${hookLandscape.top} should stay <= 12%`);
 
 const landscapePunch = lifeCamera({
   motion: 'punch', frame: punchFrames, fps, duration: punchDur, lead: 0, width: 1920, height: 1080,

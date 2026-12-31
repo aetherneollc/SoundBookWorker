@@ -375,3 +375,50 @@ export function lifeHookProgress(frame: number, fps: number) {
   const opacity = frame >= fadeStart ? 1 - (frame - fadeStart) / Math.max(1, end - fadeStart) : 1;
   return {visible: true, scale: 1.16 - 0.16 * enter, opacity};
 }
+
+export type LifeHookLayout = {
+  top: number;
+  side: number;
+  maxHeight: number;
+  fontSize: number;
+  maxLines: number;
+};
+
+/** Visual width units: CJK characters take ~1.7x an average Latin character. */
+export function lifeTextUnits(text: string): number {
+  let units = 0;
+  for (const ch of text.trim()) {
+    units += /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(ch) ? 1.7 : 1;
+  }
+  return units;
+}
+
+/**
+ * Keep portrait hooks in the upper safe band (below platform search bar ~8.5%
+ * and above the protagonist's head/face zone) and scale font size so 12-word
+ * English or 14-char CJK hooks never truncate with an ellipsis.
+ */
+export function lifeHookLayout(text: string, width: number, height: number): LifeHookLayout {
+  const vertical = height > width;
+  const units = lifeTextUnits(text);
+  if (vertical) {
+    const ratio = units > 44 ? 0.043 : units > 30 ? 0.049 : units > 18 ? 0.056 : 0.064;
+    const fontSize = Math.max(26, Math.round(Math.min(width * ratio, height * 0.042)));
+    return {
+      top: Math.round(height * 0.098),
+      side: Math.round(width * 0.07),
+      maxHeight: Math.round(height * 0.15),
+      fontSize,
+      maxLines: 3,
+    };
+  }
+  const ratio = units > 44 ? 0.042 : units > 28 ? 0.048 : 0.054;
+  const fontSize = Math.max(28, Math.round(Math.min(height * ratio, width * 0.055)));
+  return {
+    top: Math.round(height * 0.08),
+    side: Math.round(width * 0.1),
+    maxHeight: Math.round(height * 0.2),
+    fontSize,
+    maxLines: 2,
+  };
+}
