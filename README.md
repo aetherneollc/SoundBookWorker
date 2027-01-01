@@ -7,6 +7,7 @@ Two renderers live here. The manifest picks one:
 | `manifest.renderer` | Used for | Pipeline |
 | --- | --- | --- |
 | `"godot2d"` | Animated stories. **This is the story pipeline.** | `renderer/prepare_stage.py` → Godot 4.7.2 `godot/player` → `renderer/mux.py` |
+| `"gflow_anime"` | Theatrical anime episodes & films (`gflow-cli` + Gemini). See `docs/ANIME_STUDIO.md`. | `python -m anime_studio render-job` (Actions auto-continue or `colab/anime_studio.ipynb`) |
 | absent (or `"remotion"`) | Science explainers and the science-framework serial. Also the **legacy** story paper puppets. | `renderer/prepare_remotion.py` → Remotion (`remotion/`) |
 
 The workflow reads the field in its `Select renderer` step and runs one branch or the other. Speech synthesis and lip-sync tooling are shared.

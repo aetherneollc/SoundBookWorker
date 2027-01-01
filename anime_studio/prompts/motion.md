@@ -1,0 +1,1 @@
+Preserve the exact art style, linework, colors and character design of the start frame; smooth natural motion; no morphing, no flicker, no new characters, no text. Audio: natural ambient sound only, no speech, no music.

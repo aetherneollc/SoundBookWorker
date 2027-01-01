@@ -1,0 +1,286 @@
+{
+  "version": 1,
+  "renderer": "gflow_anime",
+  "language": "zh",
+  "title": "雨后的光",
+  "episode_number": 1,
+  "episode_title": "雨后的光",
+  "width": 1920,
+  "height": 1080,
+  "fps": 24,
+  "anime": {
+    "story_id": "after-the-rain-pilot",
+    "format": "episode",
+    "orientation": "landscape",
+    "runner": "local",
+    "bible_key": "anime/after-the-rain-pilot/bible.json",
+    "look": "Coastal Japanese-inspired summer town at dusk right after a rainstorm. Luminous towering cumulus clouds shifting from cool slate-blue overcast to intense golden-amber and coral sunset rays, wet asphalt mirror reflections, soft neon tram-stop glow, delicate halation and subtle lens flare.",
+    "budget": {
+      "base_model": "veo-lite-lp",
+      "fallback_model": "veo-lite",
+      "hero_model": "omni-1.2-flash",
+      "max_credits": 1500,
+      "takes": 2,
+      "hero_ratio": 0.15
+    },
+    "audio": {
+      "tts": "gemini",
+      "music": "lyria"
+    },
+    "characters": [
+      {
+        "id": "lin_xia",
+        "name": "林夏",
+        "appearance": "Adult woman age 20, art-college student. Slender build, dark espresso chin-length bob hair with light side-swept bangs, a small bright yellow rectangular hairpin on her left temple, large expressive dark-amber eyes. Wearing a deep navy knit cardigan buttoned over a crisp white collared blouse, dark charcoal pleated midi skirt, brown leather loafers, carrying a transparent plastic umbrella with a curved white handle.",
+        "personality": "Gentle, observant, slightly guarded emotionally.",
+        "voice_hint": "soft, clear, restrained young adult female voice with subtle warmth"
+      },
+      {
+        "id": "lu_chuan",
+        "name": "陆川",
+        "appearance": "Adult man age 21, photographer. Tall lean build, slightly messy short black hair with damp forehead strands, gentle dark brown eyes. Wearing a slightly damp white button-down cotton shirt with sleeves rolled to the forearms, dark slate trousers, worn canvas sneakers, and a vintage silver-and-black 35mm film camera hanging on a brown leather neck strap.",
+        "personality": "Quiet, warm, earnest, slightly hesitant before parting.",
+        "voice_hint": "calm, sincere, slightly low young adult male voice"
+      }
+    ]
+  },
+  "scenes": [
+    {
+      "scene_number": 1,
+      "title": "雨歇",
+      "location": "coastal_tram_street",
+      "time_of_day": "late afternoon overcast turning dusk",
+      "beat": "Three quiet pillow shots: rain thinning over the coastal city skyline and distant sea, slow water droplets sliding off wet power lines against silver clouds, and a vintage cream-and-green tram gliding past reflected in a wide street puddle. No dialogue.",
+      "shots": [
+        {
+          "description": "EWS coastal skyline under towering blue-grey storm clouds as rain thins",
+          "camera": "slow pan",
+          "duration": 4.5,
+          "hero": false
+        },
+        {
+          "description": "INSERT raindrops sliding along sagging overhead power lines with soft bokeh city lights",
+          "camera": "static macro",
+          "duration": 3.5,
+          "hero": false
+        },
+        {
+          "description": "WS cream-and-green tram gliding across a wet crossing, mirrored in glowing puddles",
+          "camera": "low locked tracking",
+          "duration": 5.0,
+          "hero": false
+        }
+      ],
+      "dialogues": []
+    },
+    {
+      "scene_number": 2,
+      "title": "站台重逢",
+      "location": "tram_stop_shelter",
+      "time_of_day": "dusk rain tapering off",
+      "beat": "Inside the warm fluorescent glow of the glass tram-stop shelter. Lin Xia stands holding her clear umbrella, watching the wet street. Lu Chuan jogs into the shelter, shoulders damp, shaking water off his hair. Use shot/reverse-shot dialogue respecting the 180-degree rule.",
+      "shots": [
+        {
+          "description": "WS tram-stop shelter glowing amber against blue dusk rain, Lin Xia waiting alone",
+          "camera": "static",
+          "duration": 4.5,
+          "hero": false
+        },
+        {
+          "description": "MS Lu Chuan jogs under the shelter canopy wiping damp hair, camera on strap",
+          "camera": "gentle pan",
+          "duration": 4.0,
+          "hero": false
+        },
+        {
+          "description": "MCU Lin Xia looks toward him with quiet reproach, holding clear umbrella",
+          "camera": "static",
+          "duration": 4.5,
+          "hero": false
+        },
+        {
+          "description": "MCU reverse shot Lu Chuan smiles sheepishly, rainwater glistening on white shirt collar",
+          "camera": "static",
+          "duration": 4.5,
+          "hero": false
+        }
+      ],
+      "dialogues": [
+        {
+          "speaker": "lin_xia",
+          "text": "你又没带伞。",
+          "emotion": "softly teasing, restrained"
+        },
+        {
+          "speaker": "lu_chuan",
+          "text": "我在等雨停……也在等你。",
+          "emotion": "warm, slightly breathless, sincere"
+        }
+      ]
+    },
+    {
+      "scene_number": 3,
+      "title": "告别的话",
+      "location": "tram_stop_shelter",
+      "time_of_day": "blue-hour dusk",
+      "beat": "The quiet stillness after his smile fades. Insert on his fingers gripping the leather camera strap. He confesses he is leaving tomorrow morning. Lin Xia pauses, hurt yet holding composure.",
+      "shots": [
+        {
+          "description": "INSERT Lu Chuan's fingers tightening around the worn leather strap of his film camera",
+          "camera": "static",
+          "duration": 3.5,
+          "hero": false
+        },
+        {
+          "description": "MCU Lu Chuan lowers his gaze, speaking quietly into the cooling blue light",
+          "camera": "slow push-in",
+          "duration": 5.0,
+          "hero": false
+        },
+        {
+          "description": "CU Lin Xia stills, yellow hairpin catching shelter light, eyes wavering quietly",
+          "camera": "static",
+          "duration": 5.0,
+          "hero": false
+        },
+        {
+          "description": "WS two-shot profile at opposite ends of the glass shelter bench, rain mist drifting between",
+          "camera": "static",
+          "duration": 4.5,
+          "hero": false
+        }
+      ],
+      "dialogues": [
+        {
+          "speaker": "lu_chuan",
+          "text": "明天早上七点的车，我要走了。",
+          "emotion": "quiet, regretful, steady"
+        },
+        {
+          "speaker": "lin_xia",
+          "text": "……为什么现在才说？",
+          "emotion": "hurt whisper after a pause, holding back emotion"
+        }
+      ]
+    },
+    {
+      "scene_number": 4,
+      "title": "破云",
+      "location": "wet_coastal_road",
+      "time_of_day": "overcast breaking into blazing golden sunset",
+      "beat": "HERO lighting transformation: towering clouds tear open directly above the wet street, flooding the blue asphalt with breathtaking golden-amber and coral crepuscular rays. Lin Xia lowers her umbrella and runs out toward the sea embankment; Lu Chuan follows a beat behind. No dialogue.",
+      "shots": [
+        {
+          "description": "EWS HERO overcast clouds tearing open into blazing golden-amber sunset rays flooding wet street",
+          "camera": "slow tilt up and wide reveal",
+          "duration": 7.0,
+          "hero": true
+        },
+        {
+          "description": "INSERT clear umbrella folding closed, last raindrops sparkling gold in sunlight",
+          "camera": "static",
+          "duration": 3.5,
+          "hero": false
+        },
+        {
+          "description": "FS Lin Xia running joyfully toward the glowing sea horizon, wind catching her bob hair",
+          "camera": "tracking follow",
+          "duration": 4.5,
+          "hero": false
+        },
+        {
+          "description": "MS Lu Chuan stepping into the golden flood, watching her run before jogging after her",
+          "camera": "gentle dolly",
+          "duration": 4.0,
+          "hero": false
+        }
+      ],
+      "dialogues": []
+    },
+    {
+      "scene_number": 5,
+      "title": "最好的光",
+      "location": "sea_embankment",
+      "time_of_day": "brilliant golden hour over sparkling ocean",
+      "beat": "At the coastal concrete embankment, golden sunlight blazes across wet rails and ocean waves. Lu Chuan raises his vintage film camera. Lin Xia turns back against the luminous backlight (HERO shot), wind sweeping her hair and yellow hairpin glowing. Shutter clicks, dissolving gracefully to a printed film photograph.",
+      "shots": [
+        {
+          "description": "WS sea embankment overlooking glowing golden ocean under towering sunlit clouds",
+          "camera": "static",
+          "duration": 4.5,
+          "hero": false
+        },
+        {
+          "description": "MCU Lu Chuan raises the silver 35mm camera to his eye, warm flare grazing the lens",
+          "camera": "slow push-in",
+          "duration": 4.0,
+          "hero": false
+        },
+        {
+          "description": "MCU Lin Xia shields her face half-smiling in golden rim light, embarrassed yet glowing",
+          "camera": "static",
+          "duration": 5.0,
+          "hero": false
+        },
+        {
+          "description": "HERO CU Lin Xia turns fully into sunset backlight, hair floating, specular catchlights, warm lens flare",
+          "camera": "slow orbital drift",
+          "duration": 6.5,
+          "hero": true
+        },
+        {
+          "description": "INSERT shutter button presses down, soft golden flash dissolving into a warm vintage film print",
+          "camera": "static",
+          "duration": 4.0,
+          "hero": false
+        }
+      ],
+      "dialogues": [
+        {
+          "speaker": "lin_xia",
+          "text": "别拍了……我现在一定很难看。",
+          "emotion": "shy, laughing softly through bittersweet feelings"
+        },
+        {
+          "speaker": "lu_chuan",
+          "text": "不，这是我见过最好看的光。",
+          "emotion": "gentle, awed, deeply sincere"
+        }
+      ]
+    },
+    {
+      "scene_number": 6,
+      "title": "翌晨",
+      "location": "tram_stop_shelter",
+      "time_of_day": "crisp clear morning",
+      "beat": "The following clear morning. The empty tram-stop shelter washed in pure cerulean light. The developed sunset photograph is tucked neatly inside the metal glass-panel frame. Lin Xia notices it, smiles faintly under the bright blue sky. Lingering sky pillow shot.",
+      "shots": [
+        {
+          "description": "WS empty tram-stop shelter in crisp clear morning sunlight, sparkling blue sky above",
+          "camera": "static",
+          "duration": 4.5,
+          "hero": false
+        },
+        {
+          "description": "INSERT sunset film photograph of Lin Xia tucked into the shelter window frame, fluttering slightly",
+          "camera": "slow push-in",
+          "duration": 4.5,
+          "hero": false
+        },
+        {
+          "description": "CU Lin Xia touches the corner of the photo, a gentle quiet smile forming in morning sun",
+          "camera": "static",
+          "duration": 4.5,
+          "hero": false
+        },
+        {
+          "description": "EWS lingering upward tilt to vast luminous cerulean sky and drifting white morning clouds",
+          "camera": "slow tilt up",
+          "duration": 5.0,
+          "hero": false
+        }
+      ],
+      "dialogues": []
+    }
+  ]
+}

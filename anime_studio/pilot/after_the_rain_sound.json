@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "bed_lufs": -27,
+  "spot_lufs": -20,
+  "native_sync_lufs": -32,
+  "beds": [
+    {
+      "id": "bed_rain_city",
+      "local_path": "outputs/anime_pilot/sfx/bed_rain_city.mp3",
+      "scenes": [1],
+      "start_s": 2,
+      "gain_db": 0,
+      "title": "Light Rain",
+      "license": "cc0",
+      "source": "freesound/openverse"
+    },
+    {
+      "id": "bed_rain_shelter",
+      "local_path": "outputs/anime_pilot/sfx/bed_rain_city.mp3",
+      "scenes": [2],
+      "start_s": 20,
+      "gain_db": -1,
+      "title": "Light Rain (shelter offset)",
+      "license": "cc0",
+      "source": "freesound/openverse"
+    },
+    {
+      "id": "bed_rain_taper",
+      "local_path": "outputs/anime_pilot/sfx/bed_rain_city.mp3",
+      "scenes": [3],
+      "start_s": 38,
+      "gain_db": -4,
+      "title": "Light Rain (tapering offset)",
+      "license": "cc0",
+      "source": "freesound/openverse"
+    },
+    {
+      "id": "bed_sea_surf",
+      "local_path": "outputs/anime_pilot/sfx/proc_surf.wav",
+      "scenes": [4, 5],
+      "gain_db": 0,
+      "title": "Procedural Sea Surf",
+      "license": "procedural",
+      "source": "ffmpeg"
+    },
+    {
+      "id": "bed_morning_breeze",
+      "local_path": "outputs/anime_pilot/sfx/proc_breeze.wav",
+      "scenes": [6],
+      "gain_db": -4,
+      "title": "Procedural Morning Breeze",
+      "license": "procedural",
+      "source": "ffmpeg"
+    }
+  ],
+  "spots": [
+    {
+      "id": "spot_tram_bell",
+      "local_path": "outputs/anime_pilot/sfx/proc_tram_bell.wav",
+      "shot": "s01_003",
+      "offset_s": 0.8,
+      "max_s": 2.5,
+      "gain_db": -4,
+      "title": "Procedural Tram Bell",
+      "license": "procedural",
+      "source": "ffmpeg"
+    },
+    {
+      "id": "spot_step_splash",
+      "local_path": "outputs/anime_pilot/sfx/pd_splash.ogg",
+      "shot": "s02_04",
+      "offset_s": 0.15,
+      "max_s": 1.2,
+      "gain_db": 0,
+      "title": "Bathtub water splashes (PD)",
+      "license": "public-domain",
+      "source": "wikimedia-commons",
+      "foreign_landing_url": "https://commons.wikimedia.org/wiki/File:Bathtub_water_splashes.ogg"
+    },
+    {
+      "id": "spot_run_splash",
+      "local_path": "outputs/anime_pilot/sfx/pd_splash.ogg",
+      "shot": "s04_03",
+      "offset_s": 1.0,
+      "max_s": 1.5,
+      "gain_db": -3,
+      "title": "Bathtub water splashes (PD, running)",
+      "license": "public-domain",
+      "source": "wikimedia-commons",
+      "foreign_landing_url": "https://commons.wikimedia.org/wiki/File:Bathtub_water_splashes.ogg"
+    },
+    {
+      "id": "spot_shutter",
+      "local_path": "outputs/anime_pilot/sfx/proc_shutter.wav",
+      "shot": "s05_05",
+      "offset_s": 1.3,
+      "max_s": 0.35,
+      "gain_db": 0,
+      "title": "Procedural Camera Shutter",
+      "license": "procedural",
+      "source": "ffmpeg"
+    }
+  ]
+}

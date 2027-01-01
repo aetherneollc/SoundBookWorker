@@ -17,6 +17,7 @@ on:
         type: boolean
 permissions:
   contents: read
+  actions: write
 concurrency:
   group: render-${{ inputs.job_id }}
   cancel-in-progress: false
@@ -215,7 +216,7 @@ jobs:
           raw = str(doc.get('renderer') or '')
           if raw == 'godot3d':
               mode = 'godot3d'
-          elif raw in ('godot2d', 'godot_pixel'):
+          elif raw in ('godot2d', 'godot_pixel', 'gflow_video', 'gflow_anime'):
               mode = raw
           else:
               mode = 'remotion'
@@ -230,9 +231,12 @@ jobs:
           import json
           from pathlib import Path
           doc = json.loads(Path('manifest.json').read_text(encoding='utf-8'))
-          engine = str(doc.get('tts_engine') or '').strip().lower()
-          if engine not in ('edge', 'moss'):
+          if str(doc.get('renderer') or '') == 'gflow_anime':
               engine = 'none'
+          else:
+              engine = str(doc.get('tts_engine') or '').strip().lower()
+              if engine not in ('edge', 'moss'):
+                  engine = 'none'
           Path('speech-engine').write_text(engine + '\n', encoding='utf-8')
           print('speech engine=%s' % engine)
           PY
@@ -269,6 +273,7 @@ jobs:
             sleep $((attempt * 15))
           done
       - name: Cache RTMPose wholebody models
+        if: ${{ steps.renderer.outputs.mode == 'remotion' }}
         uses: actions/cache@v4
         with:
           path: ~/.cache/rtmlib
@@ -334,6 +339,7 @@ jobs:
           U2NET_HOME: character-model
         run: python renderer/layer_shots.py manifest.json || echo 'Character masking unavailable; using original shots'
       - name: Install phonetic lip sync when character mouth assets are present
+        if: ${{ steps.renderer.outputs.mode != 'gflow_anime' && steps.renderer.outputs.mode != 'gflow_video' }}
         run: |
           if python - <<'PY'
           import json
@@ -551,6 +557,65 @@ jobs:
           if not report.get("ok"):
               raise SystemExit("strict offline QC failed: " + "; ".join(report.get("issues") or []))
           PY
+      - name: Render MP4 with GFlow Veo Lite
+        if: ${{ steps.renderer.outputs.mode == 'gflow_video' }}
+        env:
+          GFLOW_MCP_URL: ${{ secrets.GFLOW_MCP_URL }}
+          GFLOW_MCP_TOKEN: ${{ secrets.GFLOW_MCP_TOKEN }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: python renderer/render_gflow.py manifest.json output.mp4
+      - name: Cache Anime Studio TTS models
+        if: ${{ steps.renderer.outputs.mode == 'gflow_anime' }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/huggingface
+            ~/.cache/torch
+          key: anime-tts-models-v1-${{ runner.os }}
+      - name: Render MP4 with Anime Studio (GFlow)
+        id: anime
+        if: ${{ steps.renderer.outputs.mode == 'gflow_anime' }}
+        env:
+          GFLOW_MCP_URL: ${{ secrets.GFLOW_MCP_URL }}
+          GFLOW_MCP_TOKEN: ${{ secrets.GFLOW_MCP_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          FAL_KEY: ${{ secrets.FAL_KEY }}
+          MODELHUB_BASE_URL: ${{ secrets.MODELHUB_BASE_URL }}
+          MODELHUB_API_KEY: ${{ secrets.MODELHUB_API_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          python -m pip install -r anime_studio/requirements.txt uv soundfile numpy fal-client
+          python -m pip install demucs sherpa-onnx || echo 'Optional audio tools unavailable; continuing with graceful fallback'
+          set +e
+          python -m anime_studio render-job \
+            --job-id "${{ inputs.job_id }}" \
+            --manifest manifest.json \
+            --out output.mp4 \
+            --state-r2 "anime_jobs/${{ inputs.job_id }}" \
+            --time-budget-min 270
+          rc=$?
+          set -e
+          if [ "$rc" -eq 75 ]; then
+            echo "continue=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "continue=false" >> "$GITHUB_OUTPUT"
+          exit "$rc"
+      - name: Continue Anime Studio job
+        if: ${{ steps.anime.outputs.continue == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run render.yml \
+            -f job_id="${{ inputs.job_id }}" \
+            -f manifest_key="${{ inputs.manifest_key }}" \
+            -f qa_mode="${{ inputs.qa_mode }}"
       - name: Install Remotion
         if: ${{ steps.renderer.outputs.mode == 'remotion' }}
         run: npm ci
@@ -564,7 +629,7 @@ jobs:
         if: ${{ steps.renderer.outputs.mode == 'remotion' }}
         run: python tools/qc_fromart_portrait.py manifest.json output.mp4
       - name: Upload result
-        if: ${{ !inputs.qa_mode }}
+        if: ${{ !inputs.qa_mode && steps.anime.outputs.continue != 'true' }}
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -577,8 +642,8 @@ jobs:
           import os,boto3
           from pathlib import Path
           s3=boto3.client('s3',endpoint_url=os.environ['R2_ENDPOINT'],aws_access_key_id=os.environ['AWS_ACCESS_KEY_ID'],aws_secret_access_key=os.environ['AWS_SECRET_ACCESS_KEY'],region_name='auto')
+          prefix = os.environ['OUTPUT_KEY'].rsplit('/', 1)[0]
           if os.environ['RENDER_MODE'] == 'godot_pixel':
-              prefix = os.environ['OUTPUT_KEY'].rsplit('/', 1)[0]
               for local, name, content_type in [
                   ('output.zh.srt','episode.zh.srt','application/x-subrip'),
                   ('qc.json','qc.json','application/json'),
@@ -595,10 +660,18 @@ jobs:
                   for file in files:
                       content_type = 'application/json' if file.suffix == '.json' else 'image/jpeg'
                       s3.upload_file(str(file), os.environ['R2_BUCKET'], f'{prefix}/shots/{file.name}', ExtraArgs={'ContentType': content_type})
+          elif os.environ['RENDER_MODE'] == 'gflow_anime':
+              for local, name, content_type in [
+                  ('output.srt','output.srt','application/x-subrip'),
+                  ('report.json','report.json','application/json'),
+                  ('contact_sheet.jpg','contact_sheet.jpg','image/jpeg'),
+              ]:
+                  if Path(local).is_file():
+                      s3.upload_file(local,os.environ['R2_BUCKET'],f'{prefix}/{name}',ExtraArgs={'ContentType':content_type})
           s3.upload_file('output.mp4',os.environ['R2_BUCKET'],os.environ['OUTPUT_KEY'],ExtraArgs={'ContentType':'video/mp4'})
           PY
       - name: Mark succeeded
-        if: ${{ success() && !inputs.qa_mode }}
+        if: ${{ success() && !inputs.qa_mode && steps.anime.outputs.continue != 'true' }}
         env:
           CALLBACK_URL: ${{ secrets.CALLBACK_URL }}
           CALLBACK_TOKEN: ${{ secrets.CALLBACK_TOKEN }}
@@ -624,6 +697,9 @@ jobs:
           path: |
             output.mp4
             output.zh.srt
+            output.srt
             output.keyframes.jpg
+            contact_sheet.jpg
             qc.json
+            report.json
           retention-days: 7
