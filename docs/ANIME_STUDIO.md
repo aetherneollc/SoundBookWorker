@@ -58,6 +58,32 @@ flowchart LR
 - 入口：`colab/anime_studio.ipynb`
 - 在 Colab Secrets 中配置 `GFLOW_MCP_TOKEN`、`GEMINI_API_KEY`、`R2_*`、`AWS_*`、`CALLBACK_*`，填入 `JOB_ID` 与 `MANIFEST_KEY` 后依次运行即可。
 
+## Colab API 自动化与账号无缝迁移（`hero141to@gmail.com` → `hero@aetherneo.com`）
+
+为便于在 2027-12-21 会员到期后无缝切回 `hero@aetherneo.com`，所有持久资产（`bible.json`、`bible/*.png`、`voice_refs/*.wav`、断点 `state.json` 和成片）**全部存放在 Cloudflare R2 `ssw-assets`**，不依赖 Google Drive 或单账号 Colab Secrets（保持 `CACHE_WEIGHTS_TO_DRIVE = False`、`INPUT_MODE != "drive"`）。
+
+本机已接入官方 `google-colab-cli`（token 存储在 Windows 凭据管理器 `google-colab-cli / oauth_token`）：
+
+```powershell
+# 1. 查看 CLI 安装状态、本地环境键是否存在（不打印密钥值）与迁移清单
+python -m anime_studio colab-status --json
+
+# 2. 一次性 OAuth 登录当前 Ultra 账号（hero141to@gmail.com）
+& "$env:USERPROFILE\.local\bin\colab.exe" --auth=oauth2 sessions
+& "$env:USERPROFILE\.local\bin\colab.exe" whoami
+
+# 3. 通过 API 拉起远端 Colab GPU 批量跑 IndexTTS-2.5 并自动回收 VM（默认零 Drive / 零 Secrets）
+python -m anime_studio colab-tts --out outputs/anime_pilot --gpu T4 --dry-run
+python -m anime_studio colab-tts --out outputs/anime_pilot --gpu T4
+
+# 4. 到期切换账号（如 2027-12-21 切回 hero@aetherneo.com，全程 ~2 分钟，零数据搬迁）
+python -m anime_studio colab-switch --to hero@aetherneo.com
+& "$env:USERPROFILE\.local\bin\colab.exe" --auth=oauth2 sessions
+& "$env:USERPROFILE\.local\bin\colab.exe" whoami
+```
+
+> 若 Google Flow Ultra 会员也同步换号，在新账号上重新执行 `gflow auth login --browser chrome` 即可；旧项目 `media_id` 失效会自动触发 `ReferenceInvalid` 三级刷新机制，从 R2 同步回来的 PNG 无缝重传。
+
 ## 已知限制
 
 - Veo 对白镜头为配音后制（ADR 风格），不保证逐音节精准口型同步。

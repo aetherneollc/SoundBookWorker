@@ -152,3 +152,128 @@ def test_colab_notebook_valid_json_and_python_syntax() -> None:
                 ):
                     code_str = ast.literal_eval(node.value)
                     ast.parse(code_str, filename="batch_infer.py")
+
+
+def test_colab_env_audit_reports_booleans_without_leaking_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    from anime_studio.colab_api import colab_env_audit
+
+    secret_val = "TOP_SECRET_TOKEN_XYZ_987654"
+    monkeypatch.setenv("GFLOW_MCP_TOKEN", secret_val)
+    monkeypatch.setenv("GEMINI_API_KEY", "AQ.fake_gemini_secret_12345")
+    monkeypatch.setattr("anime_studio.colab_api.find_colab_cli", lambda: "C:/fake/colab.exe")
+    monkeypatch.setattr(
+        "anime_studio.colab_api._probe_colab_identity",
+        lambda exe: {"version": "Version: 0.8.1"},
+    )
+    audit = colab_env_audit()
+    raw = json.dumps(audit)
+    assert secret_val not in raw
+    assert "AQ.fake_gemini_secret_12345" not in raw
+    assert audit["colab_cli_installed"] is True
+    assert audit["local_env_present"]["GFLOW_MCP_TOKEN"] is True
+    assert audit["local_env_present"]["GEMINI_API_KEY"] is True
+    assert audit["missing_required_local_env"] == []
+    assert audit["google_drive_required"] is False
+    assert audit["colab_secrets_required"] is False
+
+
+def test_build_colab_run_command_and_remote_script_syntax() -> None:
+    from anime_studio.colab_api import build_colab_run_command, build_remote_indextts_script
+
+    cmd = build_colab_run_command(
+        Path("job.py"),
+        gpu="l4",
+        cli_path="colab",
+        session="s1",
+        high_mem=True,
+        keep=False,
+        timeout_s=0,
+        env_vars={"FOO": "BAR"},
+    )
+    assert cmd == [
+        "colab", "run", "--gpu", "L4", "--timeout", "0.0",
+        "-s", "s1", "--high-mem", "--env", "FOO=BAR", "job.py",
+    ]
+    with pytest.raises(ValueError, match="Unsupported Colab GPU"):
+        build_colab_run_command(Path("job.py"), gpu="RTX9999", cli_path="colab")
+
+    src = build_remote_indextts_script()
+    assert "google.colab" not in src
+    assert "drive.mount" not in src
+    assert "userdata" not in src
+    tree = ast.parse(src, filename="remote_indextts.py")
+    # Also validate inner batch_infer.py string written by batch_py.write_text(...).
+    found_inner = False
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "write_text"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "batch_py"
+        ):
+            inner_src = ast.literal_eval(node.args[0])
+            ast.parse(inner_src, filename="batch_infer.py")
+            found_inner = True
+    assert found_inner is True
+
+
+def test_run_colab_tts_via_api_dry_run_exports_without_subprocess(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from anime_studio.colab_api import run_colab_tts_via_api
+
+    out_dir = tmp_path / "pilot"
+    (out_dir / "voice_refs").mkdir(parents=True)
+    _make_wav(out_dir / "voice_refs" / "lin_xia.wav")
+    plan = {
+        "title": "dry",
+        "language": "zh",
+        "shots": [
+            {
+                "id": "s01_01",
+                "scene": 1,
+                "size": "WS",
+                "duration_s": 4.0,
+                "native_dialogue": False,
+                "dialogue": [{"speaker": "lin_xia", "text": "测试干跑。", "style": "calm"}],
+            }
+        ],
+    }
+    (out_dir / "plan.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
+
+    def boom(*args, **kwargs):
+        raise AssertionError("subprocess.run must not be called in dry_run")
+
+    monkeypatch.setattr("anime_studio.colab_api.subprocess.run", boom)
+    res = run_colab_tts_via_api(out_dir=out_dir, gpu="T4", dry_run=True, cli_path="colab")
+    assert res["ok"] is True
+    assert res["dry_run"] is True
+    assert res["bundle"]["job_count"] == 1
+    assert Path(res["script_path"]).is_file()
+    assert Path(res["bundle"]["zip_path"]).is_file()
+    assert [c[1] for c in res["commands"]] == ["new", "upload", "exec", "download", "stop"]
+
+
+def test_switch_colab_account_dry_run_and_logout(monkeypatch: pytest.MonkeyPatch) -> None:
+    from anime_studio.colab_api import switch_colab_account
+
+    dry = switch_colab_account(target_email="hero@aetherneo.com", dry_run=True, cli_path="colab")
+    assert dry["ok"] is True
+    assert dry["would_run"] == ["colab", "logout"]
+
+    calls = []
+
+    class FakeProc:
+        returncode = 0
+        stdout = "Signed out."
+        stderr = ""
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return FakeProc()
+
+    monkeypatch.setattr("anime_studio.colab_api.subprocess.run", fake_run)
+    live = switch_colab_account(target_email="hero@aetherneo.com", dry_run=False, cli_path="colab")
+    assert live["ok"] is True
+    assert calls == [["colab", "logout"]]
+    with pytest.raises(ValueError, match="Invalid target_email"):
+        switch_colab_account(target_email="not-an-email", dry_run=True, cli_path="colab")

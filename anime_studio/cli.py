@@ -458,6 +458,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_imp = sub.add_parser("import-tts-bundle", help="Import Colab IndexTTS-2.5 output ZIP into out/voice/ cache")
     p_imp.add_argument("--out", required=True, help="Output directory containing voice/")
     p_imp.add_argument("--zip", required=True, help="Colab tts_outputs.zip path")
+
+    p_cs = sub.add_parser("colab-status", help="Audit local google-colab-cli, env presence, and R2 migration readiness")
+    p_cs.add_argument("--json", action="store_true", help="Output JSON (default pretty JSON)")
+
+    p_ct = sub.add_parser("colab-tts", help="Run IndexTTS-2.5 batch synthesis on a remote Colab GPU via API")
+    p_ct.add_argument("--out", required=True, help="Output directory containing plan.json and voice_report.json")
+    p_ct.add_argument("--gpu", default="T4", choices=("T4", "L4", "G4", "A100", "H100"))
+    p_ct.add_argument("--model", default="IndexTeam/IndexTTS-2.5")
+    p_ct.add_argument("--include-all-native", action="store_true")
+    p_ct.add_argument("--dry-run", action="store_true")
+
+    p_sw = sub.add_parser("colab-switch", help="Clear cached local Colab OAuth2 token to migrate accounts")
+    p_sw.add_argument("--to", required=True, help="Target Google account email (e.g. hero@aetherneo.com)")
+    p_sw.add_argument("--dry-run", action="store_true")
     return parser
 
 
@@ -482,6 +496,29 @@ def main(argv: list[str] | None = None) -> int:
         res = import_tts_bundle(Path(args.zip), Path(args.out))
         print(json.dumps(res, ensure_ascii=False, indent=2), flush=True)
         return 0
+    if args.command == "colab-status":
+        from .colab_api import colab_env_audit
+
+        print(json.dumps(colab_env_audit(), ensure_ascii=False, indent=2), flush=True)
+        return 0
+    if args.command == "colab-tts":
+        from .colab_api import run_colab_tts_via_api
+
+        res = run_colab_tts_via_api(
+            out_dir=Path(args.out),
+            gpu=args.gpu,
+            model_repo=args.model,
+            dry_run=bool(args.dry_run),
+            include_all_native=bool(args.include_all_native),
+        )
+        print(json.dumps(res, ensure_ascii=False, indent=2), flush=True)
+        return 0
+    if args.command == "colab-switch":
+        from .colab_api import switch_colab_account
+
+        res = switch_colab_account(target_email=args.to, dry_run=bool(args.dry_run))
+        print(json.dumps(res, ensure_ascii=False, indent=2), flush=True)
+        return 0 if res.get("ok") else 1
     if args.command in ("plan", "make", "render-job", "pilot"):
         from .pipeline import cmd_make, cmd_pilot, cmd_plan, cmd_render_job
 
