@@ -125,6 +125,7 @@ def compose_motion_prompt(
     language: str = "zh",
     bible: Bible | None = None,
     scrub_names: bool = False,
+    props: list[str] | None = None,
 ) -> str:
     from .voice import display_text
 
@@ -132,6 +133,8 @@ def compose_motion_prompt(
     if bible is not None:
         body = _scrub_character_names(body, bible)
     suffix = load_motion_suffix()
+    has_props = any(str(p).strip() for p in (props or []))
+    prop_guard = "Keep foreground set props solid and unchanged throughout the shot. " if has_props else ""
     move = f"Camera: {shot.camera_move}. " if shot.camera_move else ""
     lang_code = _norm_prompt_lang(language)
     spoken_phrase, short_label = SPOKEN_LANGUAGE_LABELS.get(lang_code, SPOKEN_LANGUAGE_LABELS["en"])
@@ -157,10 +160,47 @@ def compose_motion_prompt(
             )
         if len(shot.characters) >= 2:
             dlg_parts.append("The other person stays silent with mouth closed.")
-        return f"{move}{body} {' '.join(dlg_parts)} {suffix}".strip()
+        return f"{move}{body} {' '.join(dlg_parts)} {prop_guard}{suffix}".strip()
     if shot.characters:
-        return f"{move}{body} All characters keep their mouths closed and do not speak. {suffix}".strip()
-    return f"{move}{body} {suffix}".strip()
+        return f"{move}{body} All characters keep their mouths closed and do not speak. {prop_guard}{suffix}".strip()
+    return f"{move}{body} {prop_guard}{suffix}".strip()
+
+
+def _extract_last_frame(clip_path: Path, dst_png: Path, ffmpeg: str) -> Path | None:
+    dst_png.parent.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.run(
+        [
+            ffmpeg,
+            "-y",
+            "-nostdin",
+            "-sseof",
+            "-0.15",
+            "-i",
+            str(clip_path),
+            "-update",
+            "1",
+            "-frames:v",
+            "1",
+            str(dst_png),
+        ],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    if proc.returncode == 0 and dst_png.is_file() and dst_png.stat().st_size > 0:
+        return dst_png
+    return None
+
+
+def _should_chain_last_frame(prev_shot: Shot, shot: Shot) -> bool:
+    if not shot.setup_group or prev_shot.setup_group != shot.setup_group:
+        return False
+    if shot.transition_in == "match":
+        return True
+    return prev_shot.size == shot.size and prev_shot.characters == shot.characters
 
 
 def _format_gflow_err(exc: AnimeGFlowError) -> str:
@@ -197,11 +237,14 @@ def animate_shots(
     input_kind = recs.get("i2v_input_kind") or "server_path"
     can_upscale = bool(recs.get("upscale_1080p", True))
     project_id = state.meta.get("flow_project_id")
+    prev_shot_done: tuple[Shot, Path] | None = None
 
     for shot in plan.shots:
         asset_id = f"clip:{shot.id}"
         final_path = clips_dir / f"{shot.id}.mp4"
         if state.is_done(asset_id, require_local=True):
+            if final_path.is_file():
+                prev_shot_done = (shot, final_path)
             continue
         if state.is_needs_reconcile(asset_id):
             raise NeedsReconcile(f"Clip {asset_id} needs manual reconciliation; aborting retry")
@@ -217,6 +260,8 @@ def animate_shots(
                 dl_res = gf.client.download_media(pending_rec.media_id)
                 dl_fn(dl_res, final_path)
             state.update(asset_id, status="done", local_path=str(final_path), error=None)
+            if final_path.is_file():
+                prev_shot_done = (shot, final_path)
             continue
 
         kf_rec = state.get(f"kf:{shot.id}")
@@ -232,6 +277,22 @@ def animate_shots(
             print(f"[anim] skipping {shot.id}: no remote keyframe ref", flush=True)
             continue
         kf_local = Path(kf_rec.local_path) if kf_rec.local_path else None
+        if prev_shot_done is not None and ffmpeg and hasattr(gf, "upload_image"):
+            prev_shot, prev_clip = prev_shot_done
+            if _should_chain_last_frame(prev_shot, shot) and prev_clip.is_file():
+                chain_png = clips_dir / f"{shot.id}_chain_start.png"
+                extracted = _extract_last_frame(prev_clip, chain_png, ffmpeg)
+                if extracted is not None:
+                    chain_mid, new_pid = _try_upload_candidates(
+                        gf, [str(extracted)], project_id=project_id
+                    )
+                    if chain_mid:
+                        if new_pid:
+                            project_id = new_pid
+                            state.meta["flow_project_id"] = new_pid
+                        start_ref = chain_mid
+                        kf_local = extracted
+                        print(f"[anim] {shot.id}: chained last frame from {prev_shot.id}", flush=True)
 
         end_rec = state.get(f"kf_end:{shot.id}")
         end_ref = (
@@ -276,6 +337,7 @@ def animate_shots(
                 language=plan.language,
                 bible=bible,
                 scrub_names=scrub_names,
+                props=plan.props_for_shot(shot),
             )
             dur = (
                 max(3, min(10 if end_ref else 15, int(math.ceil(shot.duration_s))))
@@ -684,6 +746,8 @@ def animate_shots(
                 flag_reason=";".join(flags) if flags else None,
             ),
         )
+        if final_path.is_file():
+            prev_shot_done = (shot, final_path)
 
 
 def _probe_video_resolution(video_path: Path, ffmpeg: str) -> tuple[int, int] | None:

@@ -1627,5 +1627,245 @@ def test_merge_manifest_into_bible_distinct_non_ascii_slugs():
     assert len(bible.locations) == 2
 
 
+def test_setup_props_propagation_and_keyframe_continuity_guards(tmp_path: Path):
+    from anime_studio.director import break_down
+    from anime_studio.keyframes import _select_ref_spec, _shot_location_setting_mismatch, compose_keyframe_prompt
+    from anime_studio.schema import Bible, CharacterSpec, LocationSpec
+
+    class FakeGemini:
+        last_backend = "fake"
+
+        def generate_json(self, **kwargs):
+            return {
+                "scene_music_cues": [{"scene": 1, "cue": "tense strings"}],
+                "setup_props": [
+                    {"setup_group": "s01_desk_int", "props": ["stack of worn books", "rolled paper map"]},
+                ],
+                "shots": [
+                    {
+                        "id": "s01_01", "scene": 1, "order": 1, "duration_s": 4.0, "size": "EWS",
+                        "angle": "high", "lens_mm": 24, "camera_move": "slow push",
+                        "characters": [], "location": "fortress_radio_tower", "time_of_day": "dusk",
+                        "lighting": "slate overcast", "emotion": "ominous", "dialogue": [],
+                        "keep_native_audio": True, "hero": False, "cadence": "ones",
+                        "transition_in": "cut", "setup_group": "s01_tower_ext",
+                        "keyframe_prompt": "exterior city wall under overcast sky",
+                        "motion_prompt": "clouds drift", "music_cue": "low drone",
+                    },
+                    {
+                        "id": "s01_02", "scene": 1, "order": 2, "duration_s": 4.0, "size": "INSERT",
+                        "angle": "high", "lens_mm": 50, "camera_move": "static",
+                        "characters": [], "location": "fortress_radio_tower", "time_of_day": "dusk",
+                        "lighting": "warm lamp", "emotion": "focused", "dialogue": [],
+                        "keep_native_audio": True, "hero": False, "cadence": "twos",
+                        "transition_in": "cut", "setup_group": "s01_desk_int",
+                        "props": ["brass telegraph"],
+                        "keyframe_prompt": "hands over telegraph desk",
+                        "motion_prompt": "key taps", "music_cue": "tick",
+                    },
+                    {
+                        "id": "s01_03", "scene": 1, "order": 3, "duration_s": 4.0, "size": "MCU",
+                        "angle": "eye_level", "lens_mm": 50, "camera_move": "static",
+                        "characters": ["c1", "c2"], "location": "fortress_radio_tower", "time_of_day": "dusk",
+                        "lighting": "warm lamp", "emotion": "urgent", "dialogue": [],
+                        "keep_native_audio": True, "hero": False, "cadence": "twos",
+                        "transition_in": "cut", "setup_group": "s01_desk_int",
+                        "keyframe_prompt": "two officers beside desk",
+                        "motion_prompt": "they look down", "music_cue": "pulse",
+                    },
+                ],
+            }
+
+    loc_png = tmp_path / "loc.png"
+    prev_png = tmp_path / "s01_02.png"
+    c1_png = tmp_path / "c1.png"
+    c2_png = tmp_path / "c2.png"
+    look_png = tmp_path / "look.png"
+    for p in (loc_png, prev_png, c1_png, c2_png, look_png):
+        p.write_bytes(b"png")
+
+    bible = Bible(
+        story_id="s-cont",
+        look="fortress",
+        palette="amber",
+        look_master_media_id="look-uuid",
+        look_master_local_path=str(look_png),
+        characters=[
+            CharacterSpec(id="c1", name="A", appearance="a", canonical_prompt="A coat", sheet_media_id="c1-uuid", sheet_local_path=str(c1_png)),
+            CharacterSpec(id="c2", name="B", appearance="b", canonical_prompt="B coat", sheet_media_id="c2-uuid", sheet_local_path=str(c2_png)),
+        ],
+        locations=[
+            LocationSpec(
+                id="fortress_radio_tower",
+                name="Radio Tower Room",
+                description="Interior wooden radio room with desk and bookshelf",
+                key_art_prompt="Interior of a radio room, desk, telegraph, warm lamp",
+                media_id="loc-int-uuid",
+                local_path=str(loc_png),
+            )
+        ],
+    )
+    manifest = {
+        "title": "Test",
+        "language": "zh",
+        "anime": {"format": "episode", "orientation": "landscape", "budget": {"hero_ratio": 0.2}},
+        "scenes": [{"scene_number": 1, "title": "Opening", "location": "fortress_radio_tower", "time_of_day": "dusk", "beat": "alert"}],
+    }
+    plan = break_down(FakeGemini(), manifest, bible)
+    s1, s2, s3 = plan.shots
+    assert "stack of worn books" in plan.setup_props["s01_desk_int"]
+    assert "rolled paper map" in plan.setup_props["s01_desk_int"]
+    assert "brass telegraph" in plan.setup_props["s01_desk_int"]
+    assert set(plan.props_for_shot(s3)) == {"stack of worn books", "rolled paper map", "brass telegraph"}
+    assert set(plan.props_for_shot(s2)) == set(plan.props_for_shot(s3))
+
+    # Round-trip preserves setup_props and shot.props.
+    restored = ShotPlan.from_dict(plan.to_dict())
+    assert restored.setup_props == plan.setup_props
+    assert restored.props_for_shot(restored.shots[2]) == plan.props_for_shot(s3)
+
+    # Exterior shot must not inherit interior location room art; falls back to look master.
+    assert _shot_location_setting_mismatch(s1, bible.locations[0]) is True
+    assert _shot_location_setting_mismatch(s2, bible.locations[0]) is False
+    ladder = ["nano3_i2i_2ref_uuid", "nano3_i2i_1ref_uuid", "nano2_i2i_1ref_uuid"]
+    _, ref_uuids_s1, local_refs_s1, _, _, _ = _select_ref_spec(s1, bible, ladder, {})
+    assert "loc-int-uuid" not in ref_uuids_s1
+    assert ref_uuids_s1 == ["look-uuid"]
+    assert all("Location" not in label for label, _ in local_refs_s1)
+
+    # 2-character shot still passes Previous Setup Keyframe into local QC refs.
+    _, ref_uuids_s3, local_refs_s3, _, _, _ = _select_ref_spec(
+        s3, bible, ladder, {"s01_desk_int": ("prev-uuid", prev_png)}
+    )
+    assert ref_uuids_s3 == ["c1-uuid", "c2-uuid"]
+    assert ("Previous Setup Keyframe", prev_png) in local_refs_s3
+
+    prompt_txt = compose_keyframe_prompt(
+        s3,
+        bible,
+        setup_props=plan.props_for_shot(s3),
+        has_prev_setup_ref=True,
+    )
+    assert "Fixed set props (must remain present and consistently placed): stack of worn books, rolled paper map, brass telegraph." in prompt_txt
+    assert "Previous Setup Keyframe reference" in prompt_txt
+
+
+def test_keyframe_qc_rejects_vanishing_props_and_stays_backward_compatible(tmp_path: Path):
+    from anime_studio.qc import compute_keyframe_overall, score_keyframe
+
+    legacy_scores = {"identity": 9, "outfit": 9, "anatomy": 9, "composition": 9, "style": 9, "cleanliness": 9}
+    assert compute_keyframe_overall(legacy_scores) == 9.0
+
+    missing_prop_scores = dict(legacy_scores, set_continuity=4.0)
+    assert compute_keyframe_overall(missing_prop_scores) == 5.8
+
+    img = tmp_path / "cand.png"
+    img.write_bytes(b"png")
+
+    class FakeGemini:
+        def __init__(self, scores):
+            self._scores = scores
+
+        def score_images(self, **kwargs):
+            return {"scores": dict(self._scores), "overall": 9.0, "accept": True, "issues": [], "fix_hint": ""}
+
+    res_legacy = score_keyframe(FakeGemini(legacy_scores), candidate_path=img, ref_images=[], shot_description="s01_01")
+    assert res_legacy["overall"] == 9.0
+    assert res_legacy["accept"] is True
+
+    res_bad = score_keyframe(FakeGemini(missing_prop_scores), candidate_path=img, ref_images=[], shot_description="s01_03")
+    assert res_bad["overall"] == 5.8
+    assert res_bad["accept"] is False
+
+
+def test_animate_chains_last_frame_only_on_same_setup_match_not_size_cut(tmp_path: Path):
+    from anime_studio.animate import _should_chain_last_frame, compose_motion_prompt
+
+    s_insert = Shot(id="s01_02", scene=1, order=2, size="INSERT", characters=[], setup_group="s01_desk", transition_in="cut")
+    s_mcu_cut = Shot(id="s01_03", scene=1, order=3, size="MCU", characters=["c1"], setup_group="s01_desk", transition_in="cut")
+    s_mcu_same = Shot(id="s01_04", scene=1, order=4, size="MCU", characters=["c1"], setup_group="s01_desk", transition_in="cut")
+    s_match_diff_size = Shot(id="s01_05", scene=1, order=5, size="CU", characters=["c1"], setup_group="s01_desk", transition_in="match")
+    s_other_group = Shot(id="s01_06", scene=1, order=6, size="CU", characters=["c1"], setup_group="s01_hall", transition_in="match")
+
+    assert _should_chain_last_frame(s_insert, s_mcu_cut) is False
+    assert _should_chain_last_frame(s_mcu_cut, s_mcu_same) is True
+    assert _should_chain_last_frame(s_mcu_same, s_match_diff_size) is True
+    assert _should_chain_last_frame(s_match_diff_size, s_other_group) is False
+
+    mp_with_props = compose_motion_prompt(s_mcu_cut, props=["rolled paper map"])
+    assert "Keep foreground set props solid and unchanged throughout the shot." in mp_with_props
+    mp_no_props = compose_motion_prompt(s_mcu_cut, props=[])
+    assert "Keep foreground set props solid and unchanged throughout the shot." not in mp_no_props
+
+    # Integration check inside animate_shots: s01_03 (INSERT->MCU cut) keeps its keyframe;
+    # s01_04 (same setup/size/chars) chains s01_03's last frame.
+    state = StateStore(tmp_path / "state.json")
+    state.meta["flow_project_id"] = "proj-1"
+    for sid in ("s01_02", "s01_03", "s01_04"):
+        kf = tmp_path / f"{sid}.png"
+        kf.write_bytes(b"kf")
+        state.put(f"kf:{sid}", AssetRecord(status="done", media_id=f"kf-uuid-{sid}", local_path=str(kf)))
+
+    cfg = BudgetConfig(base_model="veo-lite-lp", fallback_model="veo-lite", max_credits=0, takes=1)
+    ledger = BudgetLedger(cfg, state)
+    initial_frames: list[tuple[str, str]] = []
+    uploads: list[str] = []
+
+    class FakeGF:
+        def upload_image(self, path: str, *, project=None, collection=None):
+            uploads.append(path)
+            return {"flow_media_id": "chained-last-frame-uuid"}
+
+        def generate_video(self, prompt, **kwargs):
+            initial_frames.append((kwargs.get("idempotency_key"), kwargs.get("initial_frame")))
+            return {"flow_media_id": f"vid-{len(initial_frames)}", "files": ["/data/outputs/v.mp4"]}
+
+        def upscale_video(self, media_id, **kwargs):
+            raise RuntimeError("skip")
+
+        def download(self, result, dest, index=0):
+            Path(dest).write_bytes(b"mp4")
+            return Path(dest)
+
+    class FakeGemini:
+        def score_video(self, **kwargs):
+            return {
+                "scores": {
+                    "identity_stability": 8, "no_morphing": 8, "anatomy": 8,
+                    "temporal_stability": 8, "style_match": 8, "intent_match": 8, "cleanliness": 9,
+                },
+                "overall": 8.2, "accept": True, "issues": [], "fix_hint": "",
+            }
+
+    def fake_extract(clip_path: Path, dst_png: Path, ffmpeg: str) -> Path | None:
+        dst_png.write_bytes(f"last-of-{clip_path.stem}".encode("utf-8"))
+        return dst_png
+
+    plan = ShotPlan(
+        title="Chain Test",
+        language="zh",
+        setup_props={"s01_desk": ["rolled paper map"]},
+        shots=[s_insert, s_mcu_cut, s_mcu_same],
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("anime_studio.animate._extract_last_frame", fake_extract)
+        animate_shots(
+            plan=plan,
+            clips_dir=tmp_path / "clips",
+            gf=FakeGF(),
+            gemini=FakeGemini(),
+            state=state,
+            budget=ledger,
+            job_id="j-chain",
+            ffmpeg="ffmpeg",
+            capabilities={"recommendations": {"base_video_model": "veo-lite-lp", "i2v_input_kind": "uuid", "upscale_1080p": False}},
+        )
+
+    assert [f for _, f in initial_frames] == ["kf-uuid-s01_02", "kf-uuid-s01_03", "chained-last-frame-uuid"]
+    assert len(uploads) == 1
+    assert uploads[0].endswith("s01_04_chain_start.png")
+
+
+
 
 

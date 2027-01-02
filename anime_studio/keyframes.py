@@ -1,6 +1,7 @@
 """Keyframe generation following the probed reference ladder with Gemini Vision QC."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -23,8 +24,132 @@ from .gflow import (
     make_idempotency_key,
 )
 from .qc import score_keyframe
-from .schema import Bible, Shot, ShotPlan
+from .schema import Bible, LocationSpec, Shot, ShotPlan
 from .state import AssetRecord, StateStore
+
+_EXT_GROUP_RE = re.compile(r"(?:^|[_-])(ext|exterior|outside|outdoor)(?:[_-]|$)", re.IGNORECASE)
+_INT_GROUP_RE = re.compile(r"(?:^|[_-])(int|interior|inside|indoor)(?:[_-]|$)", re.IGNORECASE)
+
+_LOC_INT_PATTERNS = (
+    r"\binterior\b",
+    r"\bindoors?\b",
+    r"\binside\b",
+    r"\bcommand\s+room\b",
+    r"\bradio\s+room\b",
+    r"\bcontrol\s+room\b",
+    r"\boffice\b",
+    r"\bstudy\b",
+    r"\bbedroom\b",
+    r"\bkitchen\b",
+    r"\bhallway\b",
+    r"\bcorridor\b",
+    r"\bbunker\b",
+    r"\bclassroom\b",
+    r"\broom\b",
+    r"\bdesk\b",
+    r"\btabletop\b",
+    r"\bceiling\b",
+    r"\bbookshelf\b",
+    r"\bcafe\b",
+)
+
+_LOC_EXT_PATTERNS = (
+    r"\bexterior\b",
+    r"\boutdoors?\b",
+    r"\boutside\b",
+    r"\bcity\s+wall[s]?\b",
+    r"\bbattlement[s]?\b",
+    r"\brooftop\b",
+    r"\bcourtyard\b",
+    r"\bstreet\b",
+    r"\balley\b",
+    r"\bplaza\b",
+    r"\bbridge\b",
+    r"\bharbor\b",
+    r"\bforest\b",
+    r"\bmountain[s]?\b",
+    r"\bparapet\b",
+    r"\bplatform\b",
+    r"\bfield\b",
+    r"\bskyline\b",
+)
+
+_SHOT_INT_PATTERNS = (
+    r"\binterior\b",
+    r"\bindoors?\b",
+    r"\binside\b",
+    r"\broom\b",
+    r"\boffice\b",
+    r"\bdesk\b",
+    r"\btabletop\b",
+    r"\btelegraph\b",
+    r"\bceiling\b",
+    r"\bhallway\b",
+    r"\bcorridor\b",
+    r"\bbunker\b",
+    r"\bclassroom\b",
+)
+
+_SHOT_EXT_PATTERNS = (
+    r"\bexterior\b",
+    r"\boutdoors?\b",
+    r"\boutside\b",
+    r"\bcity\s+wall[s]?\b",
+    r"\bbattlement[s]?\b",
+    r"\brooftop\b",
+    r"\bcourtyard\b",
+    r"\bstreet\b",
+    r"\bparapet\b",
+    r"\bwide\s+sky\b",
+    r"\bovercast\s+sky\b",
+    r"\bhorizon\b",
+    r"\bskyline\b",
+    r"\bmaintain\s+aerial\b",
+    r"\baerial\s+view\b",
+    r"\boutside\s+view\b",
+)
+
+
+def _has_cue(text: str, patterns: tuple[str, ...]) -> bool:
+    return any(re.search(p, text, re.IGNORECASE) for p in patterns)
+
+
+def _shot_location_setting_mismatch(shot: Shot, loc_obj: LocationSpec | None) -> bool:
+    if loc_obj is None:
+        return False
+    loc_id_name = f"{loc_obj.id} {loc_obj.name}"
+    loc_text = f"{loc_id_name} {loc_obj.description} {loc_obj.key_art_prompt}"
+    ext_in_loc_id = bool(_EXT_GROUP_RE.search(loc_obj.id)) or bool(re.search(r"\bexterior\b|\boutdoors?\b", loc_id_name, re.IGNORECASE))
+    int_in_loc_id = bool(_INT_GROUP_RE.search(loc_obj.id)) or bool(re.search(r"\binterior\b|\bindoors?\b", loc_id_name, re.IGNORECASE))
+    loc_has_int = _has_cue(loc_text, _LOC_INT_PATTERNS)
+    loc_has_ext = _has_cue(loc_text, _LOC_EXT_PATTERNS)
+    if ext_in_loc_id and not int_in_loc_id:
+        loc_setting = "ext"
+    elif int_in_loc_id and not ext_in_loc_id:
+        loc_setting = "int"
+    elif loc_has_ext and not loc_has_int:
+        loc_setting = "ext"
+    elif loc_has_int and not loc_has_ext:
+        loc_setting = "int"
+    elif loc_has_int:
+        loc_setting = "int"
+    else:
+        loc_setting = None
+
+    sg = shot.setup_group or ""
+    kp = shot.keyframe_prompt or ""
+    if _EXT_GROUP_RE.search(sg):
+        shot_setting = "ext"
+    elif _INT_GROUP_RE.search(sg):
+        shot_setting = "int"
+    elif shot.size in ("EWS", "WS") and _has_cue(kp, _SHOT_EXT_PATTERNS) and not _has_cue(kp, _SHOT_INT_PATTERNS):
+        shot_setting = "ext"
+    elif _has_cue(kp, _SHOT_INT_PATTERNS) and not _has_cue(kp, _SHOT_EXT_PATTERNS):
+        shot_setting = "int"
+    else:
+        shot_setting = None
+
+    return bool(loc_setting and shot_setting and loc_setting != shot_setting)
 
 
 def _select_ref_spec(
@@ -41,6 +166,7 @@ def _select_ref_spec(
 
     char_objs = [c for key in shot.characters if (c := bible.character_by_id_or_name(key)) is not None]
     loc_obj = bible.location_by_id_or_name(shot.location)
+    loc_mismatch = _shot_location_setting_mismatch(shot, loc_obj)
 
     # Collect up to 2 UUID refs (prefer character sheets; for single character pair with location or previous setup).
     for ch in char_objs[:2]:
@@ -52,17 +178,22 @@ def _select_ref_spec(
             entity_ids.append(ch.entity_id)
             entity_names.append(ch.entity_name)
 
-    if len(uuid_refs) < 2 and shot.setup_group and shot.setup_group in prev_setup_kf:
+    if shot.setup_group and shot.setup_group in prev_setup_kf:
         prev_id, prev_path = prev_setup_kf[shot.setup_group]
-        if prev_id and prev_id not in uuid_refs:
+        if len(uuid_refs) < 2 and prev_id and prev_id not in uuid_refs:
             uuid_refs.append(prev_id)
-            if prev_path and prev_path.is_file():
-                local_refs.append(("Previous Setup Keyframe", prev_path))
+        if prev_path and prev_path.is_file() and all(p != prev_path for _, p in local_refs):
+            local_refs.append(("Previous Setup Keyframe", prev_path))
 
-    if len(uuid_refs) < 2 and loc_obj and loc_obj.media_id and loc_obj.media_id not in uuid_refs:
+    if not loc_mismatch and len(uuid_refs) < 2 and loc_obj and loc_obj.media_id and loc_obj.media_id not in uuid_refs:
         uuid_refs.append(loc_obj.media_id)
         if loc_obj.local_path and Path(loc_obj.local_path).is_file():
             local_refs.append((f"Location {loc_obj.name}", Path(loc_obj.local_path)))
+
+    if loc_mismatch and len(uuid_refs) == 0 and bible.look_master_media_id:
+        uuid_refs.append(bible.look_master_media_id)
+        if bible.look_master_local_path and Path(bible.look_master_local_path).is_file():
+            local_refs.append(("Look Master", Path(bible.look_master_local_path)))
 
     # Follow probed capability ladder.
     if len(uuid_refs) >= 2 and "nano3_i2i_2ref_uuid" in ladder:
@@ -76,7 +207,15 @@ def _select_ref_spec(
     return "nano3", [], local_refs, None, None, True
 
 
-def compose_keyframe_prompt(shot: Shot, bible: Bible, *, look_prefix: str | None = None, override_body: str | None = None) -> str:
+def compose_keyframe_prompt(
+    shot: Shot,
+    bible: Bible,
+    *,
+    look_prefix: str | None = None,
+    override_body: str | None = None,
+    setup_props: list[str] | None = None,
+    has_prev_setup_ref: bool = False,
+) -> str:
     look = (look_prefix or load_look_prompt()).strip()
     char_descs = []
     for key in shot.characters:
@@ -84,11 +223,24 @@ def compose_keyframe_prompt(shot: Shot, bible: Bible, *, look_prefix: str | None
         if ch:
             char_descs.append(f"{ch.name}: {ch.canonical_prompt}")
     char_block = (" Characters (must match reference sheets exactly): " + "; ".join(char_descs) + ".") if char_descs else ""
+    clean_props = [str(p).strip() for p in (setup_props or []) if str(p).strip()]
+    props_block = (
+        " Fixed set props (must remain present and consistently placed): " + ", ".join(clean_props) + "."
+        if clean_props
+        else ""
+    )
+    cont_block = (
+        " Strictly maintain set and prop continuity with the Previous Setup Keyframe reference: "
+        "keep every visible tabletop item, book, map, lamp, instrument, and spatial layout in the same relative position; "
+        "change only camera framing and character pose."
+        if has_prev_setup_ref
+        else ""
+    )
     body = (override_body or shot.keyframe_prompt).strip()
     return (
         f"{look} Shot framing: {shot.size}, {shot.angle} angle, {shot.lens_mm}mm lens, "
         f"time of day: {shot.time_of_day}, lighting: {shot.lighting}. Mood: {shot.emotion}."
-        f"{char_block} {body}"
+        f"{char_block}{props_block}{cont_block} {body}"
     ).strip()
 
 
@@ -146,8 +298,15 @@ def generate_keyframes(
                 prev_setup_kf[shot.setup_group] = (pending_rec.media_id, final_path)
             continue
 
+        shot_props = plan.props_for_shot(shot)
         model, ref_uuids, local_refs, ent_ids, ent_names, id_fallback = _select_ref_spec(
             shot, bible, ladder, prev_setup_kf
+        )
+        has_prev_ref = bool(
+            shot.setup_group
+            and shot.setup_group in prev_setup_kf
+            and prev_setup_kf[shot.setup_group][0]
+            and prev_setup_kf[shot.setup_group][0] in ref_uuids
         )
         body_override: str | None = None
         rewrite_hints = state.meta.get("qc_rewrite_hints") or {}
@@ -164,7 +323,13 @@ def generate_keyframes(
         ref_repaired = False
 
         for attempt in range(1, max(1, max_attempts) + 1):
-            prompt = compose_keyframe_prompt(shot, bible, override_body=body_override)
+            prompt = compose_keyframe_prompt(
+                shot,
+                bible,
+                override_body=body_override,
+                setup_props=shot_props,
+                has_prev_setup_ref=has_prev_ref,
+            )
             hint_parts: list[str] = []
             for take in range(1, max(1, candidates_per_attempt) + 1):
                 attempt_counter += 1
@@ -231,6 +396,12 @@ def generate_keyframes(
                     model, ref_uuids, local_refs, ent_ids, ent_names, id_fallback = _select_ref_spec(
                         shot, bible, ladder, prev_setup_kf
                     )
+                    has_prev_ref = bool(
+                        shot.setup_group
+                        and shot.setup_group in prev_setup_kf
+                        and prev_setup_kf[shot.setup_group][0]
+                        and prev_setup_kf[shot.setup_group][0] in ref_uuids
+                    )
                     attempt_counter += 1
                     idem = make_idempotency_key(job_id, asset_id, attempt_counter, prompt, model)
                     res = gf.generate_image(
@@ -281,7 +452,9 @@ def generate_keyframes(
                     raise
                 qc_desc = (
                     f"Shot {shot.id}: size={shot.size}, angle={shot.angle}, lens={shot.lens_mm}mm, "
-                    f"characters={shot.characters}, lighting={shot.lighting}, action={body_override or shot.keyframe_prompt}"
+                    f"characters={shot.characters}, lighting={shot.lighting}, "
+                    f"set_props={shot_props}, has_prev_setup_ref={has_prev_ref}, "
+                    f"action={body_override or shot.keyframe_prompt}"
                 )
                 try:
                     qc = score_keyframe(gemini, candidate_path=cand_path, ref_images=local_refs, shot_description=qc_desc)
@@ -408,9 +581,13 @@ def rescore_skipped_keyframes(
         issues_str = str((rec.qc or {}).get("issues") or "")
         if "qc_skipped" in issues_str:
             _, _, local_refs, _, _, _ = _select_ref_spec(shot, bible, [], prev_setup_kf)
+            shot_props = plan.props_for_shot(shot)
+            has_prev_ref = bool(shot.setup_group and shot.setup_group in prev_setup_kf)
             qc_desc = (
                 f"Shot {shot.id}: size={shot.size}, angle={shot.angle}, lens={shot.lens_mm}mm, "
-                f"characters={shot.characters}, lighting={shot.lighting}, action={shot.keyframe_prompt}"
+                f"characters={shot.characters}, lighting={shot.lighting}, "
+                f"set_props={shot_props}, has_prev_setup_ref={has_prev_ref}, "
+                f"action={shot.keyframe_prompt}"
             )
             try:
                 qc = score_keyframe(gemini, candidate_path=kf_path, ref_images=local_refs, shot_description=qc_desc)

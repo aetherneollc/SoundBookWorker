@@ -73,6 +73,17 @@ BREAKDOWN_SCHEMA: dict[str, Any] = {
                 "required": ["scene", "cue"],
             },
         },
+        "setup_props": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "setup_group": {"type": "string"},
+                    "props": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["setup_group", "props"],
+            },
+        },
         "shots": {
             "type": "array",
             "items": {
@@ -115,6 +126,7 @@ BREAKDOWN_SCHEMA: dict[str, Any] = {
                     "motion_prompt": {"type": "string"},
                     "music_cue": {"type": "string"},
                     "setup_group": {"type": "string"},
+                    "props": {"type": "array", "items": {"type": "string"}},
                 },
                 "required": [
                     "id", "scene", "order", "duration_s", "size", "angle", "lens_mm",
@@ -331,7 +343,21 @@ def break_down(
         cache_dir.mkdir(parents=True, exist_ok=True)
     shots: list[Shot] = []
     cues: dict[str, str] = {}
+    setup_props: dict[str, list[str]] = {}
     prior_summary: list[str] = []
+
+    def _merge_props(group: str, items: list[str]) -> None:
+        gk = (group or "").strip()
+        if not gk or not items:
+            return
+        bucket = setup_props.setdefault(gk, [])
+        seen = {p.lower() for p in bucket}
+        for raw_p in items:
+            ps = str(raw_p).strip()
+            pk = ps.lower()
+            if ps and pk not in seen and len(bucket) < 8:
+                seen.add(pk)
+                bucket.append(ps)
 
     # Break down one scene at a time so reasoning models never truncate long films.
     for scene in manifest["scenes"]:
@@ -376,6 +402,12 @@ def break_down(
             elif not str(item["id"]).startswith(f"s{scene_no:02d}_"):
                 item["id"] = f"s{scene_no:02d}_{idx + 1:02d}"
             scene_shots.append(Shot.from_dict(item))
+        for sp_entry in (raw.get("setup_props") or []):
+            if isinstance(sp_entry, dict):
+                _merge_props(str(sp_entry.get("setup_group") or ""), list(sp_entry.get("props") or []))
+        for sh in scene_shots:
+            if sh.setup_group and sh.props:
+                _merge_props(sh.setup_group, sh.props)
         shots.extend(scene_shots)
         for entry in (raw.get("scene_music_cues") or []):
             if isinstance(entry, dict) and entry.get("cue"):
@@ -385,12 +417,26 @@ def break_down(
         )
         print(f"[plan] scene {scene_no}: {len(scene_shots)} shots ({backend_label})", flush=True)
 
+    # Backfill consistent setup_props onto every shot sharing the same setup_group.
+    for sh in shots:
+        if sh.setup_group and sh.setup_group in setup_props:
+            merged: list[str] = []
+            seen: set[str] = set()
+            for p in list(setup_props[sh.setup_group]) + list(sh.props):
+                ps = str(p).strip()
+                pk = ps.lower()
+                if ps and pk not in seen:
+                    seen.add(pk)
+                    merged.append(ps)
+            sh.props = merged[:8]
+
     enforce_hero_ratio(shots, hero_ratio)
     return ShotPlan(
         title=manifest["title"],
         language=manifest["language"],
         shots=shots,
         scene_music_cues=cues,
+        setup_props=setup_props,
     )
 
 
@@ -401,9 +447,15 @@ def rewrite_prompt(gemini: GeminiClient, shot: Shot, reason: str, *, mode: str =
         "text/logo triggers, or overly complex camera/limb choreography. "
         "Never mention living artist names. Return strictly valid JSON."
     )
+    props_line = (
+        f"Locked set props (keep present and unchanged): {', '.join(shot.props)}\n"
+        if shot.props
+        else ""
+    )
     user = (
         f"Mode: {mode}\n"
         f"Rejection reason: {reason}\n"
+        f"{props_line}"
         f"Original keyframe_prompt: {shot.keyframe_prompt}\n"
         f"Original motion_prompt: {shot.motion_prompt}\n"
         "Rewrite cleanly and concisely in English."

@@ -19,6 +19,7 @@ KEYFRAME_QC_SCHEMA: dict[str, Any] = {
                 "composition": {"type": "number"},
                 "style": {"type": "number"},
                 "cleanliness": {"type": "number"},
+                "set_continuity": {"type": "number"},
             },
             "required": ["identity", "outfit", "anatomy", "composition", "style", "cleanliness"],
         },
@@ -101,6 +102,13 @@ def compute_keyframe_overall(scores: dict[str, Any]) -> float:
         except (TypeError, ValueError):
             v = 0.0
         total += v * w
+    if "set_continuity" in scores and scores.get("set_continuity") is not None:
+        try:
+            sc_val = max(0.0, min(10.0, float(scores["set_continuity"])))
+        except (TypeError, ValueError):
+            sc_val = 10.0
+        if sc_val < 6.0:
+            total = min(total, 5.8)
     return round(total, 2)
 
 
@@ -141,10 +149,17 @@ def score_keyframe(
     res = gemini.score_images(system=system, prompt=prompt, images=images, schema=KEYFRAME_QC_SCHEMA)
     scores = res.get("scores") or {}
     overall = compute_keyframe_overall(scores)
+    set_cont_ok = True
+    if "set_continuity" in scores and scores.get("set_continuity") is not None:
+        try:
+            set_cont_ok = float(scores["set_continuity"]) >= 6.0
+        except (TypeError, ValueError):
+            set_cont_ok = True
     accept = (
         overall >= 7.0
         and float(scores.get("cleanliness", 0.0)) >= 7.0
         and float(scores.get("anatomy", 0.0)) >= 6.0
+        and set_cont_ok
     )
     res["overall"] = overall
     res["accept"] = accept
@@ -187,8 +202,9 @@ def critique_final_film(
 ) -> dict[str, Any]:
     system = (
         "You are a theatrical anime executive producer conducting a final screening review. "
-        "Critique visual cohesion, character consistency across shots, lighting/atmosphere, "
-        "and identify any weak shots worth reshooting. Return strictly valid JSON."
+        "Critique visual cohesion, character consistency, cross-shot set and prop continuity "
+        "(props like books, maps, lamps staying consistent across cuts in the same scene), "
+        "lighting/atmosphere, and identify any weak shots worth reshooting. Return strictly valid JSON."
     )
     images = [("Contact Sheet", contact_sheet_path)] + sample_frames
     prompt = (

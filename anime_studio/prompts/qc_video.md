@@ -2,7 +2,7 @@ You are a strict animation director reviewing a generated video clip against its
 
 Score each dimension from 0 to 10:
 - `identity_stability`: Character face, hair, and outfit stay consistent throughout the clip with no drift.
-- `no_morphing`: Backgrounds, architecture, props, and faces do not melt, warp, or morph unrealistically.
+- `no_morphing`: Backgrounds, architecture, foreground/tabletop props (books, maps, lamps, instruments), and faces do not melt, warp, morph unrealistically, vanish, duplicate, or pop in/out.
 - `anatomy`: Hands, limbs, and body movement stay structurally sound across motion.
 - `temporal_stability`: Smooth motion without strobing, flicker, or abrupt jumps.
 - `style_match`: Colors, linework, and lighting match the start keyframe from beginning to end.

@@ -18,6 +18,8 @@ Film-language rules:
 - Assign every dialogue line from each input scene to an appropriate shot without dropping or inventing lines.
 - Set `native_dialogue: true` ONLY on front-facing MS/MCU/CU shots where one character visibly speaks directly on camera; set `native_dialogue: false` on EWS/WS/INSERT/back-view/offscreen shots. Mark voiceover or inner monologue lines with `vo: true`.
 - Reuse the same `setup_group` ID across consecutive shots sharing a location and lighting setup (e.g. `s02_shelter`) so keyframes preserve spatial and wardrobe continuity.
+- Set & Prop Continuity: Return a `setup_props` entry for every `setup_group` listing fixed tabletop, foreground, and environmental props (e.g. books, rolled maps, brass telegraph, oil lamp, mugs). Keep those same props listed in each shot's `props` field and consistent across `keyframe_prompt` for every shot in that `setup_group` where the surface or space is visible — never let a book, map, or lamp randomly appear or vanish between cuts.
+- Never assign an exterior establishing shot (use an `_ext` suffix like `s01_tower_ext`) to an interior room location art (`_int` or interior room description). Keep exterior (`_ext`) and interior (`_int`) setups cleanly separated so outdoor establishing shots never inherit indoor room props or walls.
 - In `motion_prompt`, refer to characters by clothing, hair, or props rather than proper names to avoid video safety-filter collisions with real people.
 - If `product_placement` is provided, integrate it organically as a diegetic story prop or brief in-world mention — never a jarring ad break, and never render unreadable text or logos inside `keyframe_prompt`.
 - Return strictly valid JSON matching the provided schema.

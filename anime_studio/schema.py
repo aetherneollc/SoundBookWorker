@@ -226,6 +226,7 @@ class Shot:
     motion_prompt: str = ""
     music_cue: str = ""
     setup_group: str = ""
+    props: list[str] = field(default_factory=list)
 
     def normalize(self) -> "Shot":
         self.size = self.size.upper() if self.size and self.size.upper() in SHOT_SIZES else "WS"
@@ -236,6 +237,15 @@ class Shot:
         self.lens_mm = max(16, min(200, int(self.lens_mm or 35)))
         # Keep max 2 characters per frame per film-language rule.
         self.characters = [str(c).strip() for c in self.characters if str(c).strip()][:2]
+        seen_props: set[str] = set()
+        norm_props: list[str] = []
+        for p in self.props:
+            ps = str(p).strip()
+            pk = ps.lower()
+            if ps and pk not in seen_props:
+                seen_props.add(pk)
+                norm_props.append(ps)
+        self.props = norm_props[:8]
         return self
 
     def to_dict(self) -> dict[str, Any]:
@@ -273,6 +283,7 @@ class Shot:
             motion_prompt=str(raw.get("motion_prompt") or ""),
             music_cue=str(raw.get("music_cue") or ""),
             setup_group=str(raw.get("setup_group") or ""),
+            props=[str(p).strip() for p in (raw.get("props") or []) if str(p).strip()][:8],
         )
         return shot.normalize()
 
@@ -283,21 +294,50 @@ class ShotPlan:
     language: str
     shots: list[Shot] = field(default_factory=list)
     scene_music_cues: dict[str, str] = field(default_factory=dict)
+    setup_props: dict[str, list[str]] = field(default_factory=dict)
+
+    def props_for_shot(self, shot: Shot) -> list[str]:
+        out: list[str] = []
+        seen: set[str] = set()
+        sources: list[str] = []
+        if shot.setup_group and shot.setup_group in self.setup_props:
+            sources.extend(self.setup_props.get(shot.setup_group) or [])
+        sources.extend(shot.props or [])
+        for p in sources:
+            ps = str(p).strip()
+            pk = ps.lower()
+            if ps and pk not in seen:
+                seen.add(pk)
+                out.append(ps)
+        return out
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "title": self.title,
             "language": self.language,
             "scene_music_cues": self.scene_music_cues,
+            "setup_props": {
+                str(k): [str(p).strip() for p in (v or []) if str(p).strip()][:8]
+                for k, v in (self.setup_props or {}).items()
+                if str(k).strip()
+            },
             "shots": [s.to_dict() for s in self.shots],
         }
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "ShotPlan":
+        raw_sp = raw.get("setup_props") or {}
+        setup_props: dict[str, list[str]] = {}
+        if isinstance(raw_sp, dict):
+            for k, v in raw_sp.items():
+                gk = str(k).strip()
+                if gk and isinstance(v, list):
+                    setup_props[gk] = [str(p).strip() for p in v if str(p).strip()][:8]
         return cls(
             title=str(raw.get("title") or ""),
             language=str(raw.get("language") or "zh"),
             scene_music_cues={str(k): str(v) for k, v in (raw.get("scene_music_cues") or {}).items()},
+            setup_props=setup_props,
             shots=[Shot.from_dict(s) for s in (raw.get("shots") or []) if isinstance(s, dict)],
         )
 
@@ -452,6 +492,7 @@ def apply_dialogue_timing_and_splits(
                 motion_prompt=shot.motion_prompt,
                 music_cue=shot.music_cue,
                 setup_group=shot.setup_group or shot.id,
+                props=list(shot.props),
             ).normalize()
             out.append(part)
     # Re-number order cleanly inside each scene.
