@@ -397,12 +397,38 @@ def test_modelhub_fallback_after_vertex_403(monkeypatch):
     assert out == {"ok": True, "via": "modelhub"}
 
 
-def test_music_raises_unavailable_for_vertex_key(tmp_path: Path):
+def test_music_raises_unavailable_for_vertex_key(tmp_path: Path, monkeypatch):
+    import base64
     from anime_studio.gemini import GeminiClient, MusicUnavailable
 
     gm = GeminiClient(api_key="AQ.vertexkey")
+    calls = []
+
+    def fake_ok(model, body, *, method="generateContent"):
+        calls.append((model, method, body))
+        return {
+            "predictions": [
+                {
+                    "audioContent": base64.b64encode(b"RIFF\x24\x00\x00\x00WAVEfmt ").decode("ascii"),
+                    "mimeType": "audio/wav",
+                }
+            ]
+        }
+
+    monkeypatch.setattr(gm, "_post_vertex", fake_ok)
+    out = gm.music("piano", seconds=30, out_path=tmp_path / "m.mp3")
+    assert out.suffix == ".wav"
+    assert out.is_file() and out.read_bytes().startswith(b"RIFF")
+    assert gm.last_backend == "vertex:lyria-002"
+    assert calls[0][0] == "lyria-002"
+    assert calls[0][1] == "predict"
+
+    def fake_404(model, body, *, method="generateContent"):
+        raise RuntimeError("Gemini API HTTP 404 (vertex:lyria-002:predict): not found")
+
+    monkeypatch.setattr(gm, "_post_vertex", fake_404)
     with pytest.raises(MusicUnavailable):
-        gm.music("piano", seconds=30, out_path=tmp_path / "m.mp3")
+        gm.music("piano", seconds=30, out_path=tmp_path / "m2.mp3")
 
 
 def test_modelhub_routes_text_vs_image_and_repairs_json(monkeypatch, tmp_path: Path):

@@ -152,9 +152,12 @@ def _extract_vertex_audio(payload: dict[str, Any]) -> tuple[bytes, str] | None:
                 mime = str(inline.get("mimeType") or inline.get("mime_type") or "audio/L16;codec=pcm;rate=24000")
                 return base64.b64decode(inline["data"]), mime
     for pred in payload.get("predictions") or []:
-        if isinstance(pred, dict) and pred.get("bytesBase64Encoded"):
+        if not isinstance(pred, dict):
+            continue
+        b64 = pred.get("audioContent") or pred.get("bytesBase64Encoded")
+        if b64:
             mime = str(pred.get("mimeType") or "audio/wav")
-            return base64.b64decode(pred["bytesBase64Encoded"]), mime
+            return base64.b64decode(b64), mime
     return None
 
 
@@ -839,10 +842,6 @@ class GeminiClient:
         out_path: Path,
         model: str | None = None,
     ) -> Path:
-        if self.use_vertex():
-            raise MusicUnavailable("Lyria requires an AI Studio key (non-AQ.); skipping AI score")
-        primary = model or music_model()
-        candidates = [primary, *[m for m in MUSIC_FALLBACK_MODELS if m != primary]]
         dur_hint = max(10, int(round(seconds)))
         full_prompt = (
             f"{prompt.strip()}. Target duration approximately {dur_hint} seconds. "
@@ -850,6 +849,35 @@ class GeminiClient:
         )
         dst = Path(out_path)
         dst.parent.mkdir(parents=True, exist_ok=True)
+        if self.use_vertex():
+            body = {
+                "instances": [
+                    {
+                        "prompt": full_prompt,
+                        "negative_prompt": "vocals, singing, speech, lyrics, talking",
+                    }
+                ],
+                "parameters": {"sample_count": 1},
+            }
+            try:
+                payload = self._post_vertex("lyria-002", body, method="predict")
+            except RuntimeError as exc:
+                msg = str(exc)
+                if any(tok in msg for tok in ("HTTP 403", "HTTP 404", "API_KEY_SERVICE_BLOCKED")):
+                    raise MusicUnavailable(f"Vertex Lyria unavailable: {msg}") from exc
+                raise
+            audio = _extract_vertex_audio(payload)
+            if not audio:
+                raise RuntimeError("Vertex lyria-002 returned no audio")
+            raw_bytes, mime = audio
+            data = ensure_wav_bytes(raw_bytes, mime)
+            if ("wav" in mime.lower() or "pcm" in mime.lower() or "l16" in mime.lower()) and dst.suffix.lower() != ".wav":
+                dst = dst.with_suffix(".wav")
+            dst.write_bytes(data)
+            self.last_backend = "vertex:lyria-002"
+            return dst
+        primary = model or music_model()
+        candidates = [primary, *[m for m in MUSIC_FALLBACK_MODELS if m != primary]]
         last_err: Exception | None = None
 
         for m in candidates:

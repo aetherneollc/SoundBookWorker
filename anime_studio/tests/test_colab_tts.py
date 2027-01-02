@@ -202,6 +202,9 @@ def test_build_colab_run_command_and_remote_script_syntax() -> None:
     assert src.isascii()
     assert "snapshot_download" in src
     assert '["hf", "download"' not in src
+    assert "use_qwen_emo" in src
+    assert "is_bf16_supported" in src
+    assert "HF_HUB_DISABLE_IMPLICIT_TOKEN" in src
     assert "google.colab" not in src
     assert "drive.mount" not in src
     assert "userdata" not in src

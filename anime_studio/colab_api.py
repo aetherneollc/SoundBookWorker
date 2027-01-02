@@ -513,6 +513,7 @@ def build_remote_indextts_script(
         '    ckpt_dir = repo_dir / "checkpoints"\n'
         "    ckpt_dir.mkdir(parents=True, exist_ok=True)\n"
         '    if not (ckpt_dir / "config.yaml").is_file():\n'
+        '        os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")\n'
         "        from huggingface_hub import snapshot_download\n"
         '        print(f"[colab-tts] downloading {CFG[\'model_repo\']} ...", flush=True)\n'
         '        snapshot_download(repo_id=CFG["model_repo"], local_dir=str(ckpt_dir))\n'
@@ -522,6 +523,7 @@ def build_remote_indextts_script(
         "    batch_py.write_text(\n"
         '        "import inspect, json, sys\\n"\n'
         '        "from pathlib import Path\\n"\n'
+        '        "import torch\\n"\n'
         '        "cfg = json.loads(Path(sys.argv[1]).read_text(encoding=\'utf-8\'))\\n"\n'
         '        "in_dir = Path(sys.argv[2])\\n"\n'
         '        "out_dir = Path(sys.argv[3])\\n"\n'
@@ -532,9 +534,12 @@ def build_remote_indextts_script(
         '        "    from indextts.infer_v2 import IndexTTS2\\n"\n'
         '        "init_p = inspect.signature(IndexTTS2.__init__).parameters\\n"\n'
         '        "kw_init = {\'cfg_path\': \'checkpoints/config.yaml\', \'model_dir\': \'checkpoints\'}\\n"\n'
+        '        "has_bf16 = bool(torch.cuda.is_available() and getattr(torch.cuda, \'is_bf16_supported\', lambda: False)())\\n"\n'
         '        "if cfg[\'fp16\'] and \'use_fp16\' in init_p: kw_init[\'use_fp16\'] = True\\n"\n'
-        '        "elif cfg[\'fp16\'] and \'use_bf16\' in init_p: kw_init[\'use_bf16\'] = True\\n"\n'
+        '        "elif cfg[\'fp16\'] and \'use_bf16\' in init_p: kw_init[\'use_bf16\'] = has_bf16\\n"\n'
         '        "if \'use_cuda_kernel\' in init_p: kw_init[\'use_cuda_kernel\'] = False\\n"\n'
+        '        "needs_qwen_emo = bool(cfg[\'use_emo_text\'] and any((j.get(\'emotion_prompt\') or \'\').strip() for j in spec.get(\'jobs\') or []))\\n"\n'
+        '        "if \'use_qwen_emo\' in init_p: kw_init[\'use_qwen_emo\'] = needs_qwen_emo\\n"\n'
         '        "tts = IndexTTS2(**kw_init)\\n"\n'
         '        "inf_p = inspect.signature(tts.infer).parameters\\n"\n'
         '        "for j in spec.get(\'jobs\') or []:\\n"\n'
@@ -544,8 +549,8 @@ def build_remote_indextts_script(
         '        "    kw = {\'spk_audio_prompt\': str(ref), \'text\': j.get(\'clean_text\') or j[\'text\'], \'output_path\': str(dst)}\\n"\n'
         '        "    if \'emo_alpha\' in inf_p: kw[\'emo_alpha\'] = cfg[\'emo_alpha\']\\n"\n'
         '        "    emo = (j.get(\'emotion_prompt\') or \'\').strip()\\n"\n'
-        '        "    if cfg[\'use_emo_text\'] and emo and \'use_emo_text\' in inf_p: kw[\'use_emo_text\'] = True\\n"\n'
-        '        "    if cfg[\'use_emo_text\'] and emo and \'emo_text\' in inf_p: kw[\'emo_text\'] = emo\\n"\n'
+        '        "    if needs_qwen_emo and emo and \'use_emo_text\' in inf_p: kw[\'use_emo_text\'] = True\\n"\n'
+        '        "    if needs_qwen_emo and emo and \'emo_text\' in inf_p: kw[\'emo_text\'] = emo\\n"\n'
         '        "    if \'lang\' in inf_p: kw[\'lang\'] = j.get(\'lang\') or spec.get(\'language\') or \'zh\'\\n"\n'
         '        "    if \'use_random\' in inf_p: kw[\'use_random\'] = False\\n"\n'
         '        "    tts.infer(**kw)\\n",\n'
@@ -812,6 +817,7 @@ def build_remote_render_job_script(
         "            if rc_sync != 0:\n"
         '                _run_stream([sys.executable, "-m", "pip", "install", "-q", "-e", str(idx_repo)], check=False)\n'
         "            try:\n"
+        '                os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")\n'
         "                from huggingface_hub import snapshot_download\n"
         '                print("[colab-render] downloading IndexTeam/IndexTTS-2.5 ...", flush=True)\n'
         '                snapshot_download(repo_id="IndexTeam/IndexTTS-2.5", local_dir=str(idx_repo / "checkpoints"))\n'

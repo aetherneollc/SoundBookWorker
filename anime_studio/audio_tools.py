@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import difflib
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +15,10 @@ import numpy as np
 
 from .config import REPO_ROOT
 from .voice import _normalize_for_match, probe_audio_duration
+
+SENSEVOICE_HF_REPO = "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
+SENSEVOICE_HF_BASE = f"https://huggingface.co/{SENSEVOICE_HF_REPO}/resolve/main"
+SENSEVOICE_SUBDIR = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
 
 _VAD_CACHE: tuple[Any, Any] | None = None
 _ASR_CACHE: Any = None
@@ -117,15 +123,47 @@ def vad_segments(wav: Path, *, ffmpeg: str | None = None) -> list[tuple[float, f
     return [(round(t["start"] / 16000.0, 3), round(t["end"] / 16000.0, 3)) for t in ts]
 
 
-def _find_sensevoice_files(model_dir: Path | None = None) -> tuple[Path, Path]:
+def ensure_sensevoice_models(model_dir: Path | None = None) -> tuple[Path, Path]:
+    """Return local (model.int8.onnx, tokens.txt), streaming from HF if missing and auto-download is enabled."""
     base = Path(model_dir) if model_dir else (REPO_ROOT / ".models" / "sensevoice")
-    if not base.exists():
+    if base.exists():
+        models = sorted(base.rglob("model.int8.onnx")) or sorted(base.rglob("model.onnx"))
+        tokens = sorted(base.rglob("tokens.txt"))
+        if models and tokens:
+            return models[0], tokens[0]
+
+    auto = os.environ.get("ANIME_AUTO_DOWNLOAD_SENSEVOICE", "1").strip().lower() not in ("0", "false", "no", "off")
+    if model_dir is not None or not auto:
         raise FileNotFoundError(f"SenseVoice model dir missing: {base}")
-    models = sorted(base.rglob("model.int8.onnx")) or sorted(base.rglob("model.onnx"))
-    tokens = sorted(base.rglob("tokens.txt"))
-    if not models or not tokens:
-        raise FileNotFoundError(f"SenseVoice model/tokens not found under {base}")
-    return models[0], tokens[0]
+
+    target_dir = base / SENSEVOICE_SUBDIR
+    target_dir.mkdir(parents=True, exist_ok=True)
+    for fn in ("model.int8.onnx", "tokens.txt"):
+        dst = target_dir / fn
+        if dst.is_file() and dst.stat().st_size > 0:
+            continue
+        url = f"{SENSEVOICE_HF_BASE}/{fn}"
+        part = dst.with_suffix(dst.suffix + ".part")
+        req = urllib.request.Request(url, headers={"User-Agent": "SoundBookWorker-anime_studio/1.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=300) as resp, open(part, "wb") as out:
+                while True:
+                    chunk = resp.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+            if not part.is_file() or part.stat().st_size == 0:
+                raise RuntimeError(f"empty download from {url}")
+            part.replace(dst)
+        except Exception:
+            part.unlink(missing_ok=True)
+            raise
+    print(f"[audio_tools] downloaded SenseVoice int8 ASR model -> {target_dir}", flush=True)
+    return target_dir / "model.int8.onnx", target_dir / "tokens.txt"
+
+
+def _find_sensevoice_files(model_dir: Path | None = None) -> tuple[Path, Path]:
+    return ensure_sensevoice_models(model_dir)
 
 
 def transcribe(

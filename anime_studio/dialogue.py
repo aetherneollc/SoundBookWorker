@@ -338,10 +338,21 @@ def _run_pytorch_indextts_batch(
         jobs_json = tdp / "jobs.json"
         results_json = tdp / "results.json"
         script_p = tdp / "run_batch.py"
-        jobs_json.write_text(json.dumps({"lang": lang, "jobs": jobs}, ensure_ascii=False, indent=2), encoding="utf-8")
+        norm_jobs: list[dict[str, Any]] = []
+        for idx, j in enumerate(jobs):
+            nj = dict(j)
+            nj["ref_wav"] = str(Path(str(j["ref_wav"])).resolve())
+            nj["text"] = display_text(str(j["text"]))
+            nj["tmp_wav"] = str((tdp / f"job_{idx:03d}.wav").resolve())
+            norm_jobs.append(nj)
+        jobs_json.write_text(
+            json.dumps({"lang": lang, "jobs": norm_jobs}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
         script_p.write_text(
-            "import inspect, json, sys, time\n"
+            "import inspect, json, sys, time, traceback\n"
             "from pathlib import Path\n"
+            "import torch\n"
             "jobs_p = Path(sys.argv[1])\n"
             "res_p = Path(sys.argv[2])\n"
             "spec = json.loads(jobs_p.read_text(encoding='utf-8'))\n"
@@ -351,25 +362,35 @@ def _run_pytorch_indextts_batch(
             "    from indextts.infer_v2 import IndexTTS2\n"
             "init_params = inspect.signature(IndexTTS2.__init__).parameters\n"
             "init_kw = {'cfg_path': 'checkpoints/config.yaml', 'model_dir': 'checkpoints'}\n"
+            "has_bf16 = bool(torch.cuda.is_available() and getattr(torch.cuda, 'is_bf16_supported', lambda: False)())\n"
             "if 'use_fp16' in init_params: init_kw['use_fp16'] = True\n"
-            "elif 'use_bf16' in init_params: init_kw['use_bf16'] = True\n"
+            "elif 'use_bf16' in init_params: init_kw['use_bf16'] = has_bf16\n"
             "if 'use_cuda_kernel' in init_params: init_kw['use_cuda_kernel'] = False\n"
+            "needs_qwen_emo = any((j.get('emotion_prompt') or '').strip() for j in spec['jobs'])\n"
+            "if 'use_qwen_emo' in init_params: init_kw['use_qwen_emo'] = needs_qwen_emo\n"
+            "print(f'[indextts-gpu] init kwargs={init_kw}', flush=True)\n"
+            "t0 = time.perf_counter()\n"
             "tts = IndexTTS2(**init_kw)\n"
+            "print(f'[indextts-gpu] model loaded in {time.perf_counter() - t0:.2f}s', flush=True)\n"
             "infer_params = inspect.signature(tts.infer).parameters\n"
             "results = []\n"
             "for j in spec['jobs']:\n"
+            "    ts = time.perf_counter()\n"
             "    try:\n"
             "        kw = {'spk_audio_prompt': j['ref_wav'], 'text': j['text'], 'output_path': j['tmp_wav']}\n"
             "        if 'emo_alpha' in infer_params: kw['emo_alpha'] = 0.8\n"
             "        emo = (j.get('emotion_prompt') or '').strip()\n"
-            "        if emo and 'use_emo_text' in infer_params: kw['use_emo_text'] = True\n"
-            "        if emo and 'emo_text' in infer_params: kw['emo_text'] = emo\n"
+            "        if needs_qwen_emo and emo and 'use_emo_text' in infer_params: kw['use_emo_text'] = True\n"
+            "        if needs_qwen_emo and emo and 'emo_text' in infer_params: kw['emo_text'] = emo\n"
             "        if 'lang' in infer_params: kw['lang'] = j.get('lang') or spec.get('lang') or 'zh'\n"
             "        if 'use_random' in infer_params: kw['use_random'] = False\n"
             "        tts.infer(**kw)\n"
+            "        print(f\"[indextts-gpu] ok {j['id']} in {time.perf_counter() - ts:.2f}s\", flush=True)\n"
             "        results.append({'id': j['id'], 'ok': True, 'out_wav': j['tmp_wav'], 'error': ''})\n"
             "    except Exception as exc:\n"
-            "        results.append({'id': j['id'], 'ok': False, 'error': str(exc)[:400]})\n"
+            "        tb = traceback.format_exc()\n"
+            "        print(f\"[indextts-gpu] fail {j['id']}: {exc}\\n{tb[-800:]}\", flush=True)\n"
+            "        results.append({'id': j['id'], 'ok': False, 'error': f'{type(exc).__name__}: {str(exc)[:400]}'})\n"
             "res_p.write_text(json.dumps({'results': results}, ensure_ascii=False, indent=2), encoding='utf-8')\n",
             encoding="utf-8",
         )
@@ -379,10 +400,6 @@ def _run_pytorch_indextts_batch(
             if (uv_exe and (repo_dir / ".venv").exists())
             else ["python", "-u", str(script_p), str(jobs_json), str(results_json)]
         )
-        # Prepare temp outputs inside tdp.
-        for j in jobs:
-            j["tmp_wav"] = str(tdp / f"{j['id']}.wav")
-        jobs_json.write_text(json.dumps({"lang": lang, "jobs": jobs}, ensure_ascii=False, indent=2), encoding="utf-8")
         proc = subprocess.run(
             cmd,
             cwd=str(repo_dir),
@@ -392,10 +409,14 @@ def _run_pytorch_indextts_batch(
             encoding="utf-8",
             errors="replace",
             check=False,
-            timeout=max(600, 120 * len(jobs)),
+            timeout=max(600, 120 * len(norm_jobs)),
         )
+        for line in (proc.stdout or "").splitlines():
+            if "[indextts-gpu]" in line:
+                print(line, flush=True)
         if proc.returncode != 0 or not results_json.is_file():
-            err = f"gpu_indextts_failed({proc.returncode}): {(proc.stderr or proc.stdout or '')[-400:]}"
+            err = f"gpu_indextts_failed({proc.returncode}): {(proc.stderr or proc.stdout or '')[-600:]}"
+            print(f"[dialogue] WARNING: {err}", flush=True)
             for j in jobs:
                 outcomes[j["id"]] = (False, err)
             return outcomes
@@ -404,12 +425,15 @@ def _run_pytorch_indextts_batch(
         for j in jobs:
             row = by_id.get(j["id"])
             if not row or not row.get("ok"):
-                outcomes[j["id"]] = (False, str((row or {}).get("error") or "missing_result"))
+                err_msg = str((row or {}).get("error") or "missing_result")
+                print(f"[dialogue] WARNING: IndexTTS-2.5 GPU job {j['id']} failed: {err_msg}", flush=True)
+                outcomes[j["id"]] = (False, err_msg)
                 continue
             try:
                 _convert_raw_48k_headroom(Path(row["out_wav"]), Path(j["raw_out"]), ffmpeg, gain_db=-1.0)
                 outcomes[j["id"]] = (True, "indextts-2.5-gpu")
             except Exception as exc:
+                print(f"[dialogue] WARNING: IndexTTS-2.5 GPU convert failed for {j['id']}: {exc}", flush=True)
                 outcomes[j["id"]] = (False, str(exc)[:300])
     return outcomes
 
@@ -531,10 +555,18 @@ def _synth_local_indextts(
     ffmpeg: str,
     lang: str = "zh",
     threads: int = 8,
-) -> None:
-    """Single-line convenience wrapper around the single-process batch worker."""
+    emotion_prompt: str = "",
+) -> str:
+    """Single-line convenience wrapper around the single-process batch worker; returns engine tag."""
     res = _run_local_indextts_batch(
-        [{"id": "single", "text": text, "ref_wav": str(ref_wav), "raw_out": str(raw_out), "lang": lang}],
+        [{
+            "id": "single",
+            "text": text,
+            "ref_wav": str(ref_wav),
+            "raw_out": str(raw_out),
+            "lang": lang,
+            "emotion_prompt": emotion_prompt,
+        }],
         lang=lang,
         ffmpeg=ffmpeg,
         threads=threads,
@@ -542,6 +574,7 @@ def _synth_local_indextts(
     ok, info = res.get("single", (False, "no_result"))
     if not ok:
         raise RuntimeError(f"index-tts-2.5 failed: {info}")
+    return info
 
 
 def _fal_available(fal_tts: FalTTS) -> bool:
@@ -586,11 +619,17 @@ def _synth_with_engine(
         return tag
     if eng == "local_indextts":
         if raw_out.is_file() and raw_out.stat().st_size > 1000:
-            return "indextts-2.5-mnn"
+            return "indextts-2.5-gpu" if _has_gpu_pytorch_indextts() is not None else "indextts-2.5-mnn"
         if ref_wav is None or not ref_wav.is_file():
             raise RuntimeError(f"No timbre reference WAV available for speaker {line.speaker}")
-        _synth_local_indextts(line.text, ref_wav=ref_wav, raw_out=raw_out, ffmpeg=ffmpeg, lang=language)
-        return "indextts-2.5-mnn"
+        return _synth_local_indextts(
+            line.text,
+            ref_wav=ref_wav,
+            raw_out=raw_out,
+            ffmpeg=ffmpeg,
+            lang=language,
+            emotion_prompt=style,
+        )
     if eng == "indextts":
         if raw_out.is_file() and raw_out.stat().st_size > 1000:
             return "indextts-2"

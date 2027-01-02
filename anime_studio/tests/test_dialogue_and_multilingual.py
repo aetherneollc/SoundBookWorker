@@ -525,3 +525,98 @@ def test_cross_episode_bible_merge_and_asset_reuse(tmp_path: Path) -> None:
     assert updated.locations[0].media_id == "mid-bunker"
     assert updated.locations[1].media_id is not None
 
+
+def test_run_pytorch_indextts_batch_resolves_abs_ref_qwen_emo_bf16_and_logs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from anime_studio.dialogue import _run_pytorch_indextts_batch
+
+    ff = imageio_ffmpeg.get_ffmpeg_exe()
+    repo_dir = tmp_path / "index-tts"
+    (repo_dir / ".venv").mkdir(parents=True)
+    ref = _make_wav(tmp_path / "ref.wav", duration_s=0.4)
+    raw_out = tmp_path / "out.wav"
+    captured: dict[str, object] = {}
+    real_run = subprocess.run
+
+    def fake_run(cmd, **kwargs):
+        if cmd[0] == ff:
+            return real_run(cmd, **kwargs)
+        script_p = Path(cmd[-3])
+        jobs_p = Path(cmd[-2])
+        res_p = Path(cmd[-1])
+        captured["script"] = script_p.read_text(encoding="utf-8")
+        captured["jobs"] = json.loads(jobs_p.read_text(encoding="utf-8"))
+        out_wav = Path(captured["jobs"]["jobs"][0]["tmp_wav"])
+        out_wav.write_bytes(ref.read_bytes())
+        res_p.write_text(
+            json.dumps({"results": [{"id": "j1", "ok": False, "error": "BoomError: test detail"}]}),
+            encoding="utf-8",
+        )
+        return subprocess.CompletedProcess(cmd, 0, stdout="[indextts-gpu] init kwargs={}\n", stderr="")
+
+    monkeypatch.setattr("anime_studio.dialogue.shutil.which", lambda name: "uv" if name == "uv" else None)
+    monkeypatch.setattr("anime_studio.dialogue.subprocess.run", fake_run)
+
+    rel_ref = Path(ref).name
+    monkeypatch.chdir(tmp_path)
+    out = _run_pytorch_indextts_batch(
+        repo_dir,
+        [{"id": "j1", "text": "<breath> 你好。", "ref_wav": rel_ref, "raw_out": str(raw_out), "emotion_prompt": "firm"}],
+        lang="zh",
+        ffmpeg=ff,
+    )
+    assert out["j1"][0] is False
+    assert "BoomError: test detail" in out["j1"][1]
+    script_src = str(captured["script"])
+    assert "use_qwen_emo" in script_src
+    assert "is_bf16_supported" in script_src
+    job0 = captured["jobs"]["jobs"][0]  # type: ignore[index]
+    assert Path(job0["ref_wav"]).is_absolute()
+    assert job0["text"] == "你好。"
+    stdout = capsys.readouterr().out
+    assert "[indextts-gpu] init kwargs={}" in stdout
+    assert "BoomError: test detail" in stdout
+
+
+def test_ensure_sensevoice_models_downloads_and_respects_disable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import io
+    from anime_studio import audio_tools
+
+    fake_root = tmp_path / "repo"
+    monkeypatch.setattr(audio_tools, "REPO_ROOT", fake_root)
+    monkeypatch.setenv("ANIME_AUTO_DOWNLOAD_SENSEVOICE", "0")
+    with pytest.raises(FileNotFoundError):
+        audio_tools.ensure_sensevoice_models()
+
+    with pytest.raises(FileNotFoundError):
+        audio_tools.ensure_sensevoice_models(tmp_path / "explicit_missing")
+
+    seen_urls: list[str] = []
+
+    class FakeResp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.close()
+
+    def fake_urlopen(req, timeout=300):
+        seen_urls.append(req.full_url)
+        return FakeResp(b"model-bytes" if req.full_url.endswith("model.int8.onnx") else b"tokens")
+
+    monkeypatch.setenv("ANIME_AUTO_DOWNLOAD_SENSEVOICE", "1")
+    monkeypatch.setattr(audio_tools.urllib.request, "urlopen", fake_urlopen)
+    model_p, tokens_p = audio_tools.ensure_sensevoice_models()
+    assert model_p.is_file() and model_p.read_bytes() == b"model-bytes"
+    assert tokens_p.is_file() and tokens_p.read_bytes() == b"tokens"
+    assert len(seen_urls) == 2
+    assert any(u.endswith("/model.int8.onnx") for u in seen_urls)
+    assert any(u.endswith("/tokens.txt") for u in seen_urls)
+    # Second call reuses cache with no HTTP requests
+    seen_urls.clear()
+    assert audio_tools.ensure_sensevoice_models() == (model_p, tokens_p)
+    assert seen_urls == []
+

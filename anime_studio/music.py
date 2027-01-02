@@ -66,7 +66,9 @@ def generate_music_beds(
         try:
             actual_raw = gemini.music(cue, seconds=max(30.0, scene_durs[scene_no]), out_path=raw)
             _fit_music_to_duration(ffmpeg, actual_raw, fitted, scene_durs[scene_no])
-            state.put(asset_id, AssetRecord(status="done", local_path=str(fitted), model="lyria", prompt=cue))
+            model_used = gemini.last_backend or "lyria"
+            state.put(asset_id, AssetRecord(status="done", local_path=str(fitted), model=model_used, prompt=cue))
+            print(f"[music] scene {scene_no}: generated {fitted.name} ({model_used})", flush=True)
             tracks[scene_no] = fitted
         except MusicUnavailable as exc:
             print(f"[music] {exc}", flush=True)
