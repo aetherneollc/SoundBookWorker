@@ -472,6 +472,26 @@ def build_parser() -> argparse.ArgumentParser:
     p_sw = sub.add_parser("colab-switch", help="Clear cached local Colab OAuth2 token to migrate accounts")
     p_sw.add_argument("--to", required=True, help="Target Google account email (e.g. hero@aetherneo.com)")
     p_sw.add_argument("--dry-run", action="store_true")
+
+    p_exp_sec = sub.add_parser(
+        "colab-export-secret",
+        help="Export cached Colab OAuth2 token as ADC authorized_user JSON for GitHub Secret COLAB_OAUTH_TOKEN_JSON",
+    )
+    p_exp_sec.add_argument("--out", required=True, help="Destination JSON file path (keep outside git!)")
+    p_exp_sec.add_argument("--allow-missing-scope", action="store_true")
+
+    p_crj = sub.add_parser(
+        "colab-render-job",
+        help="Dispatch a full anime_studio render-job onto a Colab GPU runtime via google-colab-cli",
+    )
+    p_crj.add_argument("--job-id", required=True)
+    p_crj.add_argument("--manifest", required=True)
+    p_crj.add_argument("--out", required=True)
+    p_crj.add_argument("--state-r2", default=None)
+    p_crj.add_argument("--gpu", default="T4", choices=("T4", "L4", "G4", "A100", "H100"))
+    p_crj.add_argument("--time-budget-min", type=float, default=270.0)
+    p_crj.add_argument("--callback", action="store_true")
+    p_crj.add_argument("--dry-run", action="store_true")
     return parser
 
 
@@ -519,6 +539,30 @@ def main(argv: list[str] | None = None) -> int:
         res = switch_colab_account(target_email=args.to, dry_run=bool(args.dry_run))
         print(json.dumps(res, ensure_ascii=False, indent=2), flush=True)
         return 0 if res.get("ok") else 1
+    if args.command == "colab-export-secret":
+        from .colab_api import export_colab_adc_secret
+
+        res = export_colab_adc_secret(
+            out_path=Path(args.out),
+            allow_missing_scope=bool(args.allow_missing_scope),
+        )
+        print(json.dumps(res, ensure_ascii=False, indent=2), flush=True)
+        return 0 if res.get("ok") else 1
+    if args.command == "colab-render-job":
+        from .colab_api import run_colab_render_job_via_api
+
+        res = run_colab_render_job_via_api(
+            job_id=args.job_id,
+            manifest_path=Path(args.manifest),
+            out_mp4=Path(args.out),
+            state_r2=args.state_r2,
+            gpu=args.gpu,
+            time_budget_min=float(args.time_budget_min),
+            callback=bool(args.callback),
+            dry_run=bool(args.dry_run),
+        )
+        print(json.dumps(res, ensure_ascii=False, indent=2), flush=True)
+        return int(res.get("exit_code", 0 if res.get("ok") else 1))
     if args.command in ("plan", "make", "render-job", "pilot"):
         from .pipeline import cmd_make, cmd_pilot, cmd_plan, cmd_render_job
 

@@ -184,6 +184,7 @@ def test_build_colab_run_command_and_remote_script_syntax() -> None:
         Path("job.py"),
         gpu="l4",
         cli_path="colab",
+        auth_mode="adc",
         session="s1",
         high_mem=True,
         keep=False,
@@ -191,7 +192,7 @@ def test_build_colab_run_command_and_remote_script_syntax() -> None:
         env_vars={"FOO": "BAR"},
     )
     assert cmd == [
-        "colab", "run", "--gpu", "L4", "--timeout", "0.0",
+        "colab", "--auth", "adc", "run", "--gpu", "L4", "--timeout", "0.0",
         "-s", "s1", "--high-mem", "--env", "FOO=BAR", "job.py",
     ]
     with pytest.raises(ValueError, match="Unsupported Colab GPU"):
@@ -250,7 +251,7 @@ def test_run_colab_tts_via_api_dry_run_exports_without_subprocess(tmp_path: Path
     assert res["bundle"]["job_count"] == 1
     assert Path(res["script_path"]).is_file()
     assert Path(res["bundle"]["zip_path"]).is_file()
-    assert [c[1] for c in res["commands"]] == ["new", "upload", "exec", "download", "stop"]
+    assert [c[3] for c in res["commands"]] == ["new", "upload", "exec", "download", "stop"]
 
 
 def test_switch_colab_account_dry_run_and_logout(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -277,3 +278,143 @@ def test_switch_colab_account_dry_run_and_logout(monkeypatch: pytest.MonkeyPatch
     assert calls == [["colab", "logout"]]
     with pytest.raises(ValueError, match="Invalid target_email"):
         switch_colab_account(target_email="not-an-email", dry_run=True, cli_path="colab")
+
+
+def test_resolve_colab_auth_args_and_api_ready(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from anime_studio.colab_api import colab_api_ready, resolve_colab_auth_args
+
+    cred = tmp_path / "adc.json"
+    cred.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr("anime_studio.colab_api.find_colab_cli", lambda: "colab")
+    monkeypatch.delenv("ANIME_COLAB_AUTH", raising=False)
+    monkeypatch.delenv("ANIME_COLAB_TTS", raising=False)
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
+    assert resolve_colab_auth_args() == ["--auth", "oauth2"]
+    assert colab_api_ready() is False
+
+    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", str(cred))
+    assert resolve_colab_auth_args() == ["--auth", "adc"]
+    assert colab_api_ready() is True
+
+    monkeypatch.setenv("ANIME_COLAB_TTS", "0")
+    assert colab_api_ready() is False
+
+
+def test_export_colab_adc_secret_scope_gate_and_no_leak(tmp_path: Path) -> None:
+    from anime_studio.colab_api import REQUIRED_COLAB_SCOPE, export_colab_adc_secret
+
+    out_file = tmp_path / "colab_adc.json"
+    missing_scope_tok = json.dumps({
+        "client_id": "cid-123",
+        "client_secret": "csec-TOPSECRET",
+        "refresh_token": "rtok-TOPSECRET",
+        "scopes": ["openid", "https://www.googleapis.com/auth/cloud-platform"],
+    })
+    res_bad = export_colab_adc_secret(out_path=out_file, raw_token_json=missing_scope_tok)
+    assert res_bad["ok"] is False
+    assert res_bad["error"] == "missing_colaboratory_scope"
+    assert REQUIRED_COLAB_SCOPE in res_bad["missing_scopes"]
+    assert not out_file.exists()
+    assert "TOPSECRET" not in json.dumps(res_bad)
+
+    good_tok = json.dumps({
+        "client_id": "cid-123",
+        "client_secret": "csec-TOPSECRET",
+        "refresh_token": "rtok-TOPSECRET",
+        "scopes": ["openid", REQUIRED_COLAB_SCOPE],
+    })
+    res_ok = export_colab_adc_secret(out_path=out_file, raw_token_json=good_tok)
+    assert res_ok["ok"] is True
+    assert res_ok["has_colaboratory_scope"] is True
+    assert "TOPSECRET" not in json.dumps(res_ok)
+    saved = json.loads(out_file.read_text(encoding="utf-8"))
+    assert saved["type"] == "authorized_user"
+    assert saved["refresh_token"] == "rtok-TOPSECRET"
+
+
+def test_run_colab_tts_batch_jobs_cleans_up_and_dialogue_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from anime_studio.colab_api import run_colab_tts_batch_jobs
+    from anime_studio.dialogue import _run_local_indextts_batch
+
+    ff = imageio_ffmpeg.get_ffmpeg_exe()
+    ref = _make_wav(tmp_path / "ref.wav", duration_s=0.5)
+    raw_out = tmp_path / "out.wav"
+    synth_src = _make_wav(tmp_path / "synth.wav", duration_s=0.5, sr=22050)
+    calls: list[list[str]] = []
+
+    class FakeProc:
+        def __init__(self, rc: int = 0, out: str = "", err: str = ""):
+            self.returncode = rc
+            self.stdout = out
+            self.stderr = err
+
+    orig_run = subprocess.run
+
+    def fake_run(cmd, **kwargs):
+        if cmd[0] == ff:
+            return orig_run(cmd, **kwargs)
+        calls.append(list(cmd))
+        verb = cmd[3]
+        if verb == "download":
+            dst_zip = Path(cmd[-1])
+            with zipfile.ZipFile(dst_zip, "w") as zf:
+                zf.write(synth_src, arcname="outputs/nat_s01_01_0.wav")
+        return FakeProc(0)
+
+    monkeypatch.setattr("anime_studio.colab_api.subprocess.run", fake_run)
+    jobs = [{"id": "nat:s01_01:0", "text": "你好。", "ref_wav": str(ref), "raw_out": str(raw_out), "lang": "zh"}]
+    res = run_colab_tts_batch_jobs(jobs, lang="zh", ffmpeg=ff, gpu="T4", cli_path="colab", auth_mode="adc")
+    assert res == {"nat:s01_01:0": (True, "indextts-2.5-colab-t4")}
+    assert [c[3] for c in calls] == ["new", "upload", "exec", "download", "stop"]
+    assert raw_out.is_file() and raw_out.stat().st_size > 1000
+
+    # Verify stop ALWAYS runs even if exec fails.
+    calls.clear()
+
+    def fake_fail_exec(cmd, **kwargs):
+        calls.append(list(cmd))
+        return FakeProc(1 if cmd[3] == "exec" else 0, err="boom")
+
+    monkeypatch.setattr("anime_studio.colab_api.subprocess.run", fake_fail_exec)
+    res_fail = run_colab_tts_batch_jobs(jobs, lang="zh", ffmpeg=ff, gpu="T4", cli_path="colab", auth_mode="adc")
+    assert res_fail["nat:s01_01:0"][0] is False
+    assert [c[3] for c in calls] == ["new", "upload", "exec", "stop"]
+
+    # Verify dialogue._run_local_indextts_batch uses Colab offload when ready and returns cleanly.
+    monkeypatch.setattr("anime_studio.colab_api.colab_api_ready", lambda: True)
+    monkeypatch.setattr(
+        "anime_studio.colab_api.run_colab_tts_batch_jobs",
+        lambda *a, **kw: {"nat:s01_01:0": (True, "indextts-2.5-colab-t4")},
+    )
+    dlg_res = _run_local_indextts_batch(jobs, lang="zh", ffmpeg=ff)
+    assert dlg_res == {"nat:s01_01:0": (True, "indextts-2.5-colab-t4")}
+
+
+def test_remote_render_job_script_and_dry_run_redacts_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from anime_studio.colab_api import build_remote_render_job_script, run_colab_render_job_via_api
+
+    src = build_remote_render_job_script(job_id="job-123", state_r2="anime_jobs/job-123", callback=True)
+    assert "drive.mount" not in src
+    assert "userdata" not in src
+    ast.parse(src, filename="remote_render_job.py")
+
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("GFLOW_MCP_TOKEN", "SUPER_SECRET_GFLOW_TOKEN")
+    monkeypatch.setenv("GEMINI_API_KEY", "SUPER_SECRET_GEMINI_KEY")
+    res = run_colab_render_job_via_api(
+        job_id="job-123",
+        manifest_path=manifest,
+        out_mp4=tmp_path / "out.mp4",
+        gpu="L4",
+        dry_run=True,
+        cli_path="colab",
+        auth_mode="adc",
+    )
+    assert res["ok"] is True
+    assert res["dry_run"] is True
+    dumped = json.dumps(res)
+    assert "SUPER_SECRET_GFLOW_TOKEN" not in dumped
+    assert "SUPER_SECRET_GEMINI_KEY" not in dumped
+    assert "GFLOW_MCP_TOKEN=[REDACTED]" in dumped
+    assert "GEMINI_API_KEY=[REDACTED]" in dumped

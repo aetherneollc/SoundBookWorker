@@ -436,6 +436,22 @@ def _run_local_indextts_batch(
         print(f"[dialogue] running IndexTTS-2.5 GPU batch ({len(jobs)} jobs) via {gpu_repo}", flush=True)
         return _run_pytorch_indextts_batch(gpu_repo, jobs, lang=lang, ffmpeg=ffmpeg)
 
+    from .colab_api import colab_api_ready, run_colab_tts_batch_jobs
+
+    remaining_jobs = jobs
+    if colab_api_ready():
+        colab_gpu = (os.environ.get("ANIME_COLAB_GPU") or "T4").strip() or "T4"
+        print(f"[dialogue] offloading IndexTTS-2.5 batch ({len(jobs)} jobs) to Colab GPU ({colab_gpu})", flush=True)
+        colab_res = run_colab_tts_batch_jobs(jobs, lang=lang, ffmpeg=ffmpeg, gpu=colab_gpu)
+        outcomes.update(colab_res)
+        remaining_jobs = [j for j in jobs if not (outcomes.get(str(j["id"])) or (False, ""))[0]]
+        if not remaining_jobs:
+            return outcomes
+        print(
+            f"[dialogue] {len(remaining_jobs)}/{len(jobs)} jobs failed on Colab GPU; falling back to local MNN CPU",
+            flush=True,
+        )
+
     batch_script = Path(__file__).with_name("mnn_tts_batch.py")
     norm_lang = _norm_lang(lang)
     with tempfile.TemporaryDirectory(prefix="anime_mnn_batch_") as td:
@@ -443,7 +459,7 @@ def _run_local_indextts_batch(
         jobs_json = tdp / "jobs.json"
         results_json = tdp / "jobs.json.results.json"
         payload_jobs = []
-        for j in jobs:
+        for j in remaining_jobs:
             payload_jobs.append({
                 "id": str(j["id"]),
                 "text": display_text(str(j["text"])),
@@ -461,14 +477,14 @@ def _run_local_indextts_batch(
             uv_exe = shutil.which("uv")
             if not uv_exe:
                 err = "uv not found and index_tts_2_5_mnn not installed"
-                for j in jobs:
+                for j in remaining_jobs:
                     outcomes[str(j["id"])] = (False, err)
                 return outcomes
             cmd = [
                 uv_exe, "run", "--with", "index-tts-2.5-mnn", "--with", "soundfile",
                 "python", str(batch_script), "--jobs", str(jobs_json),
             ]
-        print(f"[dialogue] running IndexTTS-2.5 MNN single-process batch ({len(jobs)} jobs, lang={norm_lang})", flush=True)
+        print(f"[dialogue] running IndexTTS-2.5 MNN single-process batch ({len(remaining_jobs)} jobs, lang={norm_lang})", flush=True)
         try:
             proc = subprocess.run(
                 cmd,
@@ -478,22 +494,22 @@ def _run_local_indextts_batch(
                 encoding="utf-8",
                 errors="replace",
                 check=False,
-                timeout=max(600, 180 * len(jobs)),
+                timeout=max(600, 180 * len(remaining_jobs)),
             )
         except Exception as exc:
             err = f"mnn_batch_exec_error:{exc}"
-            for j in jobs:
+            for j in remaining_jobs:
                 outcomes[str(j["id"])] = (False, err)
             return outcomes
         if proc.returncode != 0 or not results_json.is_file():
             err = f"mnn_batch_failed({proc.returncode}): {(proc.stderr or proc.stdout or '')[-500:]}"
             print(f"[dialogue] WARNING: {err}", flush=True)
-            for j in jobs:
+            for j in remaining_jobs:
                 outcomes[str(j["id"])] = (False, err)
             return outcomes
         raw_res = json.loads(results_json.read_text(encoding="utf-8"))
         by_id = {str(r["id"]): r for r in raw_res.get("results") or []}
-        for j in jobs:
+        for j in remaining_jobs:
             jid = str(j["id"])
             row = by_id.get(jid)
             if not row or not row.get("ok"):

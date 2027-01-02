@@ -69,18 +69,31 @@ flowchart LR
 python -m anime_studio colab-status --json
 
 # 2. 一次性 OAuth 登录当前 Ultra 账号（hero141to@gmail.com）
+#    ⚠️ Google 授权页务必勾选全部权限复选框（含 Google Colaboratory），否则 API 会报 401/403！
 & "$env:USERPROFILE\.local\bin\colab.exe" --auth=oauth2 sessions
 & "$env:USERPROFILE\.local\bin\colab.exe" whoami
+& "$env:USERPROFILE\.local\bin\colab.exe" test-public-api
 
-# 3. 通过 API 拉起远端 Colab GPU 批量跑 IndexTTS-2.5 并自动回收 VM（默认零 Drive / 零 Secrets）
+# 3. 导出无头 ADC 凭据写入 GitHub Secret `COLAB_OAUTH_TOKEN_JSON`（让 Worker/Actions 全自动调 Colab GPU）
+python -m anime_studio colab-export-secret --out .tmp/colab_adc.json
+# 上传至 GitHub repo Secrets: COLAB_OAUTH_TOKEN_JSON，上传完立刻删除本地临时文件 .tmp/colab_adc.json
+
+# 4. 通过 API 拉起远端 Colab GPU 批量跑 IndexTTS-2.5 并自动回收 VM（默认零 Drive / 零 Secrets）
 python -m anime_studio colab-tts --out outputs/anime_pilot --gpu T4 --dry-run
 python -m anime_studio colab-tts --out outputs/anime_pilot --gpu T4
 
-# 4. 到期切换账号（如 2027-12-21 切回 hero@aetherneo.com，全程 ~2 分钟，零数据搬迁）
+# 5. 到期切换账号（如 2027-12-21 切回 hero@aetherneo.com，全程 ~2 分钟，零数据搬迁）
 python -m anime_studio colab-switch --to hero@aetherneo.com
 & "$env:USERPROFILE\.local\bin\colab.exe" --auth=oauth2 sessions
-& "$env:USERPROFILE\.local\bin\colab.exe" whoami
+& "$env:USERPROFILE\.local\bin\colab.exe" test-public-api
+python -m anime_studio colab-export-secret --out .tmp/colab_adc.json
+# 覆盖 GitHub Secret COLAB_OAUTH_TOKEN_JSON 后删掉 .tmp/colab_adc.json
 ```
+
+### Worker 全自动调用 Colab 的两种模式
+只要 `aetherneollc/SoundBookWorker` 的 GitHub Secret `COLAB_OAUTH_TOKEN_JSON` 已配置（含 `colaboratory` scope）：
+- **模式 A（`anime_runner="actions"`，推荐）**：GitHub Actions 负责免费编排/下载/视频提交，遇 `IndexTTS-2.5` 批量配音时自动通过 `google-colab-cli` 拉起 Colab GPU（默认 `T4`），合成完即刻 `stop` 释放 VM（极省 Compute Units）；若 Colab 失败自动回退 Actions 本地 MNN CPU。
+- **模式 B（`anime_runner="colab"`）**：`SoundBookCF` 同样自动派发 GitHub Actions 跳板，Actions 调 `python -m anime_studio colab-render-job` 把整集渲染放到 Colab GPU 执行并在结束后自动回收 VM；若未配置 `GITHUB_TOKEN` 或派发失败，则无缝降级返回手动 Colab 笔记本链接。
 
 > 若 Google Flow Ultra 会员也同步换号，在新账号上重新执行 `gflow auth login --browser chrome` 即可；旧项目 `media_id` 失效会自动触发 `ReferenceInvalid` 三级刷新机制，从 R2 同步回来的 PNG 无缝重传。
 
