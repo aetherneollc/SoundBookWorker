@@ -598,7 +598,16 @@ jobs:
           ANIME_COLAB_GPU: ${{ inputs.colab_gpu || 'T4' }}
         run: |
           python -m pip install -r anime_studio/requirements.txt uv soundfile numpy fal-client
-          python -m pip install demucs sherpa-onnx || echo 'Optional audio tools unavailable; continuing with graceful fallback'
+          ANIME_RUNNER=$(python - <<'PY'
+          import json
+          from pathlib import Path
+          doc = json.loads(Path('manifest.json').read_text(encoding='utf-8'))
+          print(str((doc.get('anime') or {}).get('runner') or 'actions').lower())
+          PY
+          )
+          if [ "$ANIME_RUNNER" != "colab" ] || [ -z "${COLAB_OAUTH_TOKEN_JSON:-}" ]; then
+            python -m pip install demucs sherpa-onnx || echo 'Optional audio tools unavailable; continuing with graceful fallback'
+          fi
           if [ -n "${COLAB_OAUTH_TOKEN_JSON:-}" ]; then
             COLAB_ADC_PATH="$RUNNER_TEMP/colab_adc.json"
             trap 'rm -f "$COLAB_ADC_PATH"' EXIT
@@ -610,13 +619,6 @@ jobs:
             export PATH="$HOME/.local/bin:$PATH"
             uv tool install google-colab-cli || echo 'google-colab-cli unavailable; continuing without Colab offload'
           fi
-          ANIME_RUNNER=$(python - <<'PY'
-          import json
-          from pathlib import Path
-          doc = json.loads(Path('manifest.json').read_text(encoding='utf-8'))
-          print(str((doc.get('anime') or {}).get('runner') or 'actions').lower())
-          PY
-          )
           set +e
           if [ "$ANIME_RUNNER" = "colab" ] && [ -n "${COLAB_OAUTH_TOKEN_JSON:-}" ]; then
             python -m anime_studio colab-render-job \

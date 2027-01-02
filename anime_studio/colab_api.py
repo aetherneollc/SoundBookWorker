@@ -436,7 +436,7 @@ def build_remote_indextts_script(
             "emo_alpha": float(emo_alpha),
             "fp16": bool(fp16),
         },
-        ensure_ascii=False,
+        ensure_ascii=True,
     )
     return (
         '"""Self-contained Colab GPU batch synthesis for IndexTTS-2.5 (zero Drive / zero Secrets)."""\n'
@@ -444,10 +444,30 @@ def build_remote_indextts_script(
         "import os\n"
         "import shutil\n"
         "import subprocess\n"
+        "import sys\n"
         "import zipfile\n"
         "from pathlib import Path\n"
         "\n"
         f"CFG = json.loads({cfg!r})\n"
+        "\n"
+        "def _run_stream(cmd, *, check=True, **kw):\n"
+        "    proc = subprocess.Popen(\n"
+        "        cmd,\n"
+        "        stdout=subprocess.PIPE,\n"
+        "        stderr=subprocess.STDOUT,\n"
+        "        text=True,\n"
+        '        encoding="utf-8",\n'
+        '        errors="replace",\n'
+        "        **kw,\n"
+        "    )\n"
+        "    assert proc.stdout is not None\n"
+        "    for line in proc.stdout:\n"
+        "        sys.stdout.write(line)\n"
+        "        sys.stdout.flush()\n"
+        "    rc = proc.wait()\n"
+        "    if check and rc != 0:\n"
+        "        raise subprocess.CalledProcessError(rc, cmd)\n"
+        "    return rc\n"
         "\n"
         "def main() -> None:\n"
         "    gpu = subprocess.run(\n"
@@ -483,15 +503,20 @@ def build_remote_indextts_script(
         "            check=True,\n"
         "        )\n"
         "\n"
-        '    subprocess.run(["pip", "install", "-q", "-U", "uv", "huggingface-hub"], check=True)\n'
-        '    rc = subprocess.run(["uv", "sync", "--all-extras"], cwd=str(repo_dir), check=False)\n'
-        "    if rc.returncode != 0:\n"
-        '        subprocess.run(["pip", "install", "-q", "-e", str(repo_dir)], check=False)\n'
+        '    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "uv", "huggingface-hub"], check=True)\n'
+        '    uv_exe = shutil.which("uv")\n'
+        '    uv_cmd = [uv_exe] if uv_exe else [sys.executable, "-m", "uv"]\n'
+        '    rc = _run_stream(uv_cmd + ["sync", "--all-extras"], cwd=str(repo_dir), check=False)\n'
+        "    if rc != 0:\n"
+        '        _run_stream([sys.executable, "-m", "pip", "install", "-q", "-e", str(repo_dir)], check=False)\n'
         "\n"
         '    ckpt_dir = repo_dir / "checkpoints"\n'
         "    ckpt_dir.mkdir(parents=True, exist_ok=True)\n"
         '    if not (ckpt_dir / "config.yaml").is_file():\n'
-        '        subprocess.run(["hf", "download", CFG["model_repo"], f"--local-dir={ckpt_dir}"], check=True)\n'
+        "        from huggingface_hub import snapshot_download\n"
+        '        print(f"[colab-tts] downloading {CFG[\'model_repo\']} ...", flush=True)\n'
+        '        snapshot_download(repo_id=CFG["model_repo"], local_dir=str(ckpt_dir))\n'
+        '        print("[colab-tts] checkpoints ready", flush=True)\n'
         "\n"
         '    batch_py = work / "batch_infer.py"\n'
         "    batch_py.write_text(\n"
@@ -532,9 +557,9 @@ def build_remote_indextts_script(
         "    cmd = (\n"
         '        [uv_exe, "run", "python", "-u", str(batch_py), str(cfg_json), str(in_dir), str(out_dir)]\n'
         '        if (uv_exe and (repo_dir / ".venv").exists())\n'
-        '        else ["python", "-u", str(batch_py), str(cfg_json), str(in_dir), str(out_dir)]\n'
+        '        else [sys.executable, "-u", str(batch_py), str(cfg_json), str(in_dir), str(out_dir)]\n'
         "    )\n"
-        "    subprocess.run(cmd, cwd=str(repo_dir), check=True)\n"
+        "    _run_stream(cmd, cwd=str(repo_dir), check=True)\n"
         "\n"
         '    with zipfile.ZipFile(output_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:\n'
         '        for wav in sorted(out_dir.glob("*.wav")):\n'
@@ -622,7 +647,7 @@ def run_colab_tts_batch_jobs(
         steps = [
             [exe, *auth_args, "new", "-s", session_name, "--gpu", gpu_norm],
             [exe, *auth_args, "upload", "-s", session_name, str(bundle_zip), "/content/tts_bundle.zip"],
-            [exe, *auth_args, "exec", "-s", session_name, "-f", str(script_path)],
+            [exe, *auth_args, "exec", "-s", session_name, "--timeout", "0", "-f", str(script_path)],
             [exe, *auth_args, "download", "-s", session_name, "/content/tts_outputs.zip", str(outputs_zip)],
         ]
         stop_cmd = [exe, *auth_args, "stop", "-s", session_name]
@@ -732,35 +757,69 @@ def build_remote_render_job_script(
             "callback": bool(callback),
             "repo_url": repo_url,
         },
-        ensure_ascii=False,
+        ensure_ascii=True,
     )
     return (
         '"""Self-contained Colab GPU runner for anime_studio render-job (zero Drive / zero Secrets)."""\n'
         "import json\n"
         "import os\n"
+        "import shutil\n"
         "import subprocess\n"
         "import sys\n"
         "from pathlib import Path\n"
         "\n"
         f"CFG = json.loads({cfg!r})\n"
         "\n"
+        "def _run_stream(cmd, *, check=False, **kw):\n"
+        "    proc = subprocess.Popen(\n"
+        "        cmd,\n"
+        "        stdout=subprocess.PIPE,\n"
+        "        stderr=subprocess.STDOUT,\n"
+        "        text=True,\n"
+        '        encoding="utf-8",\n'
+        '        errors="replace",\n'
+        "        **kw,\n"
+        "    )\n"
+        "    assert proc.stdout is not None\n"
+        "    for line in proc.stdout:\n"
+        "        sys.stdout.write(line)\n"
+        "        sys.stdout.flush()\n"
+        "    rc = proc.wait()\n"
+        "    if check and rc != 0:\n"
+        "        raise subprocess.CalledProcessError(rc, cmd)\n"
+        "    return rc\n"
+        "\n"
         "def main() -> None:\n"
         '    repo = Path("/content/SoundBookWorker")\n'
         "    if not repo.exists():\n"
-        '        subprocess.run(["git", "clone", "--depth", "1", CFG["repo_url"], str(repo)], check=True)\n'
-        '    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-r", str(repo / "anime_studio" / "requirements.txt"), "uv", "soundfile", "numpy", "fal-client"], check=True)\n'
-        '    subprocess.run(["apt-get", "-qq", "update"], check=False)\n'
-        '    subprocess.run(["apt-get", "-qq", "install", "-y", "fonts-noto-cjk"], check=False)\n'
+        '        _run_stream(["git", "clone", "--depth", "1", CFG["repo_url"], str(repo)], check=True)\n'
+        '    _run_stream([sys.executable, "-m", "pip", "install", "-q", "-r", str(repo / "anime_studio" / "requirements.txt"), "uv", "soundfile", "numpy", "fal-client", "huggingface-hub"], check=True)\n'
+        '    _run_stream([sys.executable, "-m", "pip", "install", "-q", "sherpa-onnx", "demucs"], check=False)\n'
+        '    _run_stream(["apt-get", "-qq", "update"], check=False)\n'
+        '    _run_stream(["apt-get", "-qq", "install", "-y", "fonts-noto-cjk"], check=False)\n'
         "\n"
-        '    has_gpu = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True).returncode == 0\n'
+        '    gpu_proc = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"], capture_output=True, text=True, check=False)\n'
+        "    has_gpu = gpu_proc.returncode == 0\n"
         "    if has_gpu:\n"
+        '        print("[colab-render] GPU:", gpu_proc.stdout.strip(), flush=True)\n'
         '        idx_repo = Path("/content/index-tts")\n'
         "        if not idx_repo.exists():\n"
-        '            subprocess.run(["git", "clone", "--depth", "1", "https://github.com/index-tts/index-tts.git", str(idx_repo)], env=dict(os.environ, GIT_LFS_SKIP_SMUDGE="1"), check=False)\n'
+        '            _run_stream(["git", "clone", "--depth", "1", "https://github.com/index-tts/index-tts.git", str(idx_repo)], env=dict(os.environ, GIT_LFS_SKIP_SMUDGE="1"), check=False)\n'
         '        if idx_repo.exists() and not (idx_repo / "checkpoints" / "config.yaml").is_file():\n'
-        '            subprocess.run(["uv", "sync", "--all-extras"], cwd=str(idx_repo), check=False)\n'
-        '            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "huggingface-hub"], check=False)\n'
-        '            subprocess.run(["hf", "download", "IndexTeam/IndexTTS-2.5", f"--local-dir={idx_repo / \'checkpoints\'}"], check=False)\n'
+        '            uv_exe = shutil.which("uv")\n'
+        '            uv_cmd = [uv_exe] if uv_exe else [sys.executable, "-m", "uv"]\n'
+        '            rc_sync = _run_stream(uv_cmd + ["sync", "--all-extras"], cwd=str(idx_repo), check=False)\n'
+        "            if rc_sync != 0:\n"
+        '                _run_stream([sys.executable, "-m", "pip", "install", "-q", "-e", str(idx_repo)], check=False)\n'
+        "            try:\n"
+        "                from huggingface_hub import snapshot_download\n"
+        '                print("[colab-render] downloading IndexTeam/IndexTTS-2.5 ...", flush=True)\n'
+        '                snapshot_download(repo_id="IndexTeam/IndexTTS-2.5", local_dir=str(idx_repo / "checkpoints"))\n'
+        '                print("[colab-render] IndexTTS-2.5 checkpoints ready", flush=True)\n'
+        "            except Exception as exc:\n"
+        '                print(f"[colab-render] WARNING: IndexTTS-2.5 download failed: {exc}", flush=True)\n'
+        "    else:\n"
+        '        print("[colab-render] WARNING: no GPU detected via nvidia-smi", flush=True)\n'
         "\n"
         "    cmd = [\n"
         '        sys.executable, "-m", "anime_studio", "render-job",\n'
@@ -772,7 +831,8 @@ def build_remote_render_job_script(
         "    ]\n"
         '    if CFG["callback"]:\n'
         '        cmd.append("--callback")\n'
-        '    rc = subprocess.call(cmd, cwd=str(repo))\n'
+        '    rc = _run_stream(cmd, cwd=str(repo), check=False)\n'
+        '    print(f"[colab-render] render-job exited {rc}", flush=True)\n'
         "    sys.exit(rc)\n"
         "\n"
         'if __name__ == "__main__":\n'
@@ -840,7 +900,7 @@ def run_colab_render_job_via_api(
     redacted_steps = [
         [exe, *auth_args, "new", "-s", session_name, "--gpu", gpu_norm],
         [exe, *auth_args, "upload", "-s", session_name, str(manifest_path), "/content/manifest.json"],
-        [exe, *auth_args, "exec", "-s", session_name, *redacted_env_flags, "-f", str(script_path)],
+        [exe, *auth_args, "exec", "-s", session_name, "--timeout", "0", *redacted_env_flags, "-f", str(script_path)],
         [exe, *auth_args, "download", "-s", session_name, "/content/output.mp4", str(out_mp4)],
         [exe, *auth_args, "stop", "-s", session_name],
     ]
@@ -862,7 +922,7 @@ def run_colab_render_job_via_api(
 
     new_cmd = [exe, *auth_args, "new", "-s", session_name, "--gpu", gpu_norm]
     up_cmd = [exe, *auth_args, "upload", "-s", session_name, str(manifest_path), "/content/manifest.json"]
-    exec_cmd = [exe, *auth_args, "exec", "-s", session_name, *env_flags, "-f", str(script_path)]
+    exec_cmd = [exe, *auth_args, "exec", "-s", session_name, "--timeout", "0", *env_flags, "-f", str(script_path)]
     stop_cmd = [exe, *auth_args, "stop", "-s", session_name]
 
     created = False
@@ -943,7 +1003,7 @@ def run_colab_tts_via_api(
     steps = [
         [exe, *auth_args, "new", "-s", session_name, "--gpu", gpu_norm],
         [exe, *auth_args, "upload", "-s", session_name, str(bundle_zip), "/content/tts_bundle.zip"],
-        [exe, *auth_args, "exec", "-s", session_name, "-f", str(script_path)],
+        [exe, *auth_args, "exec", "-s", session_name, "--timeout", "0", "-f", str(script_path)],
         [exe, *auth_args, "download", "-s", session_name, "/content/tts_outputs.zip", str(outputs_zip)],
         [exe, *auth_args, "stop", "-s", session_name],
     ]

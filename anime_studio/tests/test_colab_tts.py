@@ -199,6 +199,9 @@ def test_build_colab_run_command_and_remote_script_syntax() -> None:
         build_colab_run_command(Path("job.py"), gpu="RTX9999", cli_path="colab")
 
     src = build_remote_indextts_script()
+    assert src.isascii()
+    assert "snapshot_download" in src
+    assert '["hf", "download"' not in src
     assert "google.colab" not in src
     assert "drive.mount" not in src
     assert "userdata" not in src
@@ -252,6 +255,8 @@ def test_run_colab_tts_via_api_dry_run_exports_without_subprocess(tmp_path: Path
     assert Path(res["script_path"]).is_file()
     assert Path(res["bundle"]["zip_path"]).is_file()
     assert [c[3] for c in res["commands"]] == ["new", "upload", "exec", "download", "stop"]
+    exec_cmd = res["commands"][2]
+    assert "--timeout" in exec_cmd and exec_cmd[exec_cmd.index("--timeout") + 1] == "0"
 
 
 def test_switch_colab_account_dry_run_and_logout(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -366,6 +371,8 @@ def test_run_colab_tts_batch_jobs_cleans_up_and_dialogue_fallback(tmp_path: Path
     res = run_colab_tts_batch_jobs(jobs, lang="zh", ffmpeg=ff, gpu="T4", cli_path="colab", auth_mode="adc")
     assert res == {"nat:s01_01:0": (True, "indextts-2.5-colab-t4")}
     assert [c[3] for c in calls] == ["new", "upload", "exec", "download", "stop"]
+    exec_cmd = calls[2]
+    assert "--timeout" in exec_cmd and exec_cmd[exec_cmd.index("--timeout") + 1] == "0"
     assert raw_out.is_file() and raw_out.stat().st_size > 1000
 
     # Verify stop ALWAYS runs even if exec fails.
@@ -394,6 +401,9 @@ def test_remote_render_job_script_and_dry_run_redacts_secrets(tmp_path: Path, mo
     from anime_studio.colab_api import build_remote_render_job_script, run_colab_render_job_via_api
 
     src = build_remote_render_job_script(job_id="job-123", state_r2="anime_jobs/job-123", callback=True)
+    assert src.isascii()
+    assert "snapshot_download" in src
+    assert '["hf", "download"' not in src
     assert "drive.mount" not in src
     assert "userdata" not in src
     ast.parse(src, filename="remote_render_job.py")
@@ -418,3 +428,6 @@ def test_remote_render_job_script_and_dry_run_redacts_secrets(tmp_path: Path, mo
     assert "SUPER_SECRET_GEMINI_KEY" not in dumped
     assert "GFLOW_MCP_TOKEN=[REDACTED]" in dumped
     assert "GEMINI_API_KEY=[REDACTED]" in dumped
+    exec_cmd = res["commands"][2]
+    assert exec_cmd[3] == "exec"
+    assert "--timeout" in exec_cmd and exec_cmd[exec_cmd.index("--timeout") + 1] == "0"
